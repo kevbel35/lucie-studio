@@ -107,7 +107,16 @@ const readStoredQueue=()=>ev(`new Promise((resolve,reject)=>{
 })`);
 const beforeOffline=await readStoredQueue();
 assert.equal(beforeOffline.state.filter(row=>row.link).length,3);
-await until("navigator.serviceWorker.getRegistration().then(r=>!!r?.active)");await send('Page.reload');await until("!!navigator.serviceWorker.controller&&!!window.draftReady");await ev('window.draftReady');await send('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});await send('Page.reload');await until("!!window.draftReady&&document.querySelectorAll('.queueRow').length===3");assert.equal(await ev("document.querySelector('.pill').textContent"),'v0.4.5');
+await until("navigator.serviceWorker.getRegistration().then(r=>!!r?.active)");
+async function reloadQueue(){
+  const previousOrigin=await ev('performance.timeOrigin');
+  await send('Page.reload');
+  await until(`performance.timeOrigin!==${previousOrigin}&&!!navigator.serviceWorker.controller&&!!window.draftReady&&document.querySelectorAll('.queueRow').length===3`);
+}
+await reloadQueue();
+await send('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});
+await reloadQueue();
+assert.equal(await ev("document.querySelector('.pill').textContent"),'v0.4.5');
 assert.deepEqual(await readStoredQueue(),beforeOffline);
 assert.equal(await ev("document.querySelectorAll('.queueRow a').length"),3);
 assert.equal(await selectedCount(),2);
