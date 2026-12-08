@@ -1,10 +1,15 @@
-LUCIE STUDIO v0.3 — PWA mobile
+LUCIE STUDIO v0.4.0 — PWA mobile
 
-1. Décompresser le ZIP. Héberger tous les fichiers ensemble sur un hébergement statique HTTPS gratuit (par exemple GitHub Pages, si compte et dépôt adaptés). Ne pas mettre de photos, jetons ou données privées dans le dépôt. Le site lui-même ne contient pas les photos de votre stock.
-2. Ouvrir l'adresse HTTPS dans Safari sur iPhone, puis Partager > Sur l'écran d'accueil. Les fichiers de la PWA sont fournis, mais l'hébergement n'a pas été effectué.
-3. Prendre les photos et utiliser « Enregistrer + article suivant ». La file est stockée sur l'appareil (IndexedDB). Exporter régulièrement : iOS peut purger les données locales.
-4. Sélectionner des articles, puis ZIP des originaux ou Partager les photos. Copier la demande pour ChatGPT et la coller dans le projet Lucie ; joindre les photos si le partage ne fonctionne pas. Aucun lancement automatique de ChatGPT.
-5. Option Drive : activer Drive API dans Google Cloud, créer/configurer un client OAuth de type Application Web et ajouter l'origine HTTPS exacte du site aux origines JavaScript autorisées. Configurer l'écran de consentement et les utilisateurs de test si nécessaire. Saisir l'identifiant client (pas de secret) dans Lucie Studio. Le scope drive.file limite l'accès aux fichiers créés ou autorisés pour l'application : laisser le dossier de destination vide (Mon Drive) si un dossier existant n'est pas accessible. Les dossiers d'originaux sont séparés des dossiers finaux. Après dépôt, copier la demande et ouvrir ChatGPT ; tester la lecture réelle des photos Drive. En cas d'échec, joindre les fichiers manuellement. Aucun jeton sauvegardé durablement.
-6. Les retouches et descriptions sont à traiter dans ChatGPT. Le site conserve les fonctions locales d'édition et d'export final JSON/ZIP de v0.2. Vérifier le stock et les photos avant import dans l'extension. Aucune publication automatique.
+Application : https://kevbel35.github.io/lucie-studio/
 
-Vérifications effectuées : syntaxe JavaScript des scripts, correspondance des identifiants HTML, structure du paquet. Non testé sur iPhone réel ni avec OAuth réel. Les limites ChatGPT restent applicables. Aucun service payant requis par le code ; quotas et conditions d'hébergement/Drive à vérifier.
+Conserver la même icône iPhone. Fermer toutes les fenêtres Lucie puis rouvrir pour activer une mise à jour en attente. La version v0.4.0 est visible dans l’en-tête et les Réglages. Ne pas effacer les données du site.
+
+Capture : numéro, mode, appareil photo ou galerie, puis Ajouter à la file et passer au suivant.
+File : sélection et envoi groupé Drive, ou ZIP des originaux. Copier la demande pour Lucie dans ChatGPT après l’envoi.
+Réglages : client OAuth Web existant, URL ou ID du dossier Drive, thème et outils avancés.
+
+Les originaux et la file restent sur cet appareil. Exporter régulièrement : iOS peut purger le stockage local. Les mises à jour du code ne suppriment pas les bases de données.
+
+OAuth conserve le scope drive.file. Un dossier collé doit être accessible à l’application ; laisser vide pour Mon Drive en cas de refus. Aucun secret client à saisir. Aucun jeton stocké durablement. Aucun abonnement ni API payante supplémentaire.
+
+Vérifications : tests unitaires et Chromium mobile avec Drive simulé, reprise après coupure, stockage et cache hors ligne. iPhone, Safari, caméra, HEIC, partage natif et OAuth/Drive réels non testés. Voir README.md pour le détail.
