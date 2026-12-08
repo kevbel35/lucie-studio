@@ -1,0 +1,19 @@
+[hidden]{display:none!important}
+.wrap{max-width:780px;padding-bottom:calc(105px + env(safe-area-inset-bottom))}
+.layout{display:block}.hero,.tabs,.side,.mobile-status{display:none}
+.studio-nav{display:flex;position:fixed;bottom:0;left:0;right:0;background:var(--panel);border-top:1px solid var(--line);padding:10px 12px calc(10px + env(safe-area-inset-bottom));gap:8px;z-index:10}
+.studio-nav button{flex:1;min-height:52px;border:0;border-radius:12px;background:transparent;color:var(--muted);font-weight:700}
+.studio-nav button.active{background:var(--accent2);color:var(--accent)}
+#article{font-size:30px!important;text-align:center;font-weight:750}
+#processingNotes{min-height:76px}#queueNext{width:100%;min-height:58px;margin-top:18px}
+#queueAdd{width:100%;margin-top:8px}#step0 .rule,#step0 .cols,#step0 .checks,#step0 .footer,#optimizeAll{display:none}
+#step0 .photo .inside>.row,#step0 .photo small{display:none}
+.advanced-capture #step0 .rule,.advanced-capture #step0 .cols,.advanced-capture #step0 .checks,.advanced-capture #step0 .footer,.advanced-capture #optimizeAll,.advanced-capture #step0 .photo .inside>.row,.advanced-capture #step0 .photo small{display:revert}
+.queueRow{padding:16px 0}.queueThumbs{display:flex;gap:5px;width:100%;overflow:auto}
+.queueThumbs img{height:64px;width:48px;object-fit:contain;background:var(--bg);border-radius:6px}
+.queueLabel{overflow-wrap:anywhere}.queueRow input{width:22px;height:22px}
+.capture-actions{grid-template-columns:1.6fr 1fr}.capture-actions .btn{min-height:88px}
+#driveState,#transferStatus{white-space:pre-wrap;overflow-wrap:anywhere}
+.toast{bottom:calc(90px + env(safe-area-inset-bottom))}
+.settings-actions{display:grid;gap:8px;margin:12px 0}
+.dark .panel,.dark .photo,.dark .rule,.dark .previewtext,.dark .boxout{background:var(--panel)}
