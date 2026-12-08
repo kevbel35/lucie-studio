@@ -21,6 +21,38 @@
     const types={'image/png':'png','image/webp':'webp','image/jpeg':'jpg','image/heic':'heic','image/heif':'heif'};
     return types[blob.type] || (/\.(jpe?g|png|webp|heic|heif)$/i.exec(name)?.[1].toLowerCase()) || 'bin';
   }
+  async function readOriginalBytes(blob) {
+    // Older iPhone captures may still be backed by a temporary file.
+    try {
+      const bytes = await blob.arrayBuffer();
+      if (bytes.byteLength === blob.size) return bytes;
+    } catch {}
+    if (typeof FileReader === 'function') {
+      try {
+        const bytes = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = () => reject(reader.error);
+          reader.onabort = () => reject(Error('Lecture annulée.'));
+          reader.readAsArrayBuffer(blob);
+        });
+        if (bytes.byteLength === blob.size) return bytes;
+      } catch {}
+    }
+    const url = URL.createObjectURL(blob);
+    try {
+      const response = await fetch(url);
+      if (response.ok) {
+        const bytes = await response.arrayBuffer();
+        if (bytes.byteLength === blob.size) return bytes;
+      }
+    } catch {
+      // Report the same recovery advice for all local read failures.
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+    throw Error('Impossible de lire la photo originale. Garde la demande dans la file et retrouve l’original dans Photos.');
+  }
   function rawFiles(job) {
     return job.data.photos.map((p,i) => {const blob=p.original||p.blob;return {name:`${job.n}-${String(i+1).padStart(2,'0')}-${/^[a-z]+$/.test(p.role)?p.role:'photo'}.${extension(blob,p.name)}`,blob};});
   }
@@ -33,7 +65,7 @@
     const i=instructions(job);
     return `Article ${job.n} — ${i.mode_label}\nDemande : ${job.id}\n${i.notes ? 'Précisions : '+i.notes+'\n' : ''}Appliquer le prompt officiel Lucie. Les images sont des originaux à traiter. Conserver les originaux et archiver les anciennes vues finales avant remplacement. Pour un ajout ou remplacement, retrouver le dossier final existant sans doublon. En cas de cible ambiguë, demander une précision. Actualiser titre.txt, description.txt et annonce.json uniquement après contrôle. Ne pas modifier le suivi ni publier sur Vinted.\nOrdre des nouvelles photos :\n${i.photos.map(p=>p.position+'. '+p.name).join('\n')}\n`;
   }
-  const api={MODES,driveId,modeOf,validate,rawFiles,instructions,requestText};
+  const api={MODES,driveId,modeOf,validate,rawFiles,readOriginalBytes,instructions,requestText};
   if(typeof module!=='undefined')module.exports=api;
   root.LucieCore=api;
 })(globalThis);
