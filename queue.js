@@ -39,10 +39,7 @@ else{
   const header=encoder.encode('--'+boundary+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+JSON.stringify(metadata)+'\r\n--'+boundary+'\r\nContent-Type: '+(blob.type||'application/octet-stream')+'\r\n\r\n');
   const footer=encoder.encode('\r\n--'+boundary+'--\r\n');
   // IndexedDB can restore a disk-backed File. Read its bytes before handing the body to WebKit.
-  let bytes;
-  try{bytes=new Uint8Array(await blob.arrayBuffer())}
-  catch{throw Error('Impossible de lire le fichier local. Garde la demande dans la file et vérifie l’original.')}
-  if(bytes.length!==blob.size)throw Error('Le fichier local est incomplet. Vérifie l’original.');
+  const bytes=new Uint8Array(await C.readOriginalBytes(blob));
   const body=new Uint8Array(header.length+bytes.length+footer.length);
   body.set(header);
   body.set(bytes,header.length);
@@ -112,7 +109,7 @@ try{const c=JSON.parse(localStorage.getItem('lucieDriveConfig')||'{}');q('oauthC
 const ready=openQueue().then(async d=>{store=d;jobs=await io()||[];normalize();render()});ready.catch(()=>{q('queueEmpty').textContent='Stockage indisponible : conserve la capture et exporte-la.'});
 window.addEventListener('focus',()=>{if(!working&&store)io().then(a=>{jobs=a||[];normalize();render()}).catch(()=>{})});
 let registration;
-function updateMessage(){q('updateStatus').textContent=registration?.waiting?'Mise à jour prête. Ferme toutes les fenêtres Lucie puis rouvre l’application. Les données restent conservées.':'Version installée : v0.4.3. Aucune mise à jour en attente.';}
+function updateMessage(){q('updateStatus').textContent=registration?.waiting?'Mise à jour prête. Ferme toutes les fenêtres Lucie puis rouvre l’application. Les données restent conservées.':'Version installée : v0.4.4. Aucune mise à jour en attente.';}
 q('checkUpdate').onclick=async()=>{try{if(busy||working)throw Error('Attends la fin du traitement.');await persist();if(!registration)throw Error('Mise à jour indisponible hors HTTPS.');await registration.update();updateMessage()}catch(e){q('updateStatus').textContent=e.message}};
 if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>{registration=r;updateMessage();r.addEventListener('updatefound',()=>{const w=r.installing;w?.addEventListener('statechange',()=>{if(w.state==='installed')updateMessage()})});r.update().catch(()=>{})}).catch(()=>{q('updateStatus').textContent='Mode hors ligne indisponible. Réessaie avec Internet.'});
 })();
