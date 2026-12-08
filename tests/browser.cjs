@@ -94,7 +94,21 @@ await ev("IDBObjectStore.prototype.put=oldQueuePut");
 console.log('PASS grouped upload and recovery update metadata without rewriting photos');
 await ev("studioNavigate('capture')");assert.equal(await ev('document.documentElement.scrollWidth<=window.innerWidth'),true);
 const shot=await send('Page.captureScreenshot',{format:'png'});fs.writeFileSync(path.join(root,'.test-mobile.png'),Buffer.from(shot.data,'base64'));
+const readStoredQueue=()=>ev(`new Promise((resolve,reject)=>{
+  const db=indexedDB.open('LucieStudioQueue',1);
+  db.onerror=()=>reject(db.error);
+  db.onsuccess=()=>{
+    const connection=db.result;
+    const tx=connection.transaction('jobs','readonly'),store=tx.objectStore('jobs');
+    const queue=store.get('queue'),state=store.get('queueState');
+    tx.oncomplete=()=>{connection.close();resolve({jobs:queue.result?.map(({id,link})=>({id,link})),state:state.result?.rows.map(({id,link,selected})=>({id,link,selected}))})};
+    tx.onerror=()=>reject(tx.error);
+  };
+})`);
+const beforeOffline=await readStoredQueue();
+assert.equal(beforeOffline.state.filter(row=>row.link).length,3);
 await until("navigator.serviceWorker.getRegistration().then(r=>!!r?.active)");await send('Page.reload');await until("!!navigator.serviceWorker.controller&&!!window.draftReady");await ev('window.draftReady');await send('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});await send('Page.reload');await until("!!window.draftReady&&document.querySelectorAll('.queueRow').length===3");assert.equal(await ev("document.querySelector('.pill').textContent"),'v0.4.5');
+assert.deepEqual(await readStoredQueue(),beforeOffline);
 assert.equal(await ev("document.querySelectorAll('.queueRow a').length"),3);
 assert.equal(await selectedCount(),2);
 console.log('PASS offline application shell and persistent queue metadata after reload');assert.deepEqual(errors,[]);console.log('PASS no JavaScript runtime exceptions');
