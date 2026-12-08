@@ -33,17 +33,32 @@ function verify(meta,j,name,parent,size){if(meta.trashed||meta.name!==name||!met
 async function createOnce(j,id,name,parent,blob){let current=await existing(id);if(current){verify(current,j,name,parent,blob?.size);return}
 const metadata={id,name,parents:[parent],appProperties:{lucie_request:j.id}};
 try{if(!blob){metadata.mimeType='application/vnd.google-apps.folder';await api('drive/v3/files?fields=id',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(metadata)})}
-else{const boundary='lucie_'+crypto.randomUUID(),body=new Blob(['--'+boundary+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+JSON.stringify(metadata)+'\r\n--'+boundary+'\r\nContent-Type: '+(blob.type||'application/octet-stream')+'\r\n\r\n',blob,'\r\n--'+boundary+'--\r\n']);await api('upload/drive/v3/files?uploadType=multipart&fields=id',{method:'POST',headers:{'Content-Type':'multipart/related; boundary='+boundary},body})}}
+else{
+  const boundary='lucie_'+crypto.randomUUID();
+  const encoder=new TextEncoder();
+  const header=encoder.encode('--'+boundary+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+JSON.stringify(metadata)+'\r\n--'+boundary+'\r\nContent-Type: '+(blob.type||'application/octet-stream')+'\r\n\r\n');
+  const footer=encoder.encode('\r\n--'+boundary+'--\r\n');
+  // IndexedDB can restore a disk-backed File. Read its bytes before handing the body to WebKit.
+  let bytes;
+  try{bytes=new Uint8Array(await blob.arrayBuffer())}
+  catch{throw Error('Impossible de lire le fichier local. Garde la demande dans la file et vérifie l’original.')}
+  if(bytes.length!==blob.size)throw Error('Le fichier local est incomplet. Vérifie l’original.');
+  const body=new Uint8Array(header.length+bytes.length+footer.length);
+  body.set(header);
+  body.set(bytes,header.length);
+  body.set(footer,header.length+bytes.length);
+  await api('upload/drive/v3/files?uploadType=multipart&fields=id',{method:'POST',headers:{'Content-Type':'multipart/related; boundary='+boundary},body});
+}}
 catch(e){if(e.status!==409)throw e;current=await existing(id);if(!current)throw e;verify(current,j,name,parent,blob?.size)}}
 async function retry(fn){for(let i=0;;i++){try{return await fn()}catch(e){if(i>=2||!(e.transient||e.status===429||e.status>=500))throw e;await new Promise(r=>setTimeout(r,700*Math.pow(2,i)))}}}
 async function upload(){if(busy)throw Error('Attends la fin du traitement photo.');const a=selected().filter(j=>!j.link);if(!a.length){toast('La sélection est déjà envoyée.');return}q('transferStatus').textContent='Préparation du transfert…';const parentInput=C.driveId(cfg().parent);configSave();const parent=await api('drive/v3/files/'+encodeURIComponent(parentInput)+'?fields=id,mimeType,capabilities(canAddChildren)');if(parent.mimeType!=='application/vnd.google-apps.folder'||parent.capabilities?.canAddChildren===false)throw Error('Destination Drive inaccessible en écriture. Essaie Mon Drive (champ vide).');let failures=0,done=0;
-for(const j of a){try{const files=[...C.rawFiles(j),...instructionFiles(j)];
+for(const j of a){let stage='Préparation du dossier';try{const files=[...C.rawFiles(j),...instructionFiles(j)];
 if(!j.remote){const ids=(await api('drive/v3/files/generateIds?count='+(files.length+1)+'&space=drive&type=files')).ids;if(ids?.length!==files.length+1)throw Error('Impossible de préparer les identifiants Drive.');j.remote={parent:parent.id,folderId:ids[0],fileIds:ids.slice(1),folderName:'Lucie - originaux - Article '+String(j.n).padStart(4,'0')+' - '+j.id};await save(false)}
 if(j.remote.parent!==parent.id)throw Error('Cette demande a commencé dans un autre dossier. Rétablis sa destination pour la reprendre.');
 await createOnce(j,j.remote.folderId,j.remote.folderName,j.remote.parent);
-for(let i=0;i<files.length;i++){q('transferStatus').textContent='Article '+(done+1)+'/'+a.length+' · n° '+j.n+' · fichier '+(i+1)+'/'+files.length;await retry(()=>createOnce(j,j.remote.fileIds[i],files[i].name,j.remote.folderId,files[i].blob))}
+for(let i=0;i<files.length;i++){stage=files[i].name;q('transferStatus').textContent='Article '+(done+1)+'/'+a.length+' · n° '+j.n+' · fichier '+(i+1)+'/'+files.length;await retry(()=>createOnce(j,j.remote.fileIds[i],files[i].name,j.remote.folderId,files[i].blob))}
 j.link='https://drive.google.com/drive/folders/'+j.remote.folderId;j.error=null;await save(false);
-}catch(e){failures++;j.error=e.message;await save(false)}done++;}
+}catch(e){failures++;j.error=stage+' — '+e.message;await save(false)}done++;}
 q('transferStatus').textContent=failures?failures+' demande(s) à reprendre. Les envois terminés restent conservés.':'Envoi terminé. Copie la demande pour Lucie dans ChatGPT.';toast(failures?'Certains envois restent à reprendre.':'Sélection envoyée sur Drive.',!!failures);}
 q('selectAll').onclick=()=>run(()=>chooseAll(true));q('selectNone').onclick=()=>run(()=>chooseAll(false));q('removeSelected').onclick=()=>run(()=>removeLocal(false));q('removeSent').onclick=()=>run(()=>removeLocal(true));
 q('queueAdd').onclick=()=>run(()=>enqueue(false));q('queueNext').onclick=()=>run(()=>enqueue(true));q('batchZip').onclick=()=>run(exportBatch);q('batchShare').onclick=()=>run(shareBatch);q('batchPrompt').onclick=()=>run(()=>copy(promptFor(selected())));q('driveUpload').onclick=()=>run(upload);
@@ -54,7 +69,7 @@ try{const c=JSON.parse(localStorage.getItem('lucieDriveConfig')||'{}');q('oauthC
 const ready=openQueue().then(async d=>{store=d;jobs=await io()||[];normalize();render()});ready.catch(()=>{q('queueEmpty').textContent='Stockage indisponible : conserve la capture et exporte-la.'});
 window.addEventListener('focus',()=>{if(!working&&store)io().then(a=>{jobs=a||[];normalize();render()}).catch(()=>{})});
 let registration;
-function updateMessage(){q('updateStatus').textContent=registration?.waiting?'Mise à jour prête. Ferme toutes les fenêtres Lucie puis rouvre l’application. Les données restent conservées.':'Version installée : v0.4.1. Aucune mise à jour en attente.';}
+function updateMessage(){q('updateStatus').textContent=registration?.waiting?'Mise à jour prête. Ferme toutes les fenêtres Lucie puis rouvre l’application. Les données restent conservées.':'Version installée : v0.4.2. Aucune mise à jour en attente.';}
 q('checkUpdate').onclick=async()=>{try{if(busy||working)throw Error('Attends la fin du traitement.');await persist();if(!registration)throw Error('Mise à jour indisponible hors HTTPS.');await registration.update();updateMessage()}catch(e){q('updateStatus').textContent=e.message}};
 if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>{registration=r;updateMessage();r.addEventListener('updatefound',()=>{const w=r.installing;w?.addEventListener('statechange',()=>{if(w.state==='installed')updateMessage()})});r.update().catch(()=>{})}).catch(()=>{q('updateStatus').textContent='Mode hors ligne indisponible. Réessaie avec Internet.'});
 })();
