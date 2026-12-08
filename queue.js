@@ -5,7 +5,7 @@ let jobs=[], store, token='', expires=0, working=false, queueURLs=[]; const thum
 function openQueue(){return new Promise((resolve,reject)=>{const r=indexedDB.open('LucieStudioQueue',1);r.onupgradeneeded=()=>r.result.createObjectStore('jobs');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})}
 function io(write=false){return new Promise((resolve,reject)=>{const tx=store.transaction('jobs',write?'readwrite':'readonly'),s=tx.objectStore('jobs'),r=write?s.put(jobs,'queue'):s.get('queue');tx.oncomplete=()=>resolve(r.result);tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error)})}
 async function save(refresh=true){await io(true);if(refresh)render()}
-function syncSelection(){const n=jobs.filter(j=>j.selected!==false).length;q('queueCount').textContent=jobs.length+' demande(s) · '+n+' sélectionnée(s)';for(const el of q('queueList').querySelectorAll('input[type=checkbox]')){const j=jobs.find(x=>x.id===el.dataset.job);if(j)el.checked=j.selected!==false;el.disabled=working;}for(const id of ['selectAll','selectNone','removeSelected','removeSent'])q(id).disabled=working; q('driveUpload').textContent='Envoyer la sélection sur Drive ('+jobs.filter(j=>j.selected!==false&&!j.link).length+')';}
+function syncSelection(){const n=jobs.filter(j=>j.selected!==false).length;q('queueCount').textContent=jobs.length+' demande(s) · '+n+' sélectionnée(s)';for(const el of q('queueList').querySelectorAll('input[type=checkbox]')){const j=jobs.find(x=>x.id===el.dataset.job);if(j)el.checked=j.selected!==false;el.disabled=working;}for(const id of ['selectAll','selectNone','removeSelected','removeSent'])q(id).disabled=working; q('driveUpload').textContent='Envoyer ou vérifier sur Drive ('+jobs.filter(j=>j.selected!==false&&(!j.link||j.remote)).length+')';}
 function thumbnail(key,blob){if(thumbCache.has(key))return thumbCache.get(key);const promise=(async()=>{try{const img=await bitmap(blob);const scale=Math.min(1,180/Math.max(img.width,img.height)),canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(img.width*scale));canvas.height=Math.max(1,Math.round(img.height*scale));canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);img.close?.();return await new Promise((ok,no)=>canvas.toBlob(b=>b?ok(b):no(Error('Aperçu indisponible')),'image/jpeg',.78));}catch{return null}})();thumbCache.set(key,promise);return promise;}
 function normalize(){for(const j of jobs){j.id ||= 'legacy-'+j.n;j.createdAt ||= '1970-01-01T00:00:00.000Z';}}
 function btn(label,fn){return button(label,label,()=>run(fn),working)}
@@ -30,7 +30,7 @@ async function connect(){const {client}=cfg();if(!client.endsWith('.apps.googleu
 async function api(path,opts={}){if(!token||Date.now()>expires-60000)throw Error('Reconnecte Google dans Réglages, puis relance l’envoi.');let r;try{r=await fetch('https://www.googleapis.com/'+path,{...opts,headers:{Authorization:'Bearer '+token,...opts.headers},signal:typeof AbortSignal.timeout==='function'?AbortSignal.timeout(120000):undefined})}catch(cause){const e=Error('Connexion interrompue : '+(cause?.name||'réseau')+'. La reprise conserve les fichiers déjà déposés.');e.transient=true;throw e}if(!r.ok){const e=Error(r.status===403?'Drive : accès refusé ou quota atteint. Vérifie le dossier dans Réglages.':r.status===401?'Session expirée : reconnecte Google.':'Drive : erreur '+r.status+'. Réessaie l’envoi.');e.status=r.status;throw e}return r.json()}
 async function existing(id){try{return await api('drive/v3/files/'+encodeURIComponent(id)+'?fields=id,name,mimeType,size,parents,trashed,appProperties')}catch(e){if(e.status===404)return null;throw e}}
 function verify(meta,j,name,parent,size){if(meta.trashed||meta.name!==name||!meta.parents?.includes(parent)||meta.appProperties?.lucie_request!==j.id||(size!==undefined&&Number(meta.size)!==size))throw Error('Le dépôt Drive a été modifié. Vérifie le dossier avant de reprendre ; aucun fichier écrasé.');}
-async function createOnce(j,id,name,parent,blob){let current=await existing(id);if(current){verify(current,j,name,parent,blob?.size);return}
+async function createOnce(j,id,name,parent,blob){let current=await existing(id);if(current){if(!blob&&current.trashed)return false;verify(current,j,name,parent,blob?.size);return true}
 const metadata={id,name,parents:[parent],appProperties:{lucie_request:j.id}};
 try{if(!blob){metadata.mimeType='application/vnd.google-apps.folder';await api('drive/v3/files?fields=id',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(metadata)})}
 else{
@@ -49,16 +49,59 @@ else{
   body.set(footer,header.length+bytes.length);
   await api('upload/drive/v3/files?uploadType=multipart&fields=id',{method:'POST',headers:{'Content-Type':'multipart/related; boundary='+boundary},body});
 }}
-catch(e){if(e.status!==409)throw e;current=await existing(id);if(!current)throw e;verify(current,j,name,parent,blob?.size)}}
+catch(e){
+  if(e.status!==409)throw e;
+  current=await existing(id);
+  if(!blob&&(!current||current.trashed))return false;
+  if(!current)throw e;
+  verify(current,j,name,parent,blob?.size);
+}
+return true;
+}
+async function reserveDeposit(j,parent,count){
+  const {ids}=await api('drive/v3/files/generateIds?count='+(count+1)+'&space=drive&type=files');
+  if(ids?.length!==count+1)throw Error('Impossible de préparer les identifiants Drive.');
+  j.remote={parent,folderId:ids[0],fileIds:ids.slice(1),folderName:'Lucie - originaux - Article '+String(j.n).padStart(4,'0')+' - '+j.id};
+  await save(false);
+}
+function driveQueryLiteral(value){
+  return "'"+value.replaceAll("\\","\\\\").replaceAll("'","\\'")+"'";
+}
+async function ensureNoActiveDeposit(j){
+  const {parent,folderName}=j.remote;
+  const query="trashed = false and mimeType = 'application/vnd.google-apps.folder' and (appProperties has { key='lucie_request' and value="+driveQueryLiteral(j.id)+" } or ("+driveQueryLiteral(parent)+" in parents and name = "+driveQueryLiteral(folderName)+"))";
+  const params=new URLSearchParams({q:query,fields:'nextPageToken,incompleteSearch,files(id)',includeItemsFromAllDrives:'true',supportsAllDrives:'true'});
+  do{
+    const page=await api('drive/v3/files?'+params);
+    if(page.incompleteSearch||!Array.isArray(page.files))throw Error('Drive n’a pas pu vérifier les doublons. Réessaie l’envoi.');
+    if(page.files.length)throw Error('Un dossier Drive actif existe pour cette demande. Vérifie-le avant de reprendre.');
+    if(!page.nextPageToken)return;
+    params.set('pageToken',page.nextPageToken);
+  }while(true);
+}
+async function ensureDeposit(j,parent,count){
+  if(!j.remote)await reserveDeposit(j,parent,count);
+  if(j.remote.parent!==parent)throw Error('Cette demande a commencé dans un autre dossier. Rétablis sa destination pour la reprendre.');
+  const createFolder=()=>createOnce(j,j.remote.folderId,j.remote.folderName,j.remote.parent);
+  if(await createFolder())return;
+  // A deleted folder can leave a reserved ID that Drive will no longer accept.
+  await ensureNoActiveDeposit(j);
+  await reserveDeposit(j,parent,count);
+  if(!await createFolder())throw Error('Drive n’a pas accepté le nouvel identifiant du dossier. Réessaie l’envoi.');
+}
 async function retry(fn){for(let i=0;;i++){try{return await fn()}catch(e){if(i>=2||!(e.transient||e.status===429||e.status>=500))throw e;await new Promise(r=>setTimeout(r,700*Math.pow(2,i)))}}}
-async function upload(){if(busy)throw Error('Attends la fin du traitement photo.');const a=selected().filter(j=>!j.link);if(!a.length){toast('La sélection est déjà envoyée.');return}q('transferStatus').textContent='Préparation du transfert…';const parentInput=C.driveId(cfg().parent);configSave();const parent=await api('drive/v3/files/'+encodeURIComponent(parentInput)+'?fields=id,mimeType,capabilities(canAddChildren)');if(parent.mimeType!=='application/vnd.google-apps.folder'||parent.capabilities?.canAddChildren===false)throw Error('Destination Drive inaccessible en écriture. Essaie Mon Drive (champ vide).');let failures=0,done=0;
-for(const j of a){let stage='Préparation du dossier';try{const files=[...C.rawFiles(j),...instructionFiles(j)];
-if(!j.remote){const ids=(await api('drive/v3/files/generateIds?count='+(files.length+1)+'&space=drive&type=files')).ids;if(ids?.length!==files.length+1)throw Error('Impossible de préparer les identifiants Drive.');j.remote={parent:parent.id,folderId:ids[0],fileIds:ids.slice(1),folderName:'Lucie - originaux - Article '+String(j.n).padStart(4,'0')+' - '+j.id};await save(false)}
-if(j.remote.parent!==parent.id)throw Error('Cette demande a commencé dans un autre dossier. Rétablis sa destination pour la reprendre.');
-await createOnce(j,j.remote.folderId,j.remote.folderName,j.remote.parent);
+async function upload(){if(busy)throw Error('Attends la fin du traitement photo.');const a=selected().filter(j=>!j.link||j.remote);if(!a.length){toast('La sélection est déjà envoyée.');return}q('transferStatus').textContent='Préparation du transfert…';const parentInput=C.driveId(cfg().parent);configSave();const parent=await api('drive/v3/files/'+encodeURIComponent(parentInput)+'?fields=id,mimeType,capabilities(canAddChildren)');if(parent.mimeType!=='application/vnd.google-apps.folder'||parent.capabilities?.canAddChildren===false)throw Error('Destination Drive inaccessible en écriture. Essaie Mon Drive (champ vide).');let failures=0,done=0;
+for(const j of a){let stage='Préparation du dossier';try{
+if(j.link){
+  const folder=await existing(j.remote.folderId);
+  if(folder&&!folder.trashed){verify(folder,j,j.remote.folderName,j.remote.parent);if(j.error){j.error=null;await save(false)}continue}
+  j.link=null;await save(false);
+}
+const files=[...C.rawFiles(j),...instructionFiles(j)];
+await ensureDeposit(j,parent.id,files.length);
 for(let i=0;i<files.length;i++){stage=files[i].name;q('transferStatus').textContent='Article '+(done+1)+'/'+a.length+' · n° '+j.n+' · fichier '+(i+1)+'/'+files.length;await retry(()=>createOnce(j,j.remote.fileIds[i],files[i].name,j.remote.folderId,files[i].blob))}
 j.link='https://drive.google.com/drive/folders/'+j.remote.folderId;j.error=null;await save(false);
-}catch(e){failures++;j.error=stage+' — '+e.message;await save(false)}done++;}
+}catch(e){failures++;j.error=stage+' — '+e.message;await save(false)}finally{done++;}}
 q('transferStatus').textContent=failures?failures+' demande(s) à reprendre. Les envois terminés restent conservés.':'Envoi terminé. Copie la demande pour Lucie dans ChatGPT.';toast(failures?'Certains envois restent à reprendre.':'Sélection envoyée sur Drive.',!!failures);}
 q('selectAll').onclick=()=>run(()=>chooseAll(true));q('selectNone').onclick=()=>run(()=>chooseAll(false));q('removeSelected').onclick=()=>run(()=>removeLocal(false));q('removeSent').onclick=()=>run(()=>removeLocal(true));
 q('queueAdd').onclick=()=>run(()=>enqueue(false));q('queueNext').onclick=()=>run(()=>enqueue(true));q('batchZip').onclick=()=>run(exportBatch);q('batchShare').onclick=()=>run(shareBatch);q('batchPrompt').onclick=()=>run(()=>copy(promptFor(selected())));q('driveUpload').onclick=()=>run(upload);
@@ -69,7 +112,7 @@ try{const c=JSON.parse(localStorage.getItem('lucieDriveConfig')||'{}');q('oauthC
 const ready=openQueue().then(async d=>{store=d;jobs=await io()||[];normalize();render()});ready.catch(()=>{q('queueEmpty').textContent='Stockage indisponible : conserve la capture et exporte-la.'});
 window.addEventListener('focus',()=>{if(!working&&store)io().then(a=>{jobs=a||[];normalize();render()}).catch(()=>{})});
 let registration;
-function updateMessage(){q('updateStatus').textContent=registration?.waiting?'Mise à jour prête. Ferme toutes les fenêtres Lucie puis rouvre l’application. Les données restent conservées.':'Version installée : v0.4.2. Aucune mise à jour en attente.';}
+function updateMessage(){q('updateStatus').textContent=registration?.waiting?'Mise à jour prête. Ferme toutes les fenêtres Lucie puis rouvre l’application. Les données restent conservées.':'Version installée : v0.4.3. Aucune mise à jour en attente.';}
 q('checkUpdate').onclick=async()=>{try{if(busy||working)throw Error('Attends la fin du traitement.');await persist();if(!registration)throw Error('Mise à jour indisponible hors HTTPS.');await registration.update();updateMessage()}catch(e){q('updateStatus').textContent=e.message}};
 if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>{registration=r;updateMessage();r.addEventListener('updatefound',()=>{const w=r.installing;w?.addEventListener('statechange',()=>{if(w.state==='installed')updateMessage()})});r.update().catch(()=>{})}).catch(()=>{q('updateStatus').textContent='Mode hors ligne indisponible. Réessaie avec Internet.'});
 })();
