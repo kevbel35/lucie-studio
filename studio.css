@@ -17,3 +17,5 @@
 .toast{bottom:calc(90px + env(safe-area-inset-bottom))}
 .settings-actions{display:grid;gap:8px;margin:12px 0}
 .dark .panel,.dark .photo,.dark .rule,.dark .previewtext,.dark .boxout{background:var(--panel)}
+
+.queue-controls{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.queue-controls .btn{min-height:44px;flex:1 1 43%;font-size:13px}.queueRow input[type=checkbox]{width:24px;height:24px;margin:8px}.queueThumbs img{background:var(--bg);object-fit:cover}.queueThumbs img:not([src]){visibility:hidden}.queueRow{contain:layout style}.studio-nav button{transition:background-color .12s,color .12s}@media(prefers-reduced-motion:reduce){*{transition:none!important}}
