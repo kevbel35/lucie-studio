@@ -31,7 +31,7 @@ function queueHarness({source: file = path.join(__dirname, '../../queue.js')} = 
     // Retry delays are skipped in component tests; browser tests use actual timers.
     setTimeout: fn => {queueMicrotask(fn); return 0;},
     localStorage: {getItem: () => null, setItem() {}},
-    setInterval() {}, clearTimeout() {}, number: () => null, val: id => element(id).value || '', autoRole: () => 'detail',
+    setInterval() {}, clearTimeout() {}, number: () => null, val: id => element(id).value || '', autoRole: () => 'detail', forgetRemoved() {},
     fmt: n => n + ' o', TypeError, Error,
     document: {getElementById: element, addEventListener() {}, visibilityState: 'visible', documentElement: element('root')},
     window: {addEventListener() {}}, navigator: {}, location: {protocol: 'test:'},

@@ -98,7 +98,8 @@ async function fullJob(job){
   }
   const data=await transaction('readonly',(s,result)=>{const r=s.get(dataKey(job.id));r.onsuccess=()=>result(r.result)});
   if(!data)throw Error('Les photos de cette demande sont indisponibles.');
-  return {...job,data:C.unpackData(data)};
+  // The number can be corrected after the photos were stored: the request itself is the reference.
+  return {...job,data:C.unpackData({...data,fields:{...data.fields,article:String(job.n)}})};
 }
 async function save(structure=false,record=null,removed=[],backup=null){
   const revision=structure?crypto.randomUUID():queueRevision;
@@ -106,7 +107,7 @@ async function save(structure=false,record=null,removed=[],backup=null){
   await transaction('readwrite',s=>{
     if(backup)s.put(backup,backupKey(record.header.id));
     if(record){
-      s.put(record.packed,dataKey(record.header.id));
+      if(record.packed)s.put(record.packed,dataKey(record.header.id));
       s.put(record.header,headerKey(record.header.id));
     }
     for(const job of removed){s.delete(backupKey(job.id));if(job.stored){s.delete(dataKey(job.id));s.delete(headerKey(job.id))}}
@@ -116,9 +117,37 @@ async function save(structure=false,record=null,removed=[],backup=null){
   queueRevision=revision;
   stateStamp=state.stamp;
 }
+// ---- Filter and search ----------------------------------------------------
+// Buttons act on what is on screen: an article hidden by the filter is never sent or deleted.
+let filter='all',search='';
+const kindOf=j=>j.error?'retry':j.link?'sent':'todo';
+const visible=j=>(filter==='all'||kindOf(j)===filter)&&(!search||String(j.n).includes(search));
+const chosen=j=>j.selected!==false&&visible(j);
+const today=()=>new Date().toDateString();
+// Numbers saved today, kept apart from the queue so that cleaning sent articles does not reset the count.
+function savedToday(){
+  try{const day=JSON.parse(recall('lucieToday')||'null');if(day?.date===today()&&Array.isArray(day.numbers))return day.numbers}catch{}
+  return [...new Set(jobs.filter(j=>new Date(j.createdAt).toDateString()===today()).map(j=>j.n))];
+}
+const rememberToday=numbers=>remember('lucieToday',JSON.stringify({date:today(),numbers:[...new Set(numbers)]}));
+function syncFilter(){
+  const count={all:jobs.length,todo:0,retry:0,sent:0};for(const j of jobs)count[kindOf(j)]++;
+  q('queueFilters').hidden=!jobs.length;
+  for(const el of q('queueFilters').querySelectorAll('[data-filter]')){
+    el.querySelector('strong').textContent=count[el.dataset.filter];el.setAttribute('aria-pressed',String(el.dataset.filter===filter));
+  }
+  const n=savedToday().length;q('queueToday').textContent=n?'Aujourd’hui : '+n+' article'+(n>1?'s':'')+' photographié'+(n>1?'s':'')+'.':'Aucun article photographié aujourd’hui.';
+  const waiting=count.todo+count.retry,badge=q('queueBadge');
+  badge.hidden=!waiting;badge.textContent=waiting>99?'99+':waiting;badge.className=count.retry?'alert':'';
+  badge.setAttribute('aria-label',waiting+' à envoyer'+(count.retry?', dont '+count.retry+' à reprendre':''));
+  for(const row of q('queueList').querySelectorAll('.queueRow')){const j=jobById(row.dataset.row);row.hidden=!!j&&!visible(j)}
+  const shown=jobs.filter(visible);
+  q('queueNoMatch').hidden=!jobs.length||!!shown.length;
+  q('queueCount').textContent=(shown.length<jobs.length?shown.length+' sur ':'')+jobs.length+' demande(s) · '+shown.filter(chosen).length+' sélectionnée(s)';
+  q('driveUpload').textContent='Envoyer ou vérifier sur Drive ('+shown.filter(j=>chosen(j)&&(!j.link||j.remote)).length+')';
+}
 function syncSelection(){
   const selected=new Set(jobs.filter(j=>j.selected!==false).map(j=>j.id));
-  q('queueCount').textContent=jobs.length+' demande(s) · '+selected.size+' sélectionnée(s)';
   for(const el of q('queueList').querySelectorAll('input[type=checkbox]')){
     el.checked=selected.has(el.dataset.job);el.disabled=working;
   }
@@ -126,7 +155,7 @@ function syncSelection(){
   for(const id of ['selectAll','selectNone','queueAdd','queueNext','batchZip','batchShare','batchPrompt'])q(id).disabled=working;
   // Only what touches Drive or an article being sent waits for the transfer.
   for(const id of ['removeSelected','removeSent','driveUpload','checkUpdate'])q(id).disabled=working||!!transfer;
-  q('driveUpload').textContent='Envoyer ou vérifier sur Drive ('+jobs.filter(j=>selected.has(j.id)&&(!j.link||j.remote)).length+')';
+  syncFilter();
 }
 function thumbnail(key,blob){if(thumbCache.has(key))return thumbCache.get(key);const promise=thumbTail.then(async()=>{try{const img=await bitmap(blob);const scale=Math.min(1,180/Math.max(img.width,img.height)),canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(img.width*scale));canvas.height=Math.max(1,Math.round(img.height*scale));canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);img.close?.();return await new Promise((ok,no)=>canvas.toBlob(b=>b?ok(b):no(Error('Aperçu indisponible')),'image/jpeg',.78));}catch{return null}});thumbTail=promise;thumbCache.set(key,promise);return promise;}
 // Old records had no identifier. Two old requests for the same article number are
@@ -164,7 +193,7 @@ function queueRow(j){
   const line=E('div');line.className='queueRow';line.dataset&&(line.dataset.row=j.id);
   const check=E('input');check.type='checkbox';check.checked=j.selected!==false;check.disabled=working;check.setAttribute('aria-label','Sélectionner article '+j.n);check.dataset&&(check.dataset.job=j.id);check.onchange=()=>{const checked=check.checked;selectJobs(checked,j.id)};
   const label=E('div');label.className='queueLabel';const title=E('strong');title.textContent='Article '+j.n;const sub=E('small');sub.textContent=j.data.photos.length+' photos · '+C.MODES[C.modeOf(j)]+' · '+statusOf(j);label.append(title,sub);
-  line.append(check,label,btn('Ouvrir',()=>load(j.id),j.id),btn('Retirer',()=>removeJobs([j.id]),j.id,false));
+  line.append(check,label,btn('Ouvrir',()=>load(j.id),j.id),...(canRenumber(j)?[btn('Corriger le n°',()=>askRenumber(j.id),j.id,false)]:[]),btn('Retirer',()=>removeJobs([j.id]),j.id,false));
   const thumbs=E('div');thumbs.className='queueThumbs';
   for(const p of j.data.photos.slice(0,6)){
     const im=E('img');im.alt='Aperçu article '+j.n;im.loading='lazy';im.decoding='async';thumbs.append(im);
@@ -185,7 +214,8 @@ function render(){
 // During a transfer only the article concerned is redrawn, not a hundred rows.
 function refreshRow(id){
   const j=jobById(id),list=q('queueList');
-  for(const line of list.children||[])if(line.dataset.row===id&&j){line.replaceWith(queueRow(j));return}
+  for(const line of list.children||[])if(line.dataset.row===id&&j){line.replaceWith(queueRow(j));break}
+  syncFilter();
 }
 // ---- Article numbers ------------------------------------------------------
 const highest=()=>Math.max(Number(recall('lucieLastNumber'))||0,...jobs.map(j=>j.n));
@@ -198,6 +228,31 @@ function articleHint(){
   if(proposal){const b=button(reuse?'Utiliser le n° '+proposal:'Prochain numéro : '+proposal,'Utiliser le numéro '+proposal,()=>{set('article',proposal);renderPhotos();refresh()});box.append(b)}
 }
 window.articleHint=articleHint;
+// Once its Drive folder is reserved, a request keeps its number: the folder already carries it.
+const canRenumber=j=>!!j.stored&&!j.link&&!j.remote;
+async function askRenumber(id){
+  const j=jobById(id);if(!j)return;
+  const n=await window.askNumber(j.n);
+  if(n!==null&&n!==j.n)await run(()=>renumber(id,n));
+}
+async function renumber(id,n){
+  const j=jobById(id);
+  if(!j)throw Error('Cette demande a été retirée de la file.');
+  if(!canRenumber(j)||transfer?.ids.has(id))throw Error('L’envoi de cet article a commencé : son numéro ne peut plus être corrigé ici.');
+  if(!Number.isSafeInteger(n)||n<1||n>999999)throw Error('Numéro invalide : entre 1 et 999999.');
+  if(jobs.some(x=>x.id!==id&&x.n===n)&&!confirm('Le n° '+n+' est déjà dans la file. Utiliser quand même ce numéro ?'))return;
+  const header=await transaction('readonly',(s,result)=>{const r=s.get(headerKey(id));r.onsuccess=()=>result(r.result)});
+  if(!header)throw Error('Cette demande est indisponible. Recharge Lucie Studio.');
+  const old=j.n,day=savedToday(),fields=data=>({...data,fields:{...data.fields,article:String(n)}});
+  j.n=n;j.data=fields(j.data);
+  // Only the small header is rewritten, in one transaction: the original photos are not touched.
+  await save(true,{header:{...header,n,data:fields(header.data)}});
+  if(day.includes(old))rememberToday([...day.filter(x=>x!==old||jobs.some(k=>k.n===old)),n]);
+  if(Number(recall('lucieLastNumber'))===old)remember('lucieLastNumber',String(Math.max(...jobs.map(k=>k.n))));
+  // The next capture was numbered after the wrong number: follow the correction while it is still empty.
+  if(!photos.length&&number()===old+1){set('article',nextNumber(n)??n);refresh()}
+  toast('Article '+old+' corrigé : n° '+n+'.');
+}
 async function withQueueLock(operation){
   await ready;
   if(!navigator.locks)throw Error('Utilise une version récente de Safari ou Chrome pour protéger la file entre fenêtres.');
@@ -221,7 +276,7 @@ async function selectJobs(value,id){
   try{
     await withQueueLock(async()=>{
       const refreshed=await refreshState();
-      for(const job of jobs)if(id===undefined||job.id===id)job.selected=value;
+      for(const job of jobs)if(id===undefined?visible(job):job.id===id)job.selected=value;
       try{await save()}catch(error){await loadQueue();throw error}
       if(refreshed)render();else syncSelection();
     });
@@ -229,13 +284,13 @@ async function selectJobs(value,id){
 }
 async function enqueue(next){if(busy)throw Error('Attends la fin du chargement des photos.');const n=number();if(!n||!photos.length)throw Error('Numéro et photos requis.');C.validate(val('processingMode'),val('processingNotes'));if(next&&n===999999)throw Error('Numéro maximal atteint. Utilise Ajouter sans changer le numéro.');
 if(val('processingMode')==='new'&&jobs.some(j=>j.n===n)&&!confirm('Le n° '+n+' est déjà dans la file. Enregistrer quand même une deuxième demande avec ce numéro ?'))return;
-const captured=new Set(photos);const j={id:crypto.randomUUID(),createdAt:new Date().toISOString(),n,data:snapshot(),selected:true,link:null};const record=await prepareRecord(j,j.data);jobs.push(j);await storeRecord(j,record);
+const captured=new Set(photos);const j={id:crypto.randomUUID(),createdAt:new Date().toISOString(),n,data:snapshot(),selected:true,link:null};const record=await prepareRecord(j,j.data),day=savedToday();jobs.push(j);await storeRecord(j,record);rememberToday([...day,n]);
 // Clear only after the snapshot commits to IndexedDB, and only what it contains:
 // photos or text added while it was being written belong to the capture that follows.
-captured.forEach(revoke);photos=photos.filter(p=>!captured.has(p));photos.forEach((p,i)=>{p.role=autoRole(i)});
+forgetRemoved();captured.forEach(revoke);photos=photos.filter(p=>!captured.has(p));photos.forEach((p,i)=>{p.role=autoRole(i)});
 remember('lucieLastNumber',String(Math.max(n,Number(recall('lucieLastNumber'))||0)));
 const untouched=k=>q(k).value===j.data.fields[k];for(const k of FIELDS)if(!['maxSize','quality','processingMode','article'].includes(k)&&untouched(k))set(k,'');if(untouched('processingMode'))set('processingMode','new');if(untouched('article'))set('article',next?nextNumber(n)??n:n);q('reviewPhotos').checked=false;q('reviewText').checked=false;q('jsonPaste').value='';renderPhotos();go(0);q('processingMode').dispatchEvent(new Event('change'));await persist();navigator.storage?.persist?.().catch(()=>{});toast('Article '+n+' enregistré.');}
-async function load(id){if(busy)throw Error('Traitement photo en cours.');const entry=jobs.find(x=>x.id===id);if(!entry)return;const j=await fullJob(entry);if((photos.length||val('title')||val('description'))&&!confirm('Ouvrir cette copie ? La capture actuelle sera remplacée. Enregistre-la d’abord si nécessaire.'))return;photos.forEach(revoke);for(const k of FIELDS)set(k,j.data.fields[k]??(k==='processingMode'?'new':''));photos=j.data.photos.map(p=>({...p,url:null}));lastId=Math.max(j.data.lastId||0,...photos.map(p=>p.id),0);q('reviewPhotos').checked=!!j.data.reviewPhotos;q('reviewText').checked=!!j.data.reviewText;renderPhotos();go(0);q('processingMode').dispatchEvent(new Event('change'));await persist();toast('Copie ouverte. Un nouvel ajout créera une demande distincte.');}
+async function load(id){if(busy)throw Error('Traitement photo en cours.');const entry=jobs.find(x=>x.id===id);if(!entry)return;const j=await fullJob(entry);if((photos.length||val('title')||val('description'))&&!confirm('Ouvrir cette copie ? La capture actuelle sera remplacée. Enregistre-la d’abord si nécessaire.'))return;forgetRemoved();photos.forEach(revoke);for(const k of FIELDS)set(k,j.data.fields[k]??(k==='processingMode'?'new':''));photos=j.data.photos.map(p=>({...p,url:null}));lastId=Math.max(j.data.lastId||0,...photos.map(p=>p.id),0);q('reviewPhotos').checked=!!j.data.reviewPhotos;q('reviewText').checked=!!j.data.reviewText;renderPhotos();go(0);q('processingMode').dispatchEvent(new Event('change'));await persist();toast('Copie ouverte. Un nouvel ajout créera une demande distincte.');}
 async function recoverPhotos(id){
   const entry=jobs.find(j=>j.id===id);
   if(!entry||entry.link)return;
@@ -267,7 +322,7 @@ async function recoverPhotos(id){
   entry.error=null;await save();
   toast(count?count+' photo(s) récupérée(s) en JPEG. Relance l’envoi.':'Originaux récupérés. Relance l’envoi.');
 }
-function selected(){const a=jobs.filter(j=>j.selected!==false);if(!a.length)throw Error('Sélectionne au moins un article.');return a}
+function selected(){const a=jobs.filter(chosen);if(!a.length)throw Error('Sélectionne au moins un article affiché.');return a}
 function promptFor(a){return 'Lucie : appliquer le prompt officiel https://docs.google.com/document/d/1M_KG_K-DyWM_yL10c5QZ9pzQ8PMuK0gcRFv8smp7T9w/edit. Lire instructions.json pour chaque demande prête ; ne pas traiter un dépôt incomplet.\n\n'+a.map(j=>C.requestText(j)+(j.link?'Originaux : '+j.link:'Photos à joindre ou envoi à terminer.')).join('\n\n')}
 function instructionFiles(j){return [{name:'DEMANDE.txt',blob:new Blob([C.requestText(j)],{type:'text/plain;charset=utf-8'})},{name:'instructions.json',blob:new Blob([JSON.stringify(C.instructions(j),null,2)],{type:'application/json'})}]}
 async function exportBatch(){const a=selected();const files=[];for(const entry of a){const j=await fullJob(entry);files.push(...[...C.rawFiles(j),...instructionFiles(j)].map(f=>({...f,name:'Article '+j.n+' - '+j.id+'/'+f.name})))}files.push({name:'LIRE-MOI.txt',blob:new Blob([promptFor(a)],{type:'text/plain'})});download(await makeZip(files),'Lucie-lot-originaux.zip')}
@@ -687,7 +742,9 @@ async function removeLocal(ids,verified,reason,kept){
   await save(true,null,chosen);
   toast('File locale nettoyée.'+(kept?' '+kept+' envoi(s) non vérifié(s) conservé(s). '+reason:''),!!kept);
 }
-q('selectAll').onclick=()=>selectJobs(true);q('selectNone').onclick=()=>selectJobs(false);q('removeSelected').onclick=()=>removeJobs(jobs.filter(j=>j.selected!==false).map(j=>j.id));q('removeSent').onclick=()=>removeJobs(jobs.filter(j=>j.link).map(j=>j.id),true);
+q('selectAll').onclick=()=>selectJobs(true);q('selectNone').onclick=()=>selectJobs(false);q('removeSelected').onclick=()=>removeJobs(jobs.filter(chosen).map(j=>j.id));q('removeSent').onclick=()=>removeJobs(jobs.filter(j=>j.link).map(j=>j.id),true);
+for(const el of q('queueFilters').querySelectorAll('[data-filter]'))el.onclick=()=>{filter=el.dataset.filter;syncFilter()};
+q('queueSearch').addEventListener('input',()=>{search=q('queueSearch').value.replace(/\D/g,'').replace(/^0+/,'');syncFilter()});
 q('queueAdd').onclick=()=>run(()=>enqueue(false));q('queueNext').onclick=()=>run(()=>enqueue(true));q('batchZip').onclick=()=>run(exportBatch);q('batchShare').onclick=()=>run(shareBatch);q('batchPrompt').onclick=()=>run(()=>copy(promptFor(selected())));q('driveUpload').onclick=()=>withTransfer(()=>upload());
 const attempt=fn=>()=>Promise.resolve().then(fn).catch(e=>toast(e.message,true));
 q('driveConnect').onclick=q('driveQuick').onclick=attempt(()=>connect());q('driveSwitch').onclick=attempt(()=>connect(true));q('driveDisconnect').onclick=attempt(disconnect);q('drivePick').onclick=attempt(pickFolder);
@@ -700,7 +757,7 @@ window.addEventListener('focus',()=>{if(!working&&store)withQueueLock(async()=>{
 window.addEventListener('online',resumeTransfer);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState!=='visible')return;renderDrive();keepAwake();resumeTransfer()});
 let registration;
-function updateMessage(){q('updateStatus').textContent=registration?.waiting?'Mise à jour prête. Ferme toutes les fenêtres Lucie puis rouvre l’application. Les données restent conservées.':'Version installée : v0.5.0. Aucune mise à jour en attente.';}
+function updateMessage(){q('updateStatus').textContent=registration?.waiting?'Mise à jour prête. Ferme toutes les fenêtres Lucie puis rouvre l’application. Les données restent conservées.':'Version installée : v0.6.0. Aucune mise à jour en attente.';}
 q('checkUpdate').onclick=async()=>{try{if(busy||working||transfer)throw Error('Attends la fin du traitement.');await persist();if(!registration)throw Error('Mise à jour indisponible hors HTTPS.');await registration.update();updateMessage()}catch(e){q('updateStatus').textContent=e.message}};
 if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>{registration=r;updateMessage();r.addEventListener('updatefound',()=>{const w=r.installing;w?.addEventListener('statechange',()=>{if(w.state==='installed')updateMessage()})});r.update().catch(()=>{})}).catch(()=>{q('updateStatus').textContent='Mode hors ligne indisponible. Réessaie avec Internet.'});
 })();

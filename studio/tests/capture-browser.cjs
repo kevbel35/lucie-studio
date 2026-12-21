@@ -241,3 +241,97 @@ test('AUD-13: connection states, account, change of account and folder picker', 
   await page.evaluate(() => document.getElementById('driveDisconnect').click());
   assert.equal(await text(), 'Déconnecté');
 });
+
+const numbers = p => p.evaluate(() => [...document.querySelectorAll('.queueRow')].filter(r => !r.hidden).map(r => r.querySelector('strong').textContent.replace('Article ', '')));
+const click = (p, selector) => p.evaluate(s => document.querySelector(s).click(), selector);
+
+test('v0.6: a photo removed by mistake comes back in place, and survives a reload even when its removal was saved', async () => {
+  await add(page, 4);
+  const before = await page.evaluate(async () => Promise.all(photos.map(async p => [p.id, await p.original.text()])));
+  await page.locator('#photos .photo').nth(1).getByRole('button', {name: 'Supprimer la photo'}).click();
+  assert.equal(await page.locator('#photos .photo').count(), 3);
+  // The removal reaches IndexedDB: the record of the photo is really gone.
+  await page.evaluate(() => persist());
+  assert.equal((await stored(page)).keys.filter(k => k.startsWith('photo:')).length, 3);
+  await page.click('#undoButton');
+  assert.equal(await page.locator('#undoBar').isVisible(), false);
+  await page.evaluate(() => persist());
+  await page.reload(); await page.evaluate(() => window.draftReady);
+  assert.deepEqual(await page.evaluate(async () => Promise.all(photos.map(async p => [p.id, await p.original.text()]))), before);
+});
+
+test('v0.6: a removed photo can never be put back into the next article', async () => {
+  await page.evaluate(() => {set('article', 50); refresh();}); await add(page, 2);
+  await page.evaluate(() => removePhoto(photos[0]));
+  await click(page, '#queueNext');
+  await page.waitForFunction(() => document.querySelectorAll('.queueRow').length === 1 && !document.getElementById('queueNext').disabled);
+  assert.equal(await page.evaluate(() => {undoRemove(); return photos.length;}), 0);
+  assert.equal(await page.evaluate(() => document.getElementById('undoBar').hidden), true);
+});
+
+test('v0.6: full-screen photo, next, zoom, swipe and removal', async () => {
+  await add(page, 3);
+  await page.locator('#photos .image img').first().click();
+  assert.equal(await page.textContent('#viewerTitle'), 'Photo 1 / 3');
+  assert.equal(await page.isDisabled('#viewerPrev'), true);
+  await page.click('#viewerNext'); assert.equal(await page.textContent('#viewerTitle'), 'Photo 2 / 3');
+  const width = () => page.evaluate(() => document.getElementById('viewerImage').getBoundingClientRect().width);
+  const fitted = await width();
+  await page.click('#viewerImage'); assert.ok(await width() > 2 * fitted);
+  await page.click('#viewerZoom'); assert.equal(await width(), fitted);
+  await page.evaluate(() => {
+    const box = document.getElementById('viewerBox'), at = x => new Touch({identifier: 1, target: box, clientX: x, clientY: 300});
+    box.dispatchEvent(new TouchEvent('touchstart', {touches: [at(300)]})); box.dispatchEvent(new TouchEvent('touchend', {touches: [], changedTouches: [at(100)]}));
+  });
+  assert.equal(await page.textContent('#viewerTitle'), 'Photo 3 / 3'); assert.equal(await page.isDisabled('#viewerNext'), true);
+  await page.click('#viewerRemove');
+  assert.equal(await page.locator('#viewer').isVisible(), false); assert.equal(await page.locator('#photos .photo').count(), 2);
+  await page.click('#undoButton'); assert.equal(await page.locator('#photos .photo').count(), 3);
+});
+
+test('v0.6: a wrong number is corrected without touching the photos, and reaches Drive corrected', async () => {
+  const drive = newDrive(); await simulateDrive(page, drive);
+  await queue(page, 2255, 2); await queue(page, 226, 1);
+  await page.evaluate(() => {set('article', 2256); localStorage.setItem('lucieLastNumber', '2255'); studioNavigate('queue'); window.confirm = () => {window.asks = (window.asks || 0) + 1; return false;};});
+  const records = () => page.evaluate(() => new Promise(ok => {const r = indexedDB.open('LucieStudioQueue'); r.onsuccess = () => {
+    const s = r.result.transaction('jobs').objectStore('jobs'), k = s.getAllKeys(), v = s.getAll();
+    v.onsuccess = () => ok(k.result.map((key, i) => key.startsWith('jobData:') ? [key, v.result[i].photos.map(p => [...new Uint8Array(p.original.bytes)].join())] : 0).filter(Boolean));};}));
+  const bytes = await records(), row = page.locator('.queueRow').first();
+  const correct = async n => {await row.getByRole('button', {name: 'Corriger le n°'}).click(); await page.fill('#renumberInput', String(n)); await page.getByRole('button', {name: 'Corriger', exact: true}).click();};
+  await correct(226); await page.waitForFunction(() => window.asks === 1 && !document.getElementById('queueNext').disabled); assert.deepEqual(await numbers(page), ['2255', '226']);
+  await row.getByRole('button', {name: 'Corriger le n°'}).click(); await page.click('#renumberCancel'); assert.deepEqual(await numbers(page), ['2255', '226']);
+  await correct(225); await page.waitForFunction(() => document.querySelector('.queueRow strong').textContent === 'Article 225' && !document.getElementById('queueNext').disabled);
+  assert.deepEqual(await records(), bytes);
+  assert.equal(await page.evaluate(() => val('article')), '227');
+  await page.reload(); await page.waitForFunction(() => document.querySelectorAll('.queueRow').length === 2);
+  assert.deepEqual(await numbers(page), ['225', '226']);
+  await page.evaluate(() => {studioNavigate('queue'); window.confirm = () => true; document.getElementById('oauthClient').value = '123-test.apps.googleusercontent.com';});
+  await connect(page); await send(page); await settled(page);
+  const names = Object.values(drive.files).map(f => f.name);
+  assert.ok(names.some(n => n.startsWith('Lucie - originaux - Article 0225 - '))); assert.ok(names.includes('225-01-face.png')); assert.ok(!names.some(n => n.includes('2255')));
+  assert.equal(await page.getByRole('button', {name: 'Corriger le n°'}).count(), 0, 'Locked once in Drive');
+  await page.locator('.queueRow').first().getByRole('button', {name: 'Ouvrir'}).evaluate(b => b.click()); await page.waitForFunction(() => photos.length === 2);
+  assert.equal(await page.evaluate(() => val('article')), '225');
+});
+
+test('v0.6: filter, search and counters; an article hidden by the filter is neither sent nor deleted', async () => {
+  const drive = newDrive(); await simulateDrive(page, drive);
+  for (const n of [301, 302, 413]) await queue(page, n, 1);
+  await connect(page); await page.evaluate(() => studioNavigate('queue'));
+  const counts = () => page.evaluate(() => [...document.querySelectorAll('.queue-tiles strong')].map(e => +e.textContent));
+  assert.deepEqual(await counts(), [3, 3, 0, 0]); assert.equal(await page.textContent('#queueBadge'), '3');
+  assert.match(await page.textContent('#queueToday'), /3 articles photographiés/);
+  await page.fill('#queueSearch', '0301'); assert.deepEqual(await numbers(page), ['301']);
+  assert.match(await page.textContent('#driveUpload'), /\(1\)/);
+  await send(page); await settled(page);
+  await page.fill('#queueSearch', ''); assert.deepEqual(await counts(), [3, 2, 0, 1]); assert.equal(await page.textContent('#queueBadge'), '2');
+  await page.click('[data-filter=todo]'); assert.deepEqual(await numbers(page), ['302', '413']);
+  await page.click('[data-filter=sent]'); assert.deepEqual(await numbers(page), ['301']);
+  await page.click('#selectNone'); await page.waitForFunction(() => document.getElementById('queueCount').textContent.includes(' 0 sélect'));
+  await page.click('[data-filter=all]'); assert.match(await page.textContent('#queueCount'), /2 sélectionnée/);
+  await page.fill('#queueSearch', '413'); await page.evaluate(() => {window.confirm = () => true;});
+  await page.click('#removeSelected'); await page.waitForFunction(() => document.querySelectorAll('.queueRow').length === 2);
+  assert.equal(await page.isVisible('#queueNoMatch'), true);
+  await page.fill('#queueSearch', ''); assert.deepEqual(await numbers(page), ['301', '302']);
+  assert.match(await page.textContent('#queueToday'), /3 articles photographiés/, 'Cleaning the queue keeps the count of the day');
+});
