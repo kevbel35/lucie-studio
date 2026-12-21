@@ -30,3 +30,22 @@
 .photo .drag{position:absolute;right:6px;bottom:6px;width:44px;height:44px;border:0;border-radius:10px;background:rgba(0,0,0,.55);color:#fff;font-size:22px;touch-action:none;cursor:grab}
 .photo.dragging{opacity:.6;outline:3px solid var(--accent)}
 .free-mode .photo .inside>select{display:none}
+
+.queue-tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:8px 0}
+.queue-tiles button{min-height:58px;padding:6px 2px;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--muted);font-size:12px;font-weight:650;line-height:1.3}
+.queue-tiles strong{display:block;font-size:20px;color:var(--ink)}
+.queue-tiles [aria-pressed=true]{border-color:var(--accent);background:var(--accent2);color:var(--accent)}
+#queueSearch{width:100%;min-height:46px;font-size:16px}
+#queueBadge{display:inline-block;min-width:22px;margin-left:6px;padding:1px 6px;border-radius:99px;background:var(--accent);color:#fff;font-size:12px;line-height:20px}
+#queueBadge.alert{background:var(--danger)}.dark #queueBadge:not(.alert){color:#102d25}
+.photo .image img{cursor:zoom-in}
+#undoBar{position:fixed;left:12px;right:12px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:11;max-width:560px;margin:auto;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 8px 8px 16px;border-radius:14px;background:#172e2b;color:#fff;box-shadow:0 6px 24px #0005}
+#undoBar .btn,.dark #undoBar .btn{min-height:44px;background:#fff;color:#172e2b;font-weight:700}
+.undoing .toast{bottom:calc(152px + env(safe-area-inset-bottom))}
+#viewer{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;border-radius:0;background:#101a18;color:#fff;padding:calc(8px + env(safe-area-inset-top)) 10px calc(10px + env(safe-area-inset-bottom))}
+#viewer[open]{display:flex;flex-direction:column;gap:8px}
+.viewer-top,.viewer-tools{display:flex;align-items:center;justify-content:space-between;gap:8px}.viewer-tools .btn{flex:1;min-height:50px;padding:6px}
+.viewer-image{flex:1;min-height:0;overflow:auto;display:flex;overscroll-behavior:contain}
+.viewer-image img{margin:auto;max-width:100%;max-height:100%;object-fit:contain;cursor:zoom-in}
+.viewer-image.zoomed img{max-width:none;max-height:none;width:250%;flex:none;cursor:zoom-out}
+#renumber{width:min(420px,calc(100% - 24px))}#renumber input{width:100%;min-height:54px;margin:8px 0 14px;font-size:26px;font-weight:700;text-align:center}#renumber .row .btn{flex:1;min-height:50px}
