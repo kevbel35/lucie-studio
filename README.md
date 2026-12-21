@@ -40,17 +40,21 @@ Chaque demande reçoit un identifiant unique. Les identifiants Drive de son doss
 
 Le service worker conserve un ensemble cohérent de fichiers versionnés. Une nouvelle version attend la fermeture des fenêtres existantes ; elle ne force aucun rechargement pendant une capture et n’efface ni IndexedDB ni localStorage. Fermer toutes les fenêtres/instances Lucie puis rouvrir pour activer une mise à jour en attente. La page affiche sa version. Ne pas effacer les données du site ni désinstaller l’application pour mettre à jour.
 
-Le navigateur peut purger son stockage : exporter les originaux ou les envoyer régulièrement. Une seule fenêtre est recommandée pour la capture d’un brouillon partagé. Les mutations de la file sont protégées entre fenêtres par Web Locks ; un navigateur récent compatible est nécessaire.
+Le navigateur peut purger son stockage : exporter les originaux ou les envoyer régulièrement. Si deux fenêtres modifient la capture, chacune garde son propre brouillon. Les mutations de la file sont protégées entre fenêtres par Web Locks ; un navigateur récent compatible est nécessaire.
 
 ## Google Drive
 
 Réutiliser le client OAuth Web existant, le scope `drive.file` et l’origine autorisée `https://kevbel35.github.io`. L’identifiant client public se saisit dans les réglages, jamais un secret client. Les autorisations `drive.file` ne donnent pas accès à tous les dossiers privés simplement parce qu’on colle leur lien : utiliser Mon Drive ou un dossier déjà autorisé à l’application. Connexion et transferts nécessitent Internet ; garder l’application ouverte pendant l’envoi. Après expiration, reconnecter Google puis relancer la sélection. Aucun abonnement ni API payante supplémentaire n’est ajouté.
 
+L'état (connecté, déconnecté, reconnexion nécessaire) et le compte sont affichés. Une connexion dure environ une heure, limite de Google. Un envoi interrompu reprend seul au retour dans l'application si la session est encore valable, sinon juste après la reconnexion. Le sélecteur de dossier demande que **Google Picker API** soit activée dans le même projet Google Cloud ; à défaut, coller le lien du dossier fonctionne toujours. Une clé API n'est à renseigner que si Google la réclame.
+
+Chaque fichier est comparé à l'original (taille et empreinte SHA-256 quand Drive la fournit), puis le dossier entier est relu avant d'afficher « Envoyé ». « Nettoyer les envoyés » ne retire que les articles revérifiés dans Drive.
+
 ## Validation de cette version
 
 Depuis la racine, Node 22 ou plus récent : `npm test` construit les deux paquets, vérifie les miroirs et exécute les tests unitaires/composants. `npm run test:browser` exécute les régressions Chromium et la compatibilité des paquets avec Playwright. `npm run test:webkit` et `node tests/extension-install.cjs` nécessitent leurs moteurs Playwright installés. Voir le [plan de tests](docs/TEST_PLAN.md) pour les prérequis.
 
-AUD-01, AUD-06 et AUD-07 sont corrigés dans Studio v0.4.7 ; les quatre autres défauts hérités de l'audit (AUD-02 à AUD-05) restent en `TODO` ; un code de sortie zéro ne signifie pas que la V1.0 est finalisée. Le workflow Pages préparé nécessite un lancement manuel confirmé depuis `main`, après validation. Le dépôt utilise encore la publication Pages historique depuis `main` : une mise à jour de cette branche peut donc aussi déclencher une mise en ligne. L'utilisateur a autorisé la publication du chantier monorepo le 21/12/2026, sans changement du runtime Studio v0.4.6.
+AUD-01, AUD-06 et AUD-07 sont corrigés dans Studio v0.4.7, AUD-02 à AUD-05, AUD-08 à AUD-13 et AUD-18 dans v0.5.0 ; il ne reste aucun test en `TODO`. Un code de sortie zéro ne signifie pas que la V1.0 est finalisée. Le workflow Pages préparé nécessite un lancement manuel confirmé depuis `main`, après validation. Le dépôt utilise encore la publication Pages historique depuis `main` : une mise à jour de cette branche peut donc aussi déclencher une mise en ligne. L'utilisateur a autorisé la publication du chantier monorepo le 21/12/2026, sans changement du runtime Studio v0.4.6.
 
 Vérifié avec Chromium isolé en affichage 390 × 844 : migration des données V0.3, numéros, conservation des originaux, demandes répétées, validation du remplacement partiel, échec de sauvegarde sans perte de capture, navigation, absence de débordement horizontal, transfert groupé avec OAuth/Drive simulés, perte de réponse après création et reprise sans doublon, fichier d’instructions, rechargement hors ligne, mise à jour en attente sans effacement, absence d’exception JavaScript.
 

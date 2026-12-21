@@ -69,8 +69,9 @@ Les données temporaires `.test-*` et `node_modules/` sont ignorées par Git. Un
 | --- | --- | --- |
 | `core.test.cjs` | 3 réussis | URLs Drive, modes, conservation des originaux historiques |
 | `storage.test.cjs` | 6 réussis | Octets de 180 photos, formats distincts, données illisibles, relecture locale et cache |
-| `drive.test.cjs` | 6 réussis (dont AUD-06), **4 TODO en échec attendu** | Vrai code de file dans VM ; DOM/persistance simulés, pas IndexedDB ni serveur Google |
+| `drive.test.cjs` | 20 réussis, aucun `TODO` | Vrai code de file dans VM ; DOM/persistance simulés, pas IndexedDB ni serveur Google |
 | `draft-browser.cjs` | 4 réussis (AUD-01, AUD-07) | Vraie IndexedDB Chromium : photo enregistrée avant l'annonce, échec signalé, brouillon illisible conservé puis récupéré |
+| `capture-browser.cjs` | 10 réussis | Vraie IndexedDB Chromium, Drive et Google simulés : photos séparées, deux fenêtres, place faible, glisser au doigt simulé, capture pendant un envoi, reprise après fermeture, états de connexion |
 | `browser.cjs` | 13 groupes réussis via Playwright | Import, anciennes données, quotas simulés, sélection, reprise, dossier supprimé, offline, SW en attente, suppression confirmée/annulée |
 | `webkit.cjs` avec Chromium, lot 30 | Réussi : 180 photos et 30 marqueurs | Sauvegarde/rechargement réels, destination simulée et comparaison exacte des octets |
 | `scale-browser.cjs` avec Chromium | Réussi : 100 articles et 600 miniatures | Sélection sans lire/réécrire les originaux, identité des lignes conservée ; petits PNG |
@@ -78,7 +79,7 @@ Les données temporaires `.test-*` et `node_modules/` sont ignorées par Git. Un
 | `performance.cjs` | Mesures archivées | Sérialisation Node et CRC synchrone, aucune revendication de performance iPhone |
 | WebKit | Non exécuté | Moteur absent et téléchargement refusé par le réseau de l'environnement |
 
-Les **quatre TODO restants (AUD-02 à AUD-05) sont des défauts reproduits**, pas des tests ignorés ni des fonctionnalités validées. Les assertions sont exécutées et montrent le comportement attendu qui manque. Le runner Node ne retourne pas d'erreur globale pour un TODO : lire impérativement le résumé. La référence de la phase d'audit était **14 réussis + 7 TODO documentés**, avant la correction d'AUD-01, AUD-06 et AUD-07, avec les trois suites Chromium réussies et WebKit non validé. Lors d'un correctif, retirer le TODO correspondant ; tout nouvel échec hors de cette liste est une régression.
+Il ne reste aucun `TODO` depuis Studio v0.5.0. Tout échec est une régression. La référence de la phase d'audit était **14 réussis + 7 TODO documentés**, avant la correction d'AUD-01, AUD-06 et AUD-07, avec les trois suites Chromium réussies et WebKit non validé. Lors d'un correctif, retirer le TODO correspondant ; tout nouvel échec hors de cette liste est une régression.
 
 ## Matrice couvrant les scénarios obligatoires
 
@@ -93,7 +94,7 @@ Les **quatre TODO restants (AUD-02 à AUD-05) sont des défauts reproduits**, pa
 | Fermeture/réouverture | Rechargement persistant et offline | Fermer la PWA après un fichier puis après un POST à réponse perdue ; vérifier progression durable | 6 |
 | Dossier Drive supprimé | Régression Chromium : corbeille, suppression et dossier actif ambigu | Vérifier aussi un dossier existant dont une photo ou le JSON a disparu (AUD-02) | 4 |
 | Transfert partiel | Réponse perdue, erreur au milieu, reprise sans doublon | Session résumable interrompue en cours de fichier, URI expirée et suivi d'offset | 4 |
-| Fichiers distants différents | Différence de taille refusée ; même taille TODO AUD-03 | Contenu modifié à taille égale, parent déplacé, fichier inconnu dans dossier | 4 |
+| Fichiers distants différents | Différence de taille ou de contenu refusée | Contenu modifié à taille égale, parent déplacé, fichier inconnu dans dossier | 4 |
 | Agent déconnecté/reconnecté | Aucun agent dans l'application ; protocole de recette préparé | Synchroniser demande, éteindre ordinateur, fermer mobile, reconnecter agent ; une exécution | 7 |
 | Double exécution d'une tâche | Reprise d'upload sans nouvelle création ; verrou local existant | Deux agents réservent simultanément, expiration de bail, résultat externe incertain → validation | 7 |
 | Erreur au milieu d'un lot | Automatisée : article 2 échoue, articles 1/3 terminent, reprise ciblée | Même assertion avec panne de lecture locale et échec d'écriture du statut | 2/4 |
@@ -120,3 +121,15 @@ La publication définitive reste une étape de validation humaine. Tant que les 
 La phase 1 est terminée lorsque l'audit, les tests de référence, les mesures et les limites sont enregistrés avec un commit. Elle n'exige pas de corriger les défauts de production des phases suivantes.
 
 À chaque phase suivante, exécuter les suites pertinentes, retirer les TODO corrigés, analyser toute régression, conserver les octets des fixtures, actualiser la roadmap et créer un commit. Rejouer les scénarios iPhone lors des changements de capture, stockage, transfert ou service worker. Aucun déploiement GitHub Pages tant que la recette finale et la validation explicite de l'utilisateur ne sont pas obtenues.
+
+## Mesure de l'envoi, avant et après v0.5.0
+
+`node studio/tests/transfer-benchmark.cjs <ancien queue.js>` compare deux versions sur la même connexion **simulée** (5 articles de 6 photos de 3 Mio), pas sur un iPhone ni sur les serveurs Google. Résultats du 21/12/2026 :
+
+| Connexion simulée | v0.4.7 | v0.5.0 |
+|---|---|---|
+| Wi-Fi/fibre (40 Mbit/s, 15 par envoi, 150 ms) | 79 s | 34 s |
+| 4G (12 Mbit/s, 8 par envoi, 250 ms) | 132 s | 83 s |
+| Lente (3 Mbit/s, 400 ms) | 303 s | 277 s |
+
+Demandes à Google : 96 avant, 56 après. Sur une connexion lente, le débit montant reste la limite : les originaux ne sont pas compressés.

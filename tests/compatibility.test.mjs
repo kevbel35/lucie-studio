@@ -36,7 +36,9 @@ test('new article workflow: real Studio upload waits for preparation, then Publi
   await h.probe.upload();
   assert.ok(job.link);
   const originals = [...h.remote.values()].filter(file => file.parents.includes(job.remote.folderId));
-  assert.deepEqual(originals.map(file => file.name), ['225-01-face.png', 'DEMANDE.txt', 'instructions.json']);
+  assert.deepEqual(originals.map(file => file.name).sort(), ['225-01-face.png', 'DEMANDE.txt', 'instructions.json']);
+  assert.equal(originals.at(-1).name, 'instructions.json');
+  originals.sort((a, b) => a.name < b.name ? -1 : 1);
   assert.deepEqual(originals[0].bytes, png);
   assert.match(originals[1].bytes.toString(), /Appliquer le prompt officiel Lucie/);
   const instructions = JSON.parse(originals[2].bytes);
@@ -78,7 +80,7 @@ test('new article workflow: real Studio upload waits for preparation, then Publi
   assert.equal(record.reviewRequired, true);
   assert.deepEqual(reads, ['annonce.json', fixture.photos[0]]);
   assert.deepEqual(Buffer.from(record.photos[0].data.split(',')[1], 'base64'), png);
-  assert.deepEqual([...h.remote.values()].filter(file => file.parents?.includes(job.remote.folderId)), originals);
+  assert.deepEqual([...h.remote.values()].filter(file => file.parents?.includes(job.remote.folderId)).sort((a, b) => a.name < b.name ? -1 : 1), originals);
 });
 
 test('OAuth scopes remain separate and the extension redirect comes from its installed identity', () => {

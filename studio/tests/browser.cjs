@@ -5,7 +5,7 @@ const root=path.resolve(__dirname,'..'), chrome=process.env.CHROME_PATH||'C:/Pro
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.webmanifest':'application/manifest+json','.png':'image/png'};
 let upgrade=false;
-const server=http.createServer((req,res)=>{const file=path.resolve(root,'.'+decodeURIComponent(new URL(req.url,'http://localhost').pathname).replace(/\/$/,'/index.html'));if(!file.startsWith(root+path.sep)){res.writeHead(403).end();return}fs.readFile(file,(e,b)=>{res.writeHead(e?404:200,{'Content-Type':mime[path.extname(file)]||'text/plain','Cache-Control':'no-cache'});res.end(e?'Missing':upgrade&&path.basename(file)==='sw.js'?b.toString().replace('lucie-studio-0.4.7','lucie-studio-test-upgrade'):b)})});
+const server=http.createServer((req,res)=>{const file=path.resolve(root,'.'+decodeURIComponent(new URL(req.url,'http://localhost').pathname).replace(/\/$/,'/index.html'));if(!file.startsWith(root+path.sep)){res.writeHead(403).end();return}fs.readFile(file,(e,b)=>{res.writeHead(e?404:200,{'Content-Type':mime[path.extname(file)]||'text/plain','Cache-Control':'no-cache'});res.end(e?'Missing':upgrade&&path.basename(file)==='sw.js'?b.toString().replace('lucie-studio-0.5.0','lucie-studio-test-upgrade'):b)})});
 let proc,ws,pwBrowser;const errors=[];
 // Fail explicitly if a browser/CDP connection closes instead of hanging forever.
 const deadline=setTimeout(()=>{console.error('Browser suite timed out after 120 seconds');ws?.close();proc?.kill();pwBrowser?.close();server.close();process.exitCode=1;},120000);
@@ -70,7 +70,7 @@ await ev("document.querySelectorAll('.queueRow')[1].querySelector('button').clic
 await ev("set('processingNotes','La photo 1 remplace la couverture');document.getElementById('queueNext').click()");await until("document.querySelectorAll('.queueRow').length===3&&!document.getElementById('queueNext').disabled");
 console.log('PASS partial replacement validation and repeated article numbers keep separate requests');
 await ev("document.querySelectorAll('.queueRow')[1].querySelector('button').click()");await until('photos.length===1');
-await ev("window.originalPut=IDBObjectStore.prototype.put;IDBObjectStore.prototype.put=function(value,key){if(this.name==='jobs'&&String(key).startsWith('jobData:'))throw new DOMException('Full','QuotaExceededError');return originalPut.call(this,value,key)};document.getElementById('queueNext').click()");await until("!document.getElementById('queueNext').disabled");assert.equal(await ev('photos.length'),1);assert.equal(await ev('number()'),219);assert.equal(await ev("document.querySelectorAll('.queueRow').length"),3);await ev('IDBObjectStore.prototype.put=originalPut');console.log('PASS failed queue save retains current capture and number');
+await ev("window.confirm=()=>true;window.originalPut=IDBObjectStore.prototype.put;IDBObjectStore.prototype.put=function(value,key){if(this.name==='jobs'&&String(key).startsWith('jobData:'))throw new DOMException('Full','QuotaExceededError');return originalPut.call(this,value,key)};document.getElementById('queueNext').click()");await until("!document.getElementById('queueNext').disabled");assert.equal(await ev('photos.length'),1);assert.equal(await ev('number()'),219);assert.equal(await ev("document.querySelectorAll('.queueRow').length"),3);await ev('IDBObjectStore.prototype.put=originalPut');console.log('PASS failed queue save retains current capture and number');
 // OAuth callback mock and Drive semantics including server success followed by response loss.
 await ev("IDBObjectStore.prototype.put=function(value,key){if(this.name==='jobs'&&(key==='queue'||String(key).startsWith('jobData:')))throw Error('An upload must not rewrite photo records');return oldQueuePut.apply(this,arguments)}");
 await ev(String.raw`(async()=>{window.expectedPng=new Uint8Array(await (await fetch('./icon-192.png')).arrayBuffer());window.mockFiles={};window.mockDeleted=new Set();window.mockCount=0;window.mockLost=false;window.mockUnavailable=true;window.mockFailures=0;window.google={accounts:{oauth2:{initTokenClient:opts=>({requestAccessToken:()=>opts.callback({access_token:'test-only-token',expires_in:3600})})}}};window.originalFetch=fetch;window.fetch=async (url,opts={})=>{if(!String(url).startsWith('https://www.googleapis.com/'))return originalFetch(url,opts);const u=new URL(url),id=u.pathname.split('/').pop();const json=(o,status=200)=>new Response(JSON.stringify(o),{status,headers:{'Content-Type':'application/json'}});if(id==='destination')return json({id,mimeType:'application/vnd.google-apps.folder',capabilities:{canAddChildren:true}});if(id==='generateIds')return json({ids:Array.from({length:Number(u.searchParams.get('count'))},()=> 'mock-'+(++mockCount))});if(u.pathname==='/drive/v3/files'&&opts.method!=='POST'){const query=u.searchParams.get('q');return json({files:Object.values(mockFiles).filter(f=>!f.trashed&&f.mimeType==='application/vnd.google-apps.folder'&&query.includes(f.appProperties.lucie_request))});}if(opts.method==='POST'){let meta,size;if(u.pathname.startsWith('/upload/')){if(!(opts.body instanceof Uint8Array))throw new TypeError('Expected a byte-backed upload body');const b=new TextDecoder().decode(opts.body),parts=b.split('\r\n\r\n');meta=JSON.parse(parts[1].split('\r\n--')[0]);size=opts.body.byteLength;const headerLength=new TextEncoder().encode(parts[0]+'\r\n\r\n'+parts[1]+'\r\n\r\n').length;const boundary=opts.headers['Content-Type'].split('boundary=')[1];size-=headerLength+new TextEncoder().encode('\r\n--'+boundary+'--\r\n').length;if(meta.name.endsWith('.png')){const png=opts.body.subarray(headerLength,headerLength+size);if(png.length!==expectedPng.length||!png.every((byte,i)=>byte===expectedPng[i]))return json({},422);}}else meta=JSON.parse(opts.body);if(mockUnavailable&&meta.id==='mock-6'){mockFailures++;return json({},503)}if(mockFiles[meta.id]||mockDeleted.has(meta.id))return json({},409);mockFiles[meta.id]={...meta,size,trashed:false};if(size&&!mockLost){mockLost=true;throw Error('lost response')}return json({id:meta.id})}return mockFiles[id]?json(mockFiles[id]):json({},404)};document.getElementById('driveConnect').click();})()`);
@@ -80,7 +80,8 @@ await ev("mockUnavailable=false;document.getElementById('driveUpload').click()")
 assert.equal(await ev("Object.values(mockFiles).filter(f=>f.mimeType==='application/vnd.google-apps.folder').length"),2);
 const uploads=await ev("Object.values(mockFiles).filter(f=>f.size!==undefined)");
 for(const id of new Set(uploads.map(f=>f.parents[0]))){
-  assert.deepEqual(uploads.filter(f=>f.parents[0]===id).map(f=>f.name.slice(-4)),['.png','.txt','json']);
+  const names=uploads.filter(f=>f.parents[0]===id).map(f=>f.name.slice(-4));
+  assert.equal(names.at(-1),'json');assert.deepEqual(names.sort(),['.png','.txt','json']);
 }
 assert.ok(await ev(`(async()=>{const probe=new Blob([expectedPng],{type:'image/png'});const read=new Uint8Array(await LucieCore.readOriginalBytes(probe));return read.every((v,i)=>v===expectedPng[i])&&fallbackReads>0})()`));
 await ev('Blob.prototype.arrayBuffer=blobArrayBuffer');
@@ -138,7 +139,7 @@ const readStoredQueue=()=>ev(`new Promise((resolve,reject)=>{
     tx.onerror=()=>reject(tx.error);
   };
 })`);
-const beforeOffline=await readStoredQueue();
+const beforeOffline=await readStoredQueue(),sentFiles=await ev('mockFiles');
 assert.equal(beforeOffline.state.filter(row=>row.link).length,3);
 await until("navigator.serviceWorker.getRegistration().then(r=>!!r?.active)");
 async function reloadQueue(){
@@ -149,7 +150,7 @@ async function reloadQueue(){
 await reloadQueue();
 await send('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});
 await reloadQueue();
-assert.equal(await ev("document.querySelector('.pill').textContent"),'v0.4.7');
+assert.equal(await ev("document.querySelector('.pill').textContent"),'v0.5.0');
 assert.deepEqual(await readStoredQueue(),beforeOffline);
 assert.equal(await ev("document.querySelectorAll('.queueRow a').length"),3);
 assert.equal(await selectedCount(),2);
@@ -160,9 +161,18 @@ assert.equal(await ev("document.querySelectorAll('.queueRow').length"),3);assert
 await ev("studioNavigate('queue');window.confirm=()=>false;document.getElementById('removeSent').click()");
 await until("!document.getElementById('removeSent').disabled");
 assert.equal(await ev("document.querySelectorAll('.queueRow').length"),3);
-await ev("window.confirm=()=>true;document.getElementById('removeSent').click()");
-await until("!document.getElementById('removeSent').disabled");
-assert.equal(await ev("document.querySelectorAll('.queueRow').length"),0);
+await ev("window.asked='';window.confirm=text=>{asked=text;return true};document.getElementById('removeSent').click()");
+await until("!document.getElementById('removeSent').disabled&&document.getElementById('toast').textContent.includes('Rien n’a été supprimé')");
+assert.equal(await ev("document.querySelectorAll('.queueRow').length"),3);
+assert.equal(await ev('asked'),'');
+console.log('PASS unreachable Drive: no sent article is cleaned from the device');
+await ev('window.mockFiles='+JSON.stringify(sentFiles)+';window.fetch=async url=>{const id=new URL(url).pathname.split("/").pop();return new Response(JSON.stringify(id==="files"?{files:[]}:mockFiles[id]||{}),{status:id==="files"||mockFiles[id]?200:404})};document.getElementById("removeSent").click()');
+await until("document.querySelectorAll('.queueRow').length===1&&!document.getElementById('removeSent').disabled");
+assert.match(await ev('asked'),/Supprimer 2 demande.*1 envoi\(s\) non vérifié/);
+// The v0.3 deposit has no file list: only an explicit removal, with a warning, deletes it.
+await ev("[...document.querySelectorAll('.queueRow button')].find(b=>b.textContent==='Retirer').click()");
+await until("document.querySelectorAll('.queueRow').length===0");
+assert.match(await ev('asked'),/non vérifiée\(s\) dans Drive/);
 assert.equal(await ev('photos.length'),1);
 assert.deepEqual(errors,[]);
 console.log('PASS cancelling or confirming local cleanup preserves the current capture');

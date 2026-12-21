@@ -19,3 +19,14 @@
 .dark .panel,.dark .photo,.dark .rule,.dark .previewtext,.dark .boxout{background:var(--panel)}
 
 .queue-controls{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.queue-controls .btn{min-height:44px;flex:1 1 43%;font-size:13px}.queueRow input[type=checkbox]{width:24px;height:24px;margin:8px}.queueThumbs img{background:var(--bg);object-fit:cover}.queueThumbs img:not([src]){visibility:hidden}.queueRow{contain:layout style}.studio-nav button{transition:background-color .12s,color .12s}@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+
+.driveState{white-space:pre-wrap;overflow-wrap:anywhere;font-weight:650;border-left:4px solid var(--line);padding:4px 0 4px 10px}
+.driveState[data-state=connected]{border-color:#2e8b57}.driveState[data-state=expired]{border-color:#c77700}
+#transferBar{width:100%;height:12px;accent-color:var(--accent)}#driveUpload{width:100%}#driveQuick{margin-bottom:8px}
+#photoSave.saved{color:var(--accent);font-weight:650}#photoSave:empty{display:none}
+#numberHint{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px}
+#step0 #freeModeField{display:flex}
+.photo .image{position:relative}
+.photo .drag{position:absolute;right:6px;bottom:6px;width:44px;height:44px;border:0;border-radius:10px;background:rgba(0,0,0,.55);color:#fff;font-size:22px;touch-action:none;cursor:grab}
+.photo.dragging{opacity:.6;outline:3px solid var(--accent)}
+.free-mode .photo .inside>select{display:none}

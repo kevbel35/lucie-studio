@@ -3,10 +3,11 @@
 // boundaries. This does NOT emulate IndexedDB, layout, iOS or Google servers.
 const fs = require('node:fs');
 const path = require('node:path');
+const {createHash} = require('node:crypto');
 const vm = require('node:vm');
 const C = require('../../core.js');
 
-function queueHarness() {
+function queueHarness({source: file = path.join(__dirname, '../../queue.js')} = {}) {
   const elements = new Map(), saved = [], calls = [], remote = new Map();
   const element = id => {
     if (!elements.has(id)) elements.set(id, {
@@ -18,6 +19,11 @@ function queueHarness() {
     return elements.get(id);
   };
   let nextId = 0;
+  // Like Drive: metadata and checksums are computed from the bytes it holds.
+  const describe = id => {
+    const {bytes, ...meta} = remote.get(id);
+    return {...meta, ...(bytes ? {sha256Checksum: createHash('sha256').update(bytes).digest('hex')} : {})};
+  };
   const json = (body, status = 200) => new Response(JSON.stringify(body), {status});
   const context = {
     LucieCore: C, Blob, File, ArrayBuffer, Uint8Array, TextEncoder, TextDecoder,
@@ -25,7 +31,9 @@ function queueHarness() {
     // Retry delays are skipped in component tests; browser tests use actual timers.
     setTimeout: fn => {queueMicrotask(fn); return 0;},
     localStorage: {getItem: () => null, setItem() {}},
-    document: {getElementById: element, documentElement: element('root')},
+    setInterval() {}, clearTimeout() {}, number: () => null, val: id => element(id).value || '', autoRole: () => 'detail',
+    fmt: n => n + ' o', TypeError, Error,
+    document: {getElementById: element, addEventListener() {}, visibilityState: 'visible', documentElement: element('root')},
     window: {addEventListener() {}}, navigator: {}, location: {protocol: 'test:'},
     // Prevent application boot; component functions are invoked explicitly below.
     indexedDB: {open: () => ({})},
@@ -54,22 +62,28 @@ function queueHarness() {
         } else metadata = JSON.parse(opts.body);
         if (remote.has(metadata.id)) return json({}, 409);
         remote.set(metadata.id, {...metadata, trashed: false, ...(bytes ? {size: bytes.length, bytes} : {})});
-        return json({id: metadata.id});
+        return json(describe(metadata.id));
       }
+      const folder = id === 'files' && /^'([^']+)' in parents and trashed = false$/.exec(u.searchParams.get('q'))?.[1];
+      if (folder) return json({files: [...remote.keys()].filter(key => !remote.get(key).trashed && remote.get(key).parents?.includes(folder)).map(describe)});
       if (id === 'files') return json({files: [...remote.values()].filter(f => !f.trashed && f.mimeType === 'application/vnd.google-apps.folder' && u.searchParams.get('q').includes(f.appProperties.lucie_request))});
-      return remote.has(id) ? json(remote.get(id)) : json({}, 404);
+      return remote.has(id) ? json(describe(id)) : json({}, 404);
     },
     __saved: saved
   };
-  const source = fs.readFileSync(path.join(__dirname, '../../queue.js'), 'utf8');
+  const source = fs.readFileSync(file, 'utf8');
   const instrumented = source.replace(/\}\)\(\);\s*$/, `
     save = async function() { __saved.push(structuredClone(jobs)); };
     fullJob = async function(job) { return job; };
+    try { withQueueLock = async function(fn) { return fn(); }; refreshState = async function() {}; loadQueue = async function() {}; } catch {}
     globalThis.probe = {
       upload, createOnce, verify, retry, syncSelection, connect, enqueue,
       setPrepareRecord(fn) { prepareRecord = fn; },
       setJobs(value) { jobs = value; },
       setWorking(value) { working = value; },
+      setTransfer(ids) { transfer = ids ? {ids: new Set(ids)} : null; }, separateRows: typeof separateRows === 'function' ? separateRows : null,
+      legacyRecord: typeof legacyRecord === 'function' ? legacyRecord : null, normalized() { normalize(); return jobs; }, nextNumber: typeof nextNumber === 'function' ? nextNumber : null,
+      setAccount(value) { account = value; }, pace: typeof pace === 'object' ? pace : null, removeJobs: typeof removeJobs === 'function' ? removeJobs : null, status: () => typeof sessionValid === 'function' && sessionValid(),
       authorize(seconds = 3600) { token = 'mock-token'; expires = Date.now() + seconds * 1000; },
       expire() { expires = 0; },
       instructionFiles

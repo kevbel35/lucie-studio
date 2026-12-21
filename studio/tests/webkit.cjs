@@ -48,6 +48,7 @@ const server=http.createServer((req,res)=>{
         const json=(o,status=200)=>new Response(JSON.stringify(o),{status,headers:{'Content-Type':'application/json'}});
         if(id==='destination')return json({id,mimeType:'application/vnd.google-apps.folder',capabilities:{canAddChildren:true}});
         if(id==='generateIds')return json({ids:Array.from({length:Number(u.searchParams.get('count'))},()=> 'mock-'+(++count))});
+        if(id==='files'&&opts.method!=='POST')return json({files:Object.values(files).filter(f=>u.searchParams.get('q').startsWith("'"+f.parents[0]+"'"))});
         if(opts.method==='POST'){
           let meta,size;
           if(opts.body instanceof Uint8Array){

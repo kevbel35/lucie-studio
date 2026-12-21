@@ -5,7 +5,7 @@ const localChrome = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const env = {...process.env, LUCIE_PLAYWRIGHT: '1', LUCIE_BROWSER: 'chromium', LUCIE_BATCH_ARTICLES: '30',
   CHROME_PATH: process.env.CHROME_PATH || (fs.existsSync(localChrome) ? localChrome : chromium.executablePath())};
 const tasks = [['scripts/build.mjs'], ['studio/tests/browser.cjs'], ['studio/tests/webkit.cjs'], ['studio/tests/scale-browser.cjs'],
-  ['--test', 'studio/tests/draft-browser.cjs'], ['tests/compatibility-browser.cjs'], ['tests/extension-browser.cjs']];
+  ['--test', 'studio/tests/draft-browser.cjs'], ['--test', 'studio/tests/capture-browser.cjs'], ['tests/compatibility-browser.cjs'], ['tests/extension-browser.cjs']];
 for (const args of tasks) {
   const result = spawnSync(process.execPath, args, {cwd: root, env, stdio: 'inherit', windowsHide: true, timeout: 180000});
   // Name the failing suite in the public GitHub check, not only in its log.

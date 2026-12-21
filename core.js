@@ -101,7 +101,7 @@
     const i=instructions(job);
     return `Article ${job.n} — ${i.mode_label}\nDemande : ${job.id}\n${i.notes ? 'Précisions : '+i.notes+'\n' : ''}Appliquer le prompt officiel Lucie. Les images sont des originaux à traiter. Conserver les originaux et archiver les anciennes vues finales avant remplacement. Pour un ajout ou remplacement, retrouver le dossier final existant sans doublon. En cas de cible ambiguë, demander une précision. Actualiser titre.txt, description.txt et annonce.json uniquement après contrôle. Ne pas modifier le suivi ni publier sur Vinted.\n${job.data.photos.some(p=>p.recovered)?'Certaines images ont été récupérées en JPEG depuis la vue disponible après une erreur de lecture ; elles sont signalées dans instructions.json.\n':''}Ordre des nouvelles photos :\n${i.photos.map(p=>p.position+'. '+p.name).join('\n')}\n`;
   }
-  const api={MODES,driveId,modeOf,validate,rawFiles,readOriginalBytes,packData,unpackData,instructions,requestText};
+  const api={MODES,driveId,modeOf,validate,rawFiles,readOriginalBytes,packBlob,packData,unpackData,instructions,requestText};
   if(typeof module!=='undefined')module.exports=api;
   root.LucieCore=api;
 })(globalThis);
