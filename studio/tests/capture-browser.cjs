@@ -276,6 +276,8 @@ test('v0.6: full-screen photo, next, zoom, swipe and removal', async () => {
   assert.equal(await page.isDisabled('#viewerPrev'), true);
   await page.click('#viewerNext'); assert.equal(await page.textContent('#viewerTitle'), 'Photo 2 / 3');
   const width = () => page.evaluate(() => document.getElementById('viewerImage').getBoundingClientRect().width);
+  // The previous picture stays on screen until the new one is decoded.
+  await page.waitForFunction(() => {const i = document.getElementById('viewerImage'); return i.complete && i.naturalWidth === 41 && i.getBoundingClientRect().width === 41;});
   const fitted = await width();
   await page.click('#viewerImage'); assert.ok(await width() > 2 * fitted);
   await page.click('#viewerZoom'); assert.equal(await width(), fitted);
