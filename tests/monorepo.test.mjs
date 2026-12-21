@@ -11,14 +11,14 @@ test('Pages artifact exposes Studio at the existing root URL and excludes other 
   const manifest = JSON.parse(read('dist/pages/manifest.webmanifest'));
   assert.equal(manifest.id, './'); assert.equal(manifest.scope, './'); assert.equal(manifest.start_url, './');
   const sw = read('dist/pages/sw.js').toString();
-  assert.match(sw, /lucie-studio-0\.4\.6/); assert.doesNotMatch(sw, /deleteDatabase|localStorage\.clear|skipWaiting/);
+  assert.match(sw, /lucie-studio-0\.4\.7/); assert.doesNotMatch(sw, /deleteDatabase|localStorage\.clear|skipWaiting/);
 });
 
 test('extension artifact is standalone with unchanged MV3 identity, permissions and relative entry points', () => {
   assert.deepEqual(fs.readdirSync(path.join(ROOT, 'dist/publication')).sort(), [...PUBLICATION_FILES].sort());
   for (const file of PUBLICATION_RUNTIME) assert.deepEqual(read('dist/publication/' + file), read('publication/' + file));
   const manifest = JSON.parse(read('dist/publication/manifest.json'));
-  assert.equal(manifest.version, '0.7.0'); assert.equal(manifest.manifest_version, 3);
+  assert.equal(manifest.version, '0.7.1'); assert.equal(manifest.manifest_version, 3);
   assert.equal(manifest.key, undefined); assert.equal(manifest.background.service_worker, 'background.js');
   assert.equal(manifest.side_panel.default_path, 'atelier.html'); assert.equal(manifest.minimum_chrome_version, '120');
   assert.deepEqual(manifest.permissions, ['scripting', 'identity', 'storage', 'sidePanel']);
@@ -30,11 +30,13 @@ test('extension artifact is standalone with unchanged MV3 identity, permissions 
   }
 });
 
-test('the original Publication runtime is imported byte for byte', () => {
+// Files deliberately changed since the 0.7.0 import; everything else must stay identical.
+const CHANGED_SINCE_IMPORT = ['manifest.json', 'stock.mjs'];
+test('the original Publication runtime is imported byte for byte, except listed fixes', () => {
   const baseline = JSON.parse(read('docs/publication-import-baseline.json'));
   // Hash all imported runtime and legacy copies. Documentation/test paths may evolve.
   return import('node:crypto').then(({createHash}) => {
-    for (const file of PUBLICATION_RUNTIME) {
+    for (const file of PUBLICATION_RUNTIME.filter(name => !CHANGED_SINCE_IMPORT.includes(name))) {
       assert.equal(createHash('sha256').update(read('publication/' + file)).digest('hex'), baseline.find(item => item.path === file).sha256, file);
     }
   });

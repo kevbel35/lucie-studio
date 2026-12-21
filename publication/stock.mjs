@@ -1,12 +1,20 @@
 import {folderID} from './drive-online.mjs';
 export const SHEET_ID='1KZrlg6nCGEzTm616shZ-q1CU4Zqb6Vyv1-h0toiKMDM';
+const STOCK_RANGES=["'Ventes'!A8:W2000","'Archive finalisation'!A1:C2000"];
 export function normalizeNumber(value){const s=String(value??'').trim();return /^\d{1,8}$/.test(s)&&Number(s)>0?String(Number(s)):'';}
 const falseValue=v=>v===false||String(v).trim().toUpperCase()==='FALSE'||String(v).trim().toUpperCase()==='FAUX';
 const blank=v=>v==null||String(v).trim()==='';
-export function eligibleRows(values){
- const header=values?.[0]||[],required=['Numéro','Prix de vente (€)','Vendu','Finalisée','Date de vente'];
- const ix=required.map(k=>header.indexOf(k));if(ix.some(i=>i<0))throw Error('Colonnes de suivi non reconnues : import bloqué.');
- const rows=new Map();for(const r of values.slice(1)){const n=normalizeNumber(r[ix[0]]);if(!n)continue;const ok=falseValue(r[ix[2]])&&falseValue(r[ix[3]])&&blank(r[ix[1]])&&blank(r[ix[4]]);rows.set(n,rows.has(n)?false:ok);}
+function columns(values,required,tab){const header=values?.[0]||[],ix=required.map(k=>header.indexOf(k)),missing=required.filter((k,i)=>ix[i]<0);if(missing.length)throw Error(`Colonnes de suivi non reconnues dans l’onglet ${tab} (${missing.join(', ')}) : import bloqué.`);return ix;}
+// « Finalisée » est tenue dans l’onglet Archive finalisation. Une seule ligne vraie ou incertaine suffit à bloquer le numéro.
+function archivedRows(values){
+ const [number,done]=columns(values,['Numéro','Finalisée'],'Archive finalisation'),rows=new Map();
+ for(const r of values.slice(1)){const n=normalizeNumber(r[number]);if(n)rows.set(n,rows.get(n)!==false&&falseValue(r[done]));}
+ return rows;
+}
+// Un numéro absent de l’archive est jugé sur l’onglet Ventes seul : les nouveaux articles n’y figurent pas forcément.
+export function eligibleRows(values,archive){
+ const ix=columns(values,['Numéro','Prix de vente (€)','Vendu','Date de vente'],'Ventes'),archived=archivedRows(archive);
+ const rows=new Map();for(const r of values.slice(1)){const n=normalizeNumber(r[ix[0]]);if(!n)continue;const ok=falseValue(r[ix[2]])&&blank(r[ix[1]])&&blank(r[ix[3]])&&archived.get(n)!==false;rows.set(n,rows.has(n)?false:ok);}
  return rows;
 }
 export function sheetMetadata(values){
@@ -16,7 +24,7 @@ export function filterStock(entries,rows,metadata=new Map()){const byNumber=new 
 async function request(session,url,fetcher=fetch){
  if(!session?.token||session.expiresAt<=Date.now())throw Error("Session Google absente ou expirée. Reconnecte Drive.");const res=await fetcher(url,{headers:{Authorization:"Bearer "+session.token},credentials:"omit",redirect:"error",referrerPolicy:"no-referrer",signal:AbortSignal.timeout(30000)});if(!res.ok)throw Error(res.status===401?"Session Google expirée.":res.status===403?"Accès refusé : vérifie que Google Sheets API et Drive API sont activées.":res.status===429?"Quota Google atteint.":"Lecture Google impossible ("+res.status+").");return res.json();
 }
-export async function readStockRows(session,fetcher=fetch){const data=await request(session,"https://sheets.googleapis.com/v4/spreadsheets/"+SHEET_ID+"/values/"+encodeURIComponent("'Ventes'!A8:S2000")+"?valueRenderOption=UNFORMATTED_VALUE",fetcher);return {rows:eligibleRows(data.values),metadata:sheetMetadata(data.values)};}
+export async function readStockRows(session,fetcher=fetch){const data=await request(session,"https://sheets.googleapis.com/v4/spreadsheets/"+SHEET_ID+"/values:batchGet?"+new URLSearchParams([...STOCK_RANGES.map(r=>["ranges",r]),["valueRenderOption","UNFORMATTED_VALUE"]]),fetcher);if(data.valueRanges?.length!==STOCK_RANGES.length)throw Error("Lecture du suivi incomplète : import bloqué.");const [sales,archive]=data.valueRanges.map(r=>r.values);return {rows:eligibleRows(sales,archive),metadata:sheetMetadata(sales)};}
 export async function listAvailableStock(root,session,fetcher=fetch){
  if(!session?.token||session.expiresAt<=Date.now())throw Error('Session Google absente ou expirée. Reconnecte Drive.');
  const id=folderID(root);const get=url=>request(session,url,fetcher);const {rows,metadata}=await readStockRows(session,fetcher);
