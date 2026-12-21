@@ -1,4 +1,12 @@
-# Lucie 0.7 — Chrome
+# Lucie 0.8 — Chrome
+
+## À faire aujourd’hui
+- Liste calculée depuis l’onglet Ventes, en lecture seule : retours à suivre, lignes à corriger, ventes à encaisser, brouillons prêts et invendus. Un article vendu, bloqué ou en retour n’est jamais proposé à la remise en ligne.
+- Le délai des invendus reprend celui de l’onglet « À republier » (30 jours s’il est absent). Il se change dans « Mes réglages », comme la marge minimum (3 €) et le délai d’encaissement (14 jours).
+- Prix conseillé : 10 % de moins, puis 20 % après deux délais, jamais sous prix d’achat + marge minimum. Lucie ne change aucun prix.
+- « Fait » masque la ligne tant que le suivi ne change pas ; « +7 jours » la reporte. Les deux se récupèrent dans « Lignes masquées ou reportées ».
+- Avant d’ouvrir une nouvelle annonce, Lucie rappelle la dernière mise en ligne et prévient si elle est récente ou si l’ancienne annonce paraît encore en ligne.
+- Sans connexion, la dernière liste reste affichée avec sa date. « Fiche » relit toujours le suivi.
 
 ## Mise à jour
 1. Sauvegarder les fiches de l’ancienne Lucie avec « Tout exporter ».

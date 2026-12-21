@@ -1,4 +1,5 @@
 import {listAvailableStock,readStockRows,normalizeNumber} from './stock.mjs';
+import {DEFAULTS,GROUPS,readToday,buildTasks,splitTasks,relistCheck,rowLink,serialOf} from './today.mjs';
 import {readArchive} from './legacy.mjs';
 import {searchArticle} from './drive-search.mjs';
 import {oauthRedirect,connectDrive,revokeDrive,importOnlineFolder} from './drive-online.mjs';
@@ -107,6 +108,7 @@ api.tabs.onActivated.addListener(()=>{if($('followTab').checked)tabs().catch(e=>
 api.tabs.onUpdated.addListener((id,change)=>{if(change.status==='complete')tabs().catch(e=>status(e.message,true));});
 api.tabs.onRemoved.addListener(()=>tabs().catch(e=>status(e.message,true)));
 $('new').onclick=()=>run(async()=>{
+  if(!await confirmRelist($('article').value))return;
   await persist();const t=await api.tabs.create({url:'https://www.vinted.fr/items/new',active:true});await tabs(t.id);
   status('Nouvelle annonce ouverte à côté de Lucie. Après son chargement, clique sur « Préremplir ».');
 });
@@ -135,7 +137,7 @@ $('original').onclick=()=>run(async()=>{if(!vintedURL(current.source))throw new 
 $('sheet').onclick=()=>api.tabs.create({url:'https://docs.google.com/spreadsheets/d/1KZrlg6nCGEzTm616shZ-q1CU4Zqb6Vyv1-h0toiKMDM/edit'});
 $('mark').onclick=()=>run(async()=>{if(!confirm('As-tu terminé la publication toi-même sur Vinted ? Ce statut concerne uniquement Lucie.'))return;const r=await persist();r.status='Publié manuellement';await db.save(r);await logPublication(r);await reload();show(r);status('Marqué publié dans Lucie. Le suivi Sheets n’a pas été modifié.');});
 $('delete').onclick=()=>run(async()=>{if(!confirm('Effacer cette copie locale et ses photos ? L’annonce Vinted et les fichiers Drive restent inchangés. Exporte la fiche avant si tu veux la conserver.'))return;await db.remove(current.id);await clearDraft(current.id);current=null;dirty=false;$('editor').hidden=true;$('empty').hidden=false;await reload();status('Copie locale effacée.');});
-async function logPublication(r){history.unshift({article:r.article,title:r.title,price:r.price,at:new Date().toISOString()});history=history.slice(0,500);try{await api.storage.local.set({lucieHistory:history});}catch{}renderHistory();}
+async function logPublication(r){history.unshift({article:r.article,title:r.title,price:r.price,at:new Date().toISOString()});history=history.slice(0,500);try{await api.storage.local.set({lucieHistory:history});}catch{}renderHistory();renderToday();}
 function renderHistory(){const box=$('historyList');box.replaceChildren();if(!history.length){box.append(el('p','Aucune publication confirmée dans cette installation.','muted'));return;}for(const item of history.slice(0,30)){const row=el('div',undefined,'history-entry'),left=el('div'),right=el('span',item.price?item.price.replace('.',',')+' €':'Prix non renseigné');left.append(el('strong',(item.article?'#'+item.article+' · ':'')+item.title),el('span',new Date(item.at).toLocaleString('fr-FR')));row.append(left,right);box.append(row);}}
 function download(records,name){const blob=new Blob([JSON.stringify({format:'lucie-republication',version:1,exported:new Date().toISOString(),records},null,2)],{type:'application/json'});const u=URL.createObjectURL(blob),a=el('a');a.href=u;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000);}
 $('export').onclick=()=>run(async()=>{const r=await persist();download([r],`Lucie-article-${r.article||'sans-numero'}.json`);status('Sauvegarde exportée avec les photos.');});
@@ -169,6 +171,72 @@ $('driveFolder').onchange=()=>run(async()=>{
 });
 
 let googleSession=null;
+const todayStore=await api.storage.local.get(['lucieToday','lucieTodayMarks','lucieTodaySettings']);
+let todayData=Array.isArray(todayStore.lucieToday?.rows)?todayStore.lucieToday:null,todayMarks=todayStore.lucieTodayMarks||{},todayFresh=false;
+const todayChoices=todayStore.lucieTodaySettings||{},expanded=new Set();
+const todaySerial=()=>serialOf(new Date());
+const todaySettings=()=>{const base={...DEFAULTS,relistDays:todayData?.sheetDays??DEFAULTS.relistDays};return {...base,...todayChoices};};
+const todayContext=()=>({today:todaySerial(),settings:todaySettings(),history});
+async function refreshToday(){
+  $('todaySummary').textContent='Lecture du suivi…';
+  try{const data=await readToday(googleSession);todayData={...data,at:new Date().toISOString()};todayFresh=true;await api.storage.local.set({lucieToday:todayData});}
+  finally{renderToday();}
+}
+async function markToday(key,mark){if(mark)todayMarks[key]=mark;else delete todayMarks[key];await api.storage.local.set({lucieTodayMarks:todayMarks});renderToday();}
+function todayItem(task,hidden){
+  const item=el('li'),row=el('div',undefined,'row'),add=(text,label,action)=>{const b=el('button',text,'secondary small');b.type='button';b.title=label;b.setAttribute('aria-label',label+' : article '+task.number);b.onclick=()=>run(action);row.append(b);};
+  item.append(el('strong',`#${task.number}${task.name?' · '+task.name:''}`),el('p',task.text));
+  if(hidden)add('Remettre dans la liste','Remettre dans la liste',()=>markToday(task.key));
+  else{
+    if(task.prepare)add('Fiche','Ouvrir la fiche',()=>prepareToday(task));
+    add('Suivi','Voir dans le suivi',()=>api.tabs.create({url:rowLink(task.line)}));
+    add('Fait','Fait',async()=>{await markToday(task.key,{state:'done',at:todaySerial()});status('Ligne masquée dans Lucie. Pense à mettre ton suivi à jour : Lucie ne le modifie pas.');});
+    add('+7 jours','Reporter de 7 jours',async()=>{await markToday(task.key,{state:'later',until:todaySerial()+7,at:todaySerial()});status('Ligne reportée de 7 jours.');});
+  }
+  item.append(row);return item;
+}
+function renderToday(){
+  const settings=todaySettings(),defaults={...DEFAULTS,relistDays:todayData?.sheetDays??DEFAULTS.relistDays};
+  for(const [id,key] of [['todayDays','relistDays'],['todayMargin','margin'],['todayCash','cashDays']]){$(id).placeholder=String(defaults[key]);$(id).value=todayChoices[key]??'';}
+  $('todayList').replaceChildren();$('todayHidden').hidden=true;if(!todayData)return;
+  const {visible,hidden}=splitTasks(buildTasks(todayData.rows,todayContext()),todayMarks,todaySerial());
+  $('todaySummary').textContent=(visible.length?`${visible.length} à faire`:'Rien à faire')+` · suivi lu le ${new Date(todayData.at).toLocaleString('fr-FR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}`+(todayFresh?'':' · peut avoir changé, connecte Google pour actualiser')+` · invendu après ${settings.relistDays} jours`;
+  for(const [group,title] of GROUPS){
+    const tasks=visible.filter(t=>t.group===group);if(!tasks.length)continue;
+    const list=el('ul',undefined,'today-items');list.append(...(expanded.has(group)?tasks:tasks.slice(0,5)).map(t=>todayItem(t)));
+    $('todayList').append(el('h3',`${title} (${tasks.length})`),list);
+    if(tasks.length>5){const b=el('button',expanded.has(group)?'Réduire':`Tout voir (${tasks.length})`,'secondary small');b.type='button';b.onclick=()=>{if(!expanded.delete(group))expanded.add(group);renderToday();};$('todayList').append(b);}
+  }
+  $('todayHidden').hidden=!hidden.length;$('todayHiddenTitle').textContent=`Lignes masquées ou reportées (${hidden.length})`;$('todayHiddenList').replaceChildren(...hidden.map(t=>todayItem(t,true)));
+}
+// Une ligne ancienne est toujours revérifiée dans le suivi avant de préparer l’article.
+async function prepareToday(task){
+  if(!canLeave())return;await refreshToday();
+  const fresh=buildTasks(todayData.rows,todayContext()).find(t=>t.key===task.key);
+  if(!fresh?.prepare)throw Error(`L’article #${task.number} n’est plus à proposer : ton suivi a changé.`);
+  const saved=records.find(r=>normalizeNumber(r.article)===task.number);
+  if(saved){await openSaved(saved.id);$('editor').scrollIntoView();status(`Fiche #${task.number} ouverte. ${fresh.text}`);return;}
+  dirty=false;$('driveNumber').value=task.number;const found=await findArticle();$('drivePanel').scrollIntoView();
+  if(found===1)status(`Dossier #${task.number} trouvé. Clique sur « Récupérer les textes et photos ». ${fresh.text}`);
+}
+async function confirmRelist(value){
+  const number=normalizeNumber(value);if(!number)return true;
+  if(googleSession?.expiresAt>Date.now())await refreshToday();
+  const row=todayData?.rows.find(r=>r.number===number),check=relistCheck(row,number,todayContext());
+  if(check.blocked)throw Error(`Nouvelle annonce bloquée, article #${number} : ${check.blocked}.${todayFresh?'':' Connecte Google si ton suivi a changé.'}`);
+  return !check.warnings.length||confirm(`Article #${number}\n\n${check.warnings.join('\n\n')}\n\nOuvrir une nouvelle annonce ?`);
+}
+$('todayRefresh').onclick=()=>run(async()=>{await refreshToday();status('Liste actualisée. Ton suivi n’a pas été modifié.');});
+$('todaySave').onclick=()=>run(async()=>{
+  const next={};
+  for(const [id,key,min,max,whole] of [['todayDays','relistDays',1,365,true],['todayMargin','margin',0,10000,false],['todayCash','cashDays',1,365,true]]){
+    const field=$(id);if(field.validity.badInput)throw Error('Réglage illisible : utilise un nombre.');if(!field.value.trim())continue;
+    const n=Number(field.value);if(!(n>=min&&n<=max)||whole&&!Number.isInteger(n))throw Error(`Réglage refusé : choisis un nombre entre ${min} et ${max}.`);next[key]=n;
+  }
+  for(const key of Object.keys(todayChoices))delete todayChoices[key];Object.assign(todayChoices,next);
+  await api.storage.local.set({lucieTodaySettings:next});renderToday();status('Réglages enregistrés dans ce navigateur.');
+});
+renderToday();
 const firefox=Boolean(globalThis.browser?.runtime?.getBrowserInfo);
 $('googleRedirect').value=oauthRedirect(api,firefox);
 const googleSettings=await api.storage.local.get(['googleClient','onlineFolder']);
@@ -183,6 +251,7 @@ $('googleConnect').onclick=()=>run(async()=>{
     await api.storage.local.set({googleClient:client});
     $('googleState').textContent='Connecté à Google Drive. Tu peux récupérer un article.';
     status('Connexion Google autorisée. Colle le lien du dossier puis clique sur « Récupérer cet article depuis Drive ».');
+    try{await refreshToday();}catch(e){$('todaySummary').textContent='Liste non actualisée : '+e.message;}
   }catch(e){$('googleState').textContent='Non connecté. Vérifie le client OAuth et son adresse de retour.';throw e;}
 });
 $('googleDisconnect').onclick=()=>run(async()=>{
@@ -202,7 +271,7 @@ $('onlineImport').onclick=()=>run(async()=>{
 
 const rootSetting=await api.storage.local.get('driveRoot');
 $('driveRoot').value=rootSetting.driveRoot||'https://drive.google.com/drive/folders/1fmCcOV4MBvTf7NIOak2nFdEyC-O3fL7W';
-$('findArticle').onclick=()=>run(async()=>{
+async function findArticle(){
   $('driveMatches').replaceChildren();$('onlineFolder').value='';status('Recherche du dossier par numéro…');
   const root=$('driveRoot').value.trim(),matches=await searchArticle(root,$('driveNumber').value,googleSession);
   await api.storage.local.set({driveRoot:root});
@@ -210,7 +279,9 @@ $('findArticle').onclick=()=>run(async()=>{
   for(const m of matches){const o=el('option',m.name);o.value='https://drive.google.com/drive/folders/'+m.id;$('driveMatches').append(o);}
   if(matches.length===1){$('driveMatches').value='https://drive.google.com/drive/folders/'+matches[0].id;$('onlineFolder').value=$('driveMatches').value;}
   status(matches.length===1?'Dossier trouvé. Clique sur « Récupérer les textes et photos ».':matches.length?'Plusieurs dossiers correspondent : choisis le bon avant de récupérer.':'Aucun dossier trouvé parmi les sous-dossiers directs. Tu peux toujours coller son lien.');
-});
+  return matches.length;
+}
+$('findArticle').onclick=()=>run(findArticle);
 $('driveMatches').onchange=()=>{if($('driveMatches').value)$('onlineFolder').value=$('driveMatches').value;};
 
 let stock=[],stopBulk=false,archiveCache=null;
@@ -229,7 +300,7 @@ $('localFilter').onchange=renderList;
 async function navigateRecord(d){if(!canLeave())return;const ids=[...$('recordPicker').options].map(o=>o.value).filter(Boolean);if(!ids.length)return;const i=ids.indexOf(current?.id);const next=i<0?0:Math.min(ids.length-1,Math.max(0,i+d));const r=records.find(r=>r.id===ids[next]);if(r)await openSaved(r.id);}
 $('prevRecord').onclick=()=>run(()=>navigateRecord(-1));$('nextRecord').onclick=()=>run(()=>navigateRecord(1));
 for(const [button,field] of [['copyTitle','title'],['copyDescription','description']])$(button).onclick=()=>run(async()=>{await navigator.clipboard.writeText($(field).value);status('Texte copié.');});
-const appearance=await api.storage.local.get(['lucieDark','lucieCompact','lucieHistory']);history=Array.isArray(appearance.lucieHistory)?appearance.lucieHistory:[];renderHistory();
+const appearance=await api.storage.local.get(['lucieDark','lucieCompact','lucieHistory']);history=Array.isArray(appearance.lucieHistory)?appearance.lucieHistory:[];renderHistory();renderToday();
 function setAppearance(){document.body.classList.toggle('dark',Boolean(appearance.lucieDark));document.body.classList.toggle('compact',Boolean(appearance.lucieCompact));$('themeToggle').textContent=appearance.lucieDark?'Mode clair':'Mode sombre';$('compactToggle').textContent=appearance.lucieCompact?'Mode normal':'Mode compact';}
 setAppearance();$('themeToggle').onclick=async()=>{appearance.lucieDark=!appearance.lucieDark;setAppearance();await api.storage.local.set({lucieDark:appearance.lucieDark});};$('compactToggle').onclick=async()=>{appearance.lucieCompact=!appearance.lucieCompact;setAppearance();await api.storage.local.set({lucieCompact:appearance.lucieCompact});};
 $('editor').addEventListener('input',e=>{if(['article','title','description','price','drive'].includes(e.target.id))$('draftHint').textContent='Modifications en cours · pense à enregistrer la fiche.';});

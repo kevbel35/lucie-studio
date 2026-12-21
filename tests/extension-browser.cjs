@@ -41,7 +41,40 @@ let browser,server;
   await page.waitForFunction(()=>document.getElementById('stockSummary').textContent.startsWith('1 disponibles'));
   assert.equal(await page.locator('#stockBlockedTitle').textContent(),'Articles bloqués : 1 vendus, 1 à regarder');
   assert.deepEqual(await page.locator('#stockBlockedList li').allTextContents(),['#3 · retour non terminé : Retour en cours']);
+  // « À faire » : les colonnes manquantes sont expliquées sans gêner la connexion ni le stock.
+  assert.match(await page.locator('#todaySummary').textContent(),/Colonnes de suivi non reconnues.*Marque/);
+  await page.evaluate(()=>{
+    const today=Math.floor((Date.now()-new Date().getTimezoneOffset()*6e4)/864e5)+25569,H=['Numéro','Marque','Article / lot','Coût d’achat (€)','Brouillon prêt','Prix annoncé (€)','Date de mise en ligne','En ligne sur Vinted','En ligne sur eBay','Vendu','Date de vente','Prix de vente (€)','Date d’encaissement','Retour / annulation','Montant remboursé (€)','Date de remboursement','Contrôle','Date publication Vinted'];
+    const row=(n,name,o={})=>{const r={'Numéro':n,'Marque':name,'Article / lot':'pièce de test au nom assez long','Coût d’achat (€)':4,'Brouillon prêt':true,'Prix annoncé (€)':29,'En ligne sur Vinted':false,'En ligne sur eBay':false,'Vendu':false,...o};return H.map(h=>r[h]??'');};
+    const online=(n,days)=>row(n,'Schott',{'En ligne sur Vinted':true,'Date publication Vinted':today-days});
+    window.sheet=[H,online(225,32),online(230,16),online(231,17),online(232,18),online(233,19),online(234,20),online(235,3),row(240,'Levis'),row(241,'Diesel',{'Vendu':true,'Prix de vente (€)':20,'Date de vente':today-20}),row(242,'Crocs',{'Vendu':true,'Prix de vente (€)':23,'Date de vente':today-9,'Retour / annulation':'Retour en cours'})];
+    window.soldColumn=H.indexOf('Vendu');window.opened=[];chrome.tabs.create=async o=>{opened.push(o.url);return {id:7};};
+    const previous=window.fetch;window.fetch=async(url,o={})=>{if(!String(url).includes('sheets.googleapis.com'))return previous(url,o);if(o.method&&o.method!=='GET')writes++;const single=new URL(url).searchParams.getAll('ranges').length===1;return new Response(JSON.stringify({valueRanges:single?[{values:[['Vinted',14]]}]:[{values:sheet},{values:[['Numéro','Finalisée']]}]}));};
+  });
+  const idle=()=>page.waitForFunction(()=>!document.getElementById('todayRefresh').disabled),press=async(selector,name)=>{await page.locator(selector).getByRole('button',name?{name,exact:true}:undefined).first().click();await idle();};
+  const headings=()=>page.locator('#todayList h3').allTextContents();
+  await page.locator('#todayRefresh').click();await idle();
+  assert.deepEqual(await headings(),['Retours à suivre (1)','Ventes à encaisser (1)','Prêts à mettre en ligne (1)','Invendus (6)']);
+  assert.match(await page.locator('#todaySummary').textContent(),/^9 à faire .* invendu après 14 jours$/);
+  if(process.env.SHOTS){await page.setViewportSize({width:360,height:1500});await page.locator('#todaySettings summary').click();await page.locator('#todayPanel').screenshot({path:process.env.SHOTS+'/today-light.png'});await page.evaluate(()=>document.body.classList.add('dark'));await page.locator('#todayPanel').screenshot({path:process.env.SHOTS+'/today-dark.png'});await page.evaluate(()=>{document.body.classList.remove('dark');scrollTo({top:0,behavior:'instant'});});await page.setViewportSize({width:300,height:500});await page.screenshot({path:process.env.SHOTS+'/today-top.png'});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'horizontal overflow');await page.locator('#todaySettings summary').click();}
+  assert.equal(await page.locator('#todayList li').count(),8);await page.getByRole('button',{name:'Tout voir (6)'}).click();assert.equal(await page.locator('#todayList li').count(),9);
+  const item=n=>'#todayList li:has(strong:text("#'+n+' "))';
+  assert.match(await page.locator(item(225)).textContent(),/En ligne depuis 32 jours.*Prix conseillé : 23\s€ au lieu de 29\s€/);
+  await press(item(240),'Fait : article 240');await press(item(241),'Reporter de 7 jours : article 241');
+  assert.deepEqual(await headings(),['Retours à suivre (1)','Invendus (6)']);assert.equal(await page.locator('#todayHiddenTitle').textContent(),'Lignes masquées ou reportées (2)');
+  await page.locator('#todayHidden summary').click();await press('#todayHiddenList li:has-text("#240")');assert.equal((await headings()).length,3);
+  await press(item(225),'Voir dans le suivi : article 225');assert.match(await page.evaluate(()=>opened.pop()),/#gid=708878175&range=A9$/);
+  // La fiche locale s’ouvre sans changer son prix ; une nouvelle annonce demande confirmation.
+  await press(item(225),'Ouvrir la fiche : article 225');assert.equal(await page.locator('#price').inputValue(),'24.50');assert.match(await page.locator('#status').textContent(),/Prix conseillé/);
+  let asked='';page.once('dialog',d=>{asked=d.message();d.dismiss();});await page.locator('#new').click();await idle();
+  assert.match(asked,/il y a 32 jours[\s\S]*une seule annonce/);assert.equal(await page.evaluate(()=>opened.length),0);
+  page.once('dialog',d=>d.accept());await page.locator('#new').click();await idle();assert.deepEqual(await page.evaluate(()=>opened),['https://www.vinted.fr/items/new']);
+  // Vendu entre-temps : ni proposition, ni nouvelle annonce.
+  await page.evaluate(()=>{sheet[1][soldColumn]=true;});await press(item(225),'Ouvrir la fiche : article 225');
+  assert.match(await page.locator('#status').textContent(),/n’est plus à proposer/);await page.locator('#new').click();await idle();assert.match(await page.locator('#status').textContent(),/bloquée, article #225 : vendu/);assert.equal(await page.evaluate(()=>opened.length),1);
+  await page.locator('#todaySettings summary').click();await page.locator('#todayDays').fill('18');await page.locator('#todaySave').click();await idle();assert.ok((await headings()).includes('Invendus (3)'));
+  await page.locator('#todayDays').fill('0');await page.locator('#todaySave').click();await idle();assert.match(await page.locator('#status').textContent(),/Réglage refusé/);
   assert.equal(await page.evaluate(()=>writes),0);
   assert.deepEqual(errors,[]);
-  console.log('PASS packaged Publication UI/modules, stored article after reload and OAuth redirect/configuration (Chrome APIs mocked)');
+  console.log('PASS packaged Publication UI/modules, stored article after reload, daily list and OAuth redirect/configuration (Chrome APIs mocked)');
 })().catch(error=>{console.error(error);process.exitCode=1;}).finally(async()=>{await browser?.close();server?.close();});
