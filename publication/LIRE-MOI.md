@@ -8,7 +8,7 @@
 5. Reconnecter Google Drive dans Lucie. Cliquer sur « Synchroniser le stock », puis « Importer tout le stock » ou choisir une seule fiche.
 
 ## Stock et anciens dossiers
-- Lecture du tableau Suivi Achat-revente, onglets Ventes et Archive finalisation (colonne Finalisée), et du dossier Article Vinted. Exclusion des numéros vendus, finalisés, avec prix/date de vente ou état incertain. Aucun changement dans le tableau ou Drive.
+- Lecture du tableau Suivi Achat-revente, onglets Ventes et Archive finalisation (colonne Finalisée), et du dossier Article Vinted. Exclusion des numéros vendus, finalisés, avec un retour non terminé, ou dont la ligne est incohérente (non vendu mais prix, date, encaissement ou remboursement encore rempli). La liste « Articles bloqués » donne la raison de chacun. Pour remettre un article en stock après un retour : décocher Vendu, vider prix, dates et montants, mettre Retour / annulation sur « Aucun ». Aucun changement dans le tableau ou Drive.
 - Les fiches existantes sont conservées. Pour un dossier sans annonce.json, Lucie utilise les textes du dossier en priorité, puis l’archive des republications du 6 décembre, puis les données du suivi. Le résultat est provisoire et exige une vérification manuelle des photos, mesures et défauts avant transfert. L’ordre proposé des photos repose sur leurs noms, pas sur une analyse visuelle.
 - Les photos doivent respecter les limites existantes : 20 images JPG/PNG/WebP, 12 Mo par image et 24 Mo au total par fiche. Les erreurs sont signalées ; l’import peut être arrêté et relancé sans écraser les fiches locales.
 - Le stock est vérifié de nouveau avant le transfert d’une fiche importée par le stock. Reconnecter Google si nécessaire.
@@ -16,7 +16,7 @@
 - Aucune publication, suppression ou sauvegarde de brouillon sur Vinted n’est déclenchée automatiquement. Aucun appel IA. L’extension n’écrit pas de nouveaux JSON dans Drive : elle convertit les anciens dossiers lors de l’import local.
 
 ## Vérification
-42 tests automatisés locaux réussis. Le test interactif Chromium n’a pas pu être exécuté à cause d’une restriction de l’environnement de test. Connexion Google réelle et transfert Vinted connecté non vérifiés. Vérifier d’abord un seul article avant un import complet.
+43 tests automatisés locaux réussis. Le test interactif Chromium n’a pas pu être exécuté à cause d’une restriction de l’environnement de test. Connexion Google réelle et transfert Vinted connecté non vérifiés. Vérifier d’abord un seul article avant un import complet.
 
 ## Documentation précédente (référence)
 
