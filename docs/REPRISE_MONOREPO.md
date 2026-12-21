@@ -55,3 +55,5 @@ Node n'étant pas dans le PATH de cette session, les commandes ont utilisé le b
 ## Autorisation de publication
 
 Le 21/12/2026, l'utilisateur a explicitement autorisé le déploiement et demandé un récapitulatif. La mise en ligne porte sur le monorepo, ses tests et sa documentation ; le runtime Studio et le prompt Lucie restent inchangés. Le dépôt distant était toujours sur `48b67e8`, avec une publication Pages historique depuis `main`. Les tests distants doivent être vérifiés sur la branche de travail avant la mise à jour de `main`. Le workflow manuel ajouté ne désactive pas à lui seul cette configuration Pages existante.
+
+La première validation GitHub a confirmé les tests unitaires/composants sur Windows et Linux. L'installation des moteurs a échoué avant les tests navigateur : `ubuntu-latest` sélectionnait Ubuntu 26.04, non pris en charge par Playwright 1.57.0. Le job navigateur est fixé sur `ubuntu-24.04` pour conserver la version Playwright de référence et relancer cette validation.
