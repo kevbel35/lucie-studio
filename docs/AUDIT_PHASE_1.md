@@ -60,6 +60,8 @@ P0 : perte de données possible. P1 : fiabilité ou fonctionnalité essentielle.
 | AUD-06 | P0 | `queue.js:enqueue` ; ajout d'une photo pendant l'attente de `prepareRecord` | Un snapshot est enregistré puis **tout** le tableau global `photos` est vidé. Une photo ajoutée entre les deux n'appartient pas au snapshot enregistré et disparaît. Test de composant avec attente contrôlée, interaction physique à valider | 2–3 |
 | AUD-07 | P0 | `index.html:restore → refresh → queueSave → persist` ; vraie IndexedDB Chromium | Un enregistrement corrompu échoue au décodage ; `db` reste utilisable. La restauration repart vide puis l'autosauvegarde remplace le record illisible par un brouillon vide. Reproduit après rechargement | 2 |
 
+Mise à jour du 21/12/2026 : AUD-01, AUD-06 et AUD-07 sont corrigés dans Studio v0.4.7 et leurs tests passent sans `TODO`. Le texte ci-dessous décrit l'état initial.
+
 Ces sept tests expriment le comportement **souhaité** et échouent actuellement sous `TODO`. Retirer chaque annotation lors de la correction et exiger alors un succès normal. Le code de sortie zéro du runner avec des TODO n'autorise pas une livraison stable.
 
 ## Autres risques et écarts identifiés par lecture du code

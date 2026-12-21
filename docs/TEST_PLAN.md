@@ -69,8 +69,8 @@ Les données temporaires `.test-*` et `node_modules/` sont ignorées par Git. Un
 | --- | --- | --- |
 | `core.test.cjs` | 3 réussis | URLs Drive, modes, conservation des originaux historiques |
 | `storage.test.cjs` | 6 réussis | Octets de 180 photos, formats distincts, données illisibles, relecture locale et cache |
-| `drive.test.cjs` | 5 réussis, **5 TODO en échec attendu** | Vrai code de file dans VM ; DOM/persistance simulés, pas IndexedDB ni serveur Google |
-| `draft-browser.cjs` | **2 TODO en échec attendu** | Vraie IndexedDB Chromium : acquittement prématuré et remplacement d'un brouillon illisible |
+| `drive.test.cjs` | 6 réussis (dont AUD-06), **4 TODO en échec attendu** | Vrai code de file dans VM ; DOM/persistance simulés, pas IndexedDB ni serveur Google |
+| `draft-browser.cjs` | 4 réussis (AUD-01, AUD-07) | Vraie IndexedDB Chromium : photo enregistrée avant l'annonce, échec signalé, brouillon illisible conservé puis récupéré |
 | `browser.cjs` | 13 groupes réussis via Playwright | Import, anciennes données, quotas simulés, sélection, reprise, dossier supprimé, offline, SW en attente, suppression confirmée/annulée |
 | `webkit.cjs` avec Chromium, lot 30 | Réussi : 180 photos et 30 marqueurs | Sauvegarde/rechargement réels, destination simulée et comparaison exacte des octets |
 | `scale-browser.cjs` avec Chromium | Réussi : 100 articles et 600 miniatures | Sélection sans lire/réécrire les originaux, identité des lignes conservée ; petits PNG |
@@ -78,7 +78,7 @@ Les données temporaires `.test-*` et `node_modules/` sont ignorées par Git. Un
 | `performance.cjs` | Mesures archivées | Sérialisation Node et CRC synchrone, aucune revendication de performance iPhone |
 | WebKit | Non exécuté | Moteur absent et téléchargement refusé par le réseau de l'environnement |
 
-Les **sept TODO sont des défauts reproduits**, pas des tests ignorés ni des fonctionnalités validées. Les assertions sont exécutées et montrent le comportement attendu qui manque. Le runner Node ne retourne pas d'erreur globale pour un TODO : lire impérativement le résumé. La référence attendue de cette phase est **14 réussis + 7 TODO documentés**, avec les trois suites Chromium réussies et WebKit non validé. Lors d'un correctif, retirer le TODO correspondant ; tout nouvel échec hors de cette liste est une régression.
+Les **quatre TODO restants (AUD-02 à AUD-05) sont des défauts reproduits**, pas des tests ignorés ni des fonctionnalités validées. Les assertions sont exécutées et montrent le comportement attendu qui manque. Le runner Node ne retourne pas d'erreur globale pour un TODO : lire impérativement le résumé. La référence de la phase d'audit était **14 réussis + 7 TODO documentés**, avant la correction d'AUD-01, AUD-06 et AUD-07, avec les trois suites Chromium réussies et WebKit non validé. Lors d'un correctif, retirer le TODO correspondant ; tout nouvel échec hors de cette liste est une régression.
 
 ## Matrice couvrant les scénarios obligatoires
 

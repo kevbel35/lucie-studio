@@ -28,7 +28,7 @@
 - Construction locale de `dist/pages` et `dist/publication`, contrôle des miroirs PWA et du runtime Publication importé à l'identique. Aucun changement de code de production pendant cette reprise.
 - Correction du test de compatibilité navigateur : attendre la fin d'activation du service worker avant le rechargement. Ajout d'un test du vrai code d'envoi Studio et du vrai importeur Drive Publication, avec préparation ChatGPT représentée uniquement par une fixture.
 - Documentation et commandes adaptées à la nouvelle structure. Installation réelle MV3, WebKit/iPhone et CI distante restent à valider. Les sept défauts connus de l'audit ne sont pas corrigés par cette réorganisation.
-- Prochaine priorité fonctionnelle inchangée : **AUD-07**, empêcher l'écrasement du brouillon illisible, puis AUD-06 et AUD-01. Les phases 2–9 ne sont pas déclarées terminées.
+- Corrigés sur la branche `fix/deja-vendu-et-photos` (Studio v0.4.7, Publication v0.7.1, non déployés) : AUD-07, AUD-06, AUD-01, et la vérification du stock, qui lit désormais Ventes!A:W et l'onglet Archive finalisation. Prochaine priorité fonctionnelle : AUD-02 à AUD-05. Les phases 2–9 ne sont pas déclarées terminées.
 - À la fin de la reprise initiale, les changements étaient laissés localement pour revue, sans nouveau commit, push ni déploiement. L'utilisateur a ensuite autorisé explicitement leur publication le 21/12/2026. La validation distante doit précéder la mise à jour de `main`, source de la publication Pages historique.
 
 ### Bilan historique de la phase 1 (11/12/2026)

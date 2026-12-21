@@ -105,19 +105,25 @@ test('AUD-05: success requires verification after file creation', {todo: 'Phase 
   assert.equal(jobs[0].link, null, 'A response without the expected persisted files cannot count as complete');
 });
 
-test('AUD-06: a photo added while enqueue awaits storage must survive', {todo: 'Phase 2/3: commit only the captured snapshot; do not clear later photos'}, async () => {
-  const h = queueHarness(), photo = makeJobs(1, 1)[0].data.photos[0];
+test('AUD-06: a photo or text added while enqueue awaits storage must survive', async () => {
+  const h = queueHarness(), photo = makeJobs(1, 1)[0].data.photos[0], revoked = [];
+  h.element('article').value = '1000';
   Object.assign(h.context, {
-    photos: [photo], FIELDS: [], number: () => 1000, val: () => 'new',
-    snapshot: () => ({fields: {article: '1000'}, photos: [...h.context.photos]}),
-    revoke() {}, set() {}, renderPhotos() {}, go() {}, persist: async () => {}
+    photos: [photo], FIELDS: ['article', 'processingNotes'], number: () => 1000, val: () => 'new',
+    snapshot: () => ({fields: {article: '1000', processingNotes: ''}, photos: [...h.context.photos]}),
+    revoke(p) {revoked.push(p);}, set(id, value) {h.element(id).value = String(value);}, renderPhotos() {}, go() {}, persist: async () => {}
   });
   let release;
   h.probe.setPrepareRecord(() => new Promise(resolve => {release = resolve;}));
   const enqueue = h.probe.enqueue(true);
   const laterPhoto = {...photo, id: 2};
   h.context.photos.push(laterPhoto);
+  h.element('processingNotes').value = 'Tache au dos';
   release({header: {data: {fields: {article: '1000'}, photos: []}}});
   await enqueue;
-  assert.ok(h.context.photos.includes(laterPhoto), 'The later photo was never part of the committed snapshot');
+  assert.deepEqual(h.context.photos.map(p => p.id), [2], 'Only the committed photo leaves the capture');
+  assert.equal(h.context.photos[0], laterPhoto);
+  assert.deepEqual(revoked, [photo]);
+  assert.equal(h.element('processingNotes').value, 'Tache au dos');
+  assert.equal(h.element('article').value, '1001');
 });

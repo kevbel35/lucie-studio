@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Lucie — Republication",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "Lucie : connexion Google Drive en lecture, récupération des dossiers d’articles et préremplissage Vinted sans IA.",
   "permissions": [
     "scripting",

@@ -26,21 +26,41 @@ before(async () => {
 });
 after(async () => {await browser?.close(); server.close();});
 
-test('AUD-01: an accepted capture must already be durable', {todo: 'Phase 2: current capture only schedules a save 450 ms later'}, async () => {
+test('AUD-01: an accepted capture must already be durable', async () => {
   const storedCount = await page.evaluate(async () => {
     const bytes = await (await fetch('./icon-192.png')).arrayBuffer();
     await addFiles([new File([bytes], 'capture.png', {type: 'image/png'})]);
     return (await dbGet()).photos.length;
   });
   assert.equal(storedCount, 1);
+  assert.equal(await page.textContent('#toast'), 'Photos enregistrées.');
 });
 
-test('AUD-07: an unreadable draft must not be overwritten by an empty autosave', {todo: 'Phase 2: quarantine unreadable records and suspend autosave until recovery'}, async () => {
+test('a failed save is reported, never announced as stored, and clears once a save succeeds', async () => {
+  const result = await page.evaluate(async () => {
+    const bytes = await (await fetch('./icon-192.png')).arrayBuffer(), realDb = db;
+    db = {transaction() {throw new DOMException('Full', 'QuotaExceededError');}};
+    await addFiles([new File([bytes], 'full.png', {type: 'image/png'})]);
+    const failed = {toast: $('toast').textContent, hidden: $('draftNotice').hidden, shown: photos.length};
+    db = realDb;
+    const saved = await persist();
+    return {failed, saved, hidden: $('draftNotice').hidden, stored: (await dbGet()).photos.length};
+  });
+  assert.match(result.failed.toast, /non enregistrées/);
+  assert.equal(result.failed.hidden, false);
+  assert.deepEqual([result.failed.shown, result.saved, result.hidden, result.stored], [2, true, true, 2]);
+});
+
+test('AUD-07: an unreadable draft must not be overwritten by an empty autosave', async () => {
   await page.evaluate(async () => {
+    const bytes = await (await fetch('./icon-192.png')).arrayBuffer(), good = {bytes, type: 'image/png'};
     clearTimeout(saveTimer); await draftWrite;
     await new Promise((resolve, reject) => {
       const tx = db.transaction('draft', 'readwrite');
-      tx.objectStore('draft').put({fields: {article: '225'}, photos: [{original: {bytes: 'corrupted'}, blob: {bytes: 'corrupted'}}]}, 'current');
+      tx.objectStore('draft').put({fields: {article: '225'}, photos: [
+        {id: 1, name: 'lost.png', role: 'face', original: {bytes: 'corrupted'}, blob: {bytes: 'corrupted'}},
+        {id: 2, name: 'intact.png', role: 'dos', original: good, blob: good},
+        {id: 3, name: 'preview.png', role: 'detail', original: {bytes: 'corrupted'}, blob: good}]}, 'current');
       tx.oncomplete = resolve; tx.onerror = () => reject(tx.error);
     });
   });
@@ -51,5 +71,28 @@ test('AUD-07: an unreadable draft must not be overwritten by an empty autosave',
     const request = db.transaction('draft', 'readonly').objectStore('draft').get('current');
     request.onsuccess = () => resolve(request.result.photos.length); request.onerror = () => reject(request.error);
   }));
-  assert.equal(storedCount, 1, 'Keep the unreadable record for recovery instead of replacing it with an empty draft');
+  assert.equal(storedCount, 3, 'Keep the unreadable record for recovery instead of replacing it with an empty draft');
+  assert.equal(await page.isVisible('#draftNotice'), true);
+});
+
+test('AUD-07: new captures are saved beside the kept draft, across reloads, and it can be recovered', async () => {
+  await page.evaluate(async () => {
+    const bytes = await (await fetch('./icon-192.png')).arrayBuffer();
+    set('article', 300);
+    await addFiles([new File([bytes], 'new.png', {type: 'image/png'})]);
+  });
+  await page.reload();
+  const reloaded = await page.evaluate(async () => {await window.draftReady; return {article: val('article'), names: photos.map(p => p.name), keys: await dbKeys()};});
+  assert.deepEqual(reloaded, {article: '300', names: ['new.png'], keys: ['current', 'current-2']});
+  page.once('dialog', dialog => dialog.accept());
+  await page.getByRole('button', {name: 'Récupérer ce brouillon'}).click();
+  await page.waitForFunction(() => document.getElementById('toast').textContent.includes('récupérée(s) sur 3'));
+  const recovered = await page.evaluate(async () => ({article: val('article'), photos: (await dbGet()).photos.map(p => [p.name, p.original.size > 0, !!p.recovered]), keys: await dbKeys()}));
+  assert.deepEqual(recovered, {article: '225', photos: [['intact.png', true, false], ['preview.png', true, true]], keys: ['current', 'current-2']});
+  page.once('dialog', dialog => dialog.accept());
+  await page.getByRole('button', {name: 'Supprimer cette copie'}).click();
+  await page.waitForFunction(() => document.getElementById('draftNotice').hidden);
+  await page.reload();
+  const after = await page.evaluate(async () => {await window.draftReady; return {count: photos.length, keys: await dbKeys(), hidden: $('draftNotice').hidden};});
+  assert.deepEqual(after, {count: 2, keys: ['current-2'], hidden: true});
 });

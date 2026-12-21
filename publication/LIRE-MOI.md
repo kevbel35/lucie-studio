@@ -8,7 +8,7 @@
 5. Reconnecter Google Drive dans Lucie. Cliquer sur « Synchroniser le stock », puis « Importer tout le stock » ou choisir une seule fiche.
 
 ## Stock et anciens dossiers
-- Lecture du tableau Suivi Achat-revente, onglet Ventes, et du dossier Article Vinted. Exclusion des numéros vendus, finalisés, avec prix/date de vente ou état incertain. Aucun changement dans le tableau ou Drive.
+- Lecture du tableau Suivi Achat-revente, onglets Ventes et Archive finalisation (colonne Finalisée), et du dossier Article Vinted. Exclusion des numéros vendus, finalisés, avec prix/date de vente ou état incertain. Aucun changement dans le tableau ou Drive.
 - Les fiches existantes sont conservées. Pour un dossier sans annonce.json, Lucie utilise les textes du dossier en priorité, puis l’archive des republications du 6 décembre, puis les données du suivi. Le résultat est provisoire et exige une vérification manuelle des photos, mesures et défauts avant transfert. L’ordre proposé des photos repose sur leurs noms, pas sur une analyse visuelle.
 - Les photos doivent respecter les limites existantes : 20 images JPG/PNG/WebP, 12 Mo par image et 24 Mo au total par fiche. Les erreurs sont signalées ; l’import peut être arrêté et relancé sans écraser les fiches locales.
 - Le stock est vérifié de nouveau avant le transfert d’une fiche importée par le stock. Reconnecter Google si nécessaire.
