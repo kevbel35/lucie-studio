@@ -138,7 +138,7 @@ test('a new deposit is not checked file by file before sending, and at most thre
   h.context.fetch = async (url, opts = {}) => {
     const file = opts.body instanceof Uint8Array;
     if (file) peak = Math.max(peak, ++active);
-    try {await new Promise(resolve => setImmediate(resolve)); return await fetch(url, opts);} finally {if (file) active--;}
+    try {if (file) await new Promise(resolve => setTimeout(resolve, 15)); return await fetch(url, opts);} finally {if (file) active--;}
   };
   await h.probe.upload();
   assert.equal(peak, 3);
