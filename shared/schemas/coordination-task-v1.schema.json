@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Lucie — proposition de tâche de coordination, non activée",
+  "type": "object",
+  "required": ["schema_version", "id", "article_number", "action", "created_at", "status", "attempts", "idempotency_key", "requires_human_approval"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "id": {"type": "string", "format": "uuid"},
+    "article_number": {"type": "integer", "minimum": 1},
+    "action": {"enum": ["upload_photos", "prepare_article", "validate_json", "create_draft", "update_article", "request_publication", "request_republication"]},
+    "created_at": {"type": "string", "format": "date-time"},
+    "status": {"enum": ["draft", "pending_sync", "waiting_for_agent", "running", "needs_review", "completed", "error", "cancelled"]},
+    "attempts": {"type": "integer", "minimum": 0},
+    "idempotency_key": {"type": "string", "minLength": 1},
+    "requires_human_approval": {"type": "boolean"},
+    "progress": {"type": "object", "properties": {"completed_files": {"type": "integer", "minimum": 0}, "total_files": {"type": "integer", "minimum": 0}}},
+    "agent_id": {"type": ["string", "null"]},
+    "lease_expires_at": {"type": ["string", "null"], "format": "date-time"},
+    "last_error": {"type": ["string", "null"]},
+    "result": {"type": ["object", "null"]}
+  },
+  "allOf": [{"if": {"properties": {"action": {"enum": ["request_publication", "request_republication"]}}}, "then": {"properties": {"requires_human_approval": {"const": true}}}}],
+  "additionalProperties": false
+}

@@ -1,0 +1,118 @@
+[
+    {
+        "path":  "atelier.html",
+        "sha256":  "28f65ebfecc86d7edcbadf02b0ad68a8fe5abb78b9153abfac408d38cbf779b3"
+    },
+    {
+        "path":  "atelier.mjs",
+        "sha256":  "50654828a1ede421bef73f8148ac3c42a68c2f3c14b9ef09cbe2d5065c3e9f3e"
+    },
+    {
+        "path":  "background.js",
+        "sha256":  "751a1d3954520444ad959ffd842dcf3cb310730a8cf9bb08a7070d14b781bc00"
+    },
+    {
+        "path":  "CONNEXION-GOOGLE.md",
+        "sha256":  "b411d2e76cf934d1f315c1d5933a4e5028edf7fa94aebf87fda9c513bb6b5283"
+    },
+    {
+        "path":  "core.mjs",
+        "sha256":  "a30d0140e5f55b1c584f157ad8956f957ffb8f63a70a328a644d0c1efc01e016"
+    },
+    {
+        "path":  "db.mjs",
+        "sha256":  "b55731e8ab5568a211cc1e4399056b9ed4b57b0535cd83ee44fb1974b8091aa4"
+    },
+    {
+        "path":  "dom.js",
+        "sha256":  "7c18652cebc90b691bc4e49a4ea021d1ed3f52e2b44364e0bc6dd85a44087b17"
+    },
+    {
+        "path":  "drive-import.mjs",
+        "sha256":  "b86b6af80c5143399afcc523e38acb866316a1fbe360333c0194d77371ea4e3b"
+    },
+    {
+        "path":  "drive-online.mjs",
+        "sha256":  "1c82de6bc35287f8c7b21a7f7107c1b2364e0e68d6d97768d40adfd29fa0f556"
+    },
+    {
+        "path":  "drive-search.mjs",
+        "sha256":  "153d6a33f82a8d0a6064d6436920ccf83fb818f69fe9fcae6447ce8363faaa96"
+    },
+    {
+        "path":  "IMPORT-DRIVE.md",
+        "sha256":  "ee59b6c338b63b8c8a953d44f4cfd9c430a9cc26e99742e8bc8d24a3ffa9f31a"
+    },
+    {
+        "path":  "legacy.mjs",
+        "sha256":  "d4361153eca4586ef05e34b85aa1a2319c5892b4d72974bb6ae797e0910032f3"
+    },
+    {
+        "path":  "LIRE-MOI.md",
+        "sha256":  "3673f7b03efc96a573f23ddb86482941c75fed3b074a8fa1b6c139685c68be00"
+    },
+    {
+        "path":  "manifest.json",
+        "sha256":  "5cdd1cfc91d499fbf1debbf44dfd61070cbdb565dbc8bbad4606b3567d5a68b2"
+    },
+    {
+        "path":  "stock.mjs",
+        "sha256":  "87920f263ad7853c28928d2c8e87838f7886bdb692c437ba78b3090efe5fda5f"
+    },
+    {
+        "path":  "style.css",
+        "sha256":  "e3e0c7665f67d9315227cc3e612d16a98bab60c17e91f8c2c34abe9976528f0e"
+    },
+    {
+        "path":  "ui.mjs",
+        "sha256":  "bafac10a977eb4ac42be77bb454d96a0d02b01f4efe12a5f67f898818c8e3e9d"
+    },
+    {
+        "path":  "src/background.js",
+        "sha256":  "751a1d3954520444ad959ffd842dcf3cb310730a8cf9bb08a7070d14b781bc00"
+    },
+    {
+        "path":  "src/core.mjs",
+        "sha256":  "a30d0140e5f55b1c584f157ad8956f957ffb8f63a70a328a644d0c1efc01e016"
+    },
+    {
+        "path":  "src/dom.js",
+        "sha256":  "7c18652cebc90b691bc4e49a4ea021d1ed3f52e2b44364e0bc6dd85a44087b17"
+    },
+    {
+        "path":  "tests/chrome.test.mjs",
+        "sha256":  "105768a52835d6a3e2c4808ed614348d121f3b486c07550ec6c2b9392879132f"
+    },
+    {
+        "path":  "tests/core.test.mjs",
+        "sha256":  "f39d6ed9c9ce62dcfdb46b7f6e3df0d0e7f4a8b16ceedd9668c102459969aad8"
+    },
+    {
+        "path":  "tests/drive-import.test.mjs",
+        "sha256":  "4fc8bb9701d503124916695c242029d7414a6c471da6070e154498446cd335be"
+    },
+    {
+        "path":  "tests/drive-online.test.mjs",
+        "sha256":  "4490e65e24aad156175ea7463233b807663c3f61930c892a9457c17a00317f46"
+    },
+    {
+        "path":  "tests/legacy.test.mjs",
+        "sha256":  "f1f450991b99f501cffcdcd8f7721fe9382a3827e05269af337db3a1677d5a54"
+    },
+    {
+        "path":  "tests/search.test.mjs",
+        "sha256":  "8b82b7621e0b59e605ac7fc7bb588b2eed442ac4ca16eac021702d4a7ae7a91c"
+    },
+    {
+        "path":  "tests/sidebar.test.mjs",
+        "sha256":  "04b558f25ca56c96713293b2ac87e6b20ad34b8552a56fd17b8d354f50a06d91"
+    },
+    {
+        "path":  "tests/stock.test.mjs",
+        "sha256":  "84a3b05b5d4ddd486681fbfa0314dbb9f415bbf81083a33a0a7be69387b181e8"
+    },
+    {
+        "path":  "tests/ui.test.mjs",
+        "sha256":  "1e2beadd5b6d42130b2a7f82982aef8890239dd1da5c8d272d6720ffe0913e43"
+    }
+]

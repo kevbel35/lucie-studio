@@ -1,0 +1,7 @@
+# Preserve the imported extension runtime byte for byte on Windows and Linux.
+publication/*.js -text
+publication/*.mjs -text
+publication/*.html -text
+publication/*.css -text
+publication/manifest.json -text
+publication/src/* -text

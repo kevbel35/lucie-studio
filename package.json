@@ -1,0 +1,16 @@
+{
+  "name": "lucie-monorepo",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Lucie Studio, Lucie Publication et contrats de coordination",
+  "engines": {"node": ">=22"},
+  "workspaces": ["studio", "publication", "shared"],
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "sync:pages": "node scripts/build.mjs --sync-root",
+    "check": "node scripts/check.mjs",
+    "test": "node scripts/test.mjs",
+    "test:browser": "node scripts/browser.cjs",
+    "test:webkit": "node scripts/webkit.cjs"
+  }
+}

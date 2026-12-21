@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "article_number": 225,
+  "title": "Article de test — aucune publication",
+  "description": "Données synthétiques pour vérifier le transfert entre les deux applications.",
+  "price_eur": null,
+  "brand": null,
+  "size": null,
+  "material": null,
+  "condition": null,
+  "photos": ["225-01-face.png"],
+  "preparation": {"requires_review": true, "warnings": ["Fixture de test : ne pas publier."]}
+}

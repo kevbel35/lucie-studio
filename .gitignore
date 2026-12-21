@@ -1,3 +1,8 @@
 .test-*
 node_modules/
 *.log
+dist/
+# Original unpacked extension: keep its installation path and local identity intact.
+/Lucie-Republication-Chrome-v0.7/
+playwright-report/
+test-results/

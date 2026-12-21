@@ -1,0 +1,18 @@
+# Compatibility with existing branch/root GitHub Pages publishing.
+# Runtime files at the root are generated from studio/; npm run check enforces parity.
+exclude:
+  - studio
+  - publication
+  - shared
+  - backend
+  - scripts
+  - tests
+  - docs
+  - dist
+  - node_modules
+  - Lucie-Republication-Chrome-v0.7
+  - package.json
+  - package-lock.json
+  - ROADMAP.md
+  - README.md
+  - INSTALLATION.txt

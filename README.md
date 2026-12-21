@@ -1,4 +1,26 @@
-# Lucie Studio v0.4.0
+# Lucie Studio
+
+Version de production auditée : **v0.4.6**. Le chantier local regroupe désormais Studio et Publication dans un monorepo, sans déploiement. La refonte fonctionnelle V1.0 reste à réaliser après l'audit.
+
+- [Cahier des charges et roadmap](ROADMAP.md)
+- [Audit de phase 1 et risques identifiés](docs/AUDIT_PHASE_1.md)
+- [Tests, résultats et recette manuelle](docs/TEST_PLAN.md)
+- [Mesures de performances de référence](docs/PERFORMANCE_PHASE_1.md)
+- [Reprise du monorepo, validation et limites](docs/REPRISE_MONOREPO.md)
+
+## Organisation du dépôt
+
+- `studio/` : sources de la PWA et tests historiques déplacés sans modification.
+- `publication/` : extension v0.7 importée à l'identique ; son installation existante reste à son emplacement actuel.
+- `shared/` : schémas documentaires et fixture d'annonce ; le contrat de coordination est une proposition non activée.
+- `scripts/` et `tests/` : construction, contrôles et compatibilité entre applications.
+- `dist/pages/` et `dist/publication/` : paquets locaux générés et ignorés par Git.
+
+Les fichiers PWA à la racine restent des miroirs de `studio/` pour préserver l'URL existante. Après une modification de Studio, `npm run sync:pages` reconstruit les paquets et actualise ces miroirs **localement**. Cette commande ne déploie rien.
+
+Pour les nouveaux articles : **Studio → originaux sur Drive → ChatGPT avec le prompt officiel Lucie existant → dossier préparé avec `annonce.json` → Publication**. `instructions.json` marque un dépôt à préparer, pas une annonce prête. Le test d'export avancé de Studio vérifie une compatibilité héritée ; il ne remplace pas ce parcours. L'import historique sans JSON de Publication reste distinct du parcours des nouveaux articles.
+
+Les sections ci-dessous décrivent le fonctionnement hérité de V0.4 ; les résultats actuels et leurs limites sont détaillés dans le plan de tests.
 
 PWA statique de capture et d’envoi des originaux : https://kevbel35.github.io/lucie-studio/
 
@@ -26,7 +48,9 @@ Réutiliser le client OAuth Web existant, le scope `drive.file` et l’origine a
 
 ## Validation de cette version
 
-Commandes sans dépendance : `node --test tests/core.test.cjs` et `node tests/browser.cjs` (Chrome installé ; variable `CHROME_PATH` facultative).
+Depuis la racine, Node 22 ou plus récent : `npm test` construit les deux paquets, vérifie les miroirs et exécute les tests unitaires/composants. `npm run test:browser` exécute les régressions Chromium et la compatibilité des paquets avec Playwright. `npm run test:webkit` et `node tests/extension-install.cjs` nécessitent leurs moteurs Playwright installés. Voir le [plan de tests](docs/TEST_PLAN.md) pour les prérequis.
+
+Les sept défauts hérités de l'audit restent en `TODO` ; un code de sortie zéro ne signifie pas que la V1.0 est finalisée. Le workflow Pages préparé nécessite un lancement manuel confirmé depuis `main`, après validation. Le dépôt utilise encore la publication Pages historique depuis `main` : une mise à jour de cette branche peut donc aussi déclencher une mise en ligne. L'utilisateur a autorisé la publication du chantier monorepo le 21/12/2026, sans changement du runtime Studio v0.4.6.
 
 Vérifié avec Chromium isolé en affichage 390 × 844 : migration des données V0.3, numéros, conservation des originaux, demandes répétées, validation du remplacement partiel, échec de sauvegarde sans perte de capture, navigation, absence de débordement horizontal, transfert groupé avec OAuth/Drive simulés, perte de réponse après création et reprise sans doublon, fichier d’instructions, rechargement hors ligne, mise à jour en attente sans effacement, absence d’exception JavaScript.
 

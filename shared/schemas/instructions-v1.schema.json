@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Lucie — demande de préparation Studio v1 (pas une annonce finale)",
+  "type": "object",
+  "required": ["schema_version", "request_id", "article_number", "mode", "photos", "ready", "publish_to_vinted"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "request_id": {"type": "string", "minLength": 1},
+    "article_number": {"type": "integer", "minimum": 1, "maximum": 999999},
+    "mode": {"enum": ["new", "replace_all", "append", "replace_partial"]},
+    "ready": {"type": "boolean", "description": "Dépôt à préparer complet, jamais autorisation de publier"},
+    "publish_to_vinted": {"const": false},
+    "photos": {"type": "array", "items": {"type": "object", "required": ["position", "name"], "properties": {"position": {"type": "integer", "minimum": 1}, "name": {"type": "string", "minLength": 1}}}}
+  },
+  "additionalProperties": true
+}

@@ -1,0 +1,51 @@
+{
+  "generatedAt": "2026-12-11T00:21:56.839Z",
+  "kind": "Node component baseline; no browser, IndexedDB, photo decoding or real network",
+  "environment": {
+    "node": "v24.22.1",
+    "os": "win32",
+    "arch": "x64",
+    "cpu": "AMD Ryzen 7 2700 Eight-Core Processor          "
+  },
+  "samples": [
+    {
+      "articles": 10,
+      "photosPerArticle": 6,
+      "bytesPerPhoto": 1048576,
+      "serializationP50Ms": 9.53,
+      "serializationP95Ms": 15.27,
+      "totalIncludingFixtureAndByteChecksMs": 743.83,
+      "sampledProcessPeakRssMiB": 177.17
+    },
+    {
+      "articles": 30,
+      "photosPerArticle": 6,
+      "bytesPerPhoto": 1048576,
+      "serializationP50Ms": 9.8,
+      "serializationP95Ms": 16.47,
+      "totalIncludingFixtureAndByteChecksMs": 2267.79,
+      "sampledProcessPeakRssMiB": 173.49
+    },
+    {
+      "articles": 50,
+      "photosPerArticle": 6,
+      "bytesPerPhoto": 1048576,
+      "serializationP50Ms": 9.91,
+      "serializationP95Ms": 16.42,
+      "totalIncludingFixtureAndByteChecksMs": 3893.64,
+      "sampledProcessPeakRssMiB": 183.71
+    }
+  ],
+  "commit": "48b67e836a3852a0e160d8b3d1fab9ec50f89bd5",
+  "crc24MiB": {
+    "samplesMs": [
+      436.97,
+      428.02,
+      428.68,
+      427.92,
+      429.28
+    ],
+    "medianMs": 428.68,
+    "note": "Synchronous CPU work in a Node VM; not an iPhone frame-time measurement"
+  }
+}

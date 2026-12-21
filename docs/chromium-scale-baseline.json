@@ -1,0 +1,69 @@
+{
+  "generatedAt": "2026-12-11T00:23:15.312Z",
+  "browser": "158.0.8127.108",
+  "fixture": "6 copies of icon-192.png (801 bytes each), per article; tests volume of records, not high-resolution decoding",
+  "capture": [
+    {
+      "articles": 10,
+      "elapsedMs": 1206,
+      "lastArticleMs": 116
+    },
+    {
+      "articles": 30,
+      "elapsedMs": 3809,
+      "lastArticleMs": 136
+    },
+    {
+      "articles": 50,
+      "elapsedMs": 6977,
+      "lastArticleMs": 198
+    },
+    {
+      "articles": 100,
+      "elapsedMs": 16698,
+      "lastArticleMs": 216
+    }
+  ],
+  "selection": [
+    {
+      "action": "selectNone",
+      "ms": 5.400000035762787
+    },
+    {
+      "action": "selectAll",
+      "ms": 2.199999988079071
+    },
+    {
+      "action": "selectNone",
+      "ms": 1.199999988079071
+    },
+    {
+      "action": "selectAll",
+      "ms": 1.199999988079071
+    },
+    {
+      "action": "selectNone",
+      "ms": 1.300000011920929
+    },
+    {
+      "action": "selectAll",
+      "ms": 1.300000011920929
+    },
+    {
+      "action": "selectNone",
+      "ms": 4.400000035762787
+    },
+    {
+      "action": "selectAll",
+      "ms": 1.399999976158142
+    },
+    {
+      "action": "selectNone",
+      "ms": 1.300000011920929
+    },
+    {
+      "action": "selectAll",
+      "ms": 1.199999988079071
+    }
+  ]
+}
