@@ -26,11 +26,16 @@ let browser, server;
   // An active worker can still be activating. It does not claim this first page;
   // wait for activation to finish before the navigation that it must control.
   await page.waitForFunction(async()=>(await navigator.serviceWorker.getRegistration())?.active?.state==='activated');
-  await page.reload();await page.evaluate(()=>window.draftReady);
+  // Reopen normally: an automated reload with request interception can bypass
+  // the worker in older Chromium versions. The Studio suite tests reloads too.
+  await page.goto('about:blank');
+  await page.goto(hosted.origin+'/lucie-studio/');await page.evaluate(()=>window.draftReady);
   const identity=await page.evaluate(async()=>({scope:(await navigator.serviceWorker.getRegistration()).scope,controller:!!navigator.serviceWorker.controller,photos:photos.length,number:number(),client:document.getElementById('oauthClient').value,parent:document.getElementById('driveParent').value}));
   assert.equal(identity.scope,hosted.origin+'/lucie-studio/');assert.equal(identity.controller,true);
   assert.equal(identity.photos,1);assert.equal(identity.number,225);assert.equal(identity.client,'unchanged.apps.googleusercontent.com');assert.equal(identity.parent,'existing-destination');
-  await context.setOffline(true);await page.reload();await page.evaluate(()=>window.draftReady);
+  await page.goto('about:blank');await context.setOffline(true);
+  await page.goto(hosted.origin+'/lucie-studio/');await page.evaluate(()=>window.draftReady);
+  assert.equal(await page.evaluate(()=>!!navigator.serviceWorker.controller),true);
   assert.equal(await page.evaluate(()=>photos.length),1);assert.deepEqual(errors,[]);
-  console.log('PASS built Pages at /lucie-studio/: SW scope, offline reload, draft/OAuth settings, real Studio export → real Publication importer with exact photo bytes');
+  console.log('PASS built Pages at /lucie-studio/: SW scope, controlled online/offline reopening, draft/OAuth settings, real Studio export → real Publication importer with exact photo bytes');
 })().catch(error=>{console.error(error);process.exitCode=1;}).finally(async()=>{await browser?.close();server?.close();});
