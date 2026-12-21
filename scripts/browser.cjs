@@ -8,6 +8,8 @@ const tasks = [['scripts/build.mjs'], ['studio/tests/browser.cjs'], ['studio/tes
   ['--test', 'studio/tests/draft-browser.cjs'], ['tests/compatibility-browser.cjs'], ['tests/extension-browser.cjs']];
 for (const args of tasks) {
   const result = spawnSync(process.execPath, args, {cwd: root, env, stdio: 'inherit', windowsHide: true, timeout: 180000});
+  // Name the failing suite in the public GitHub check, not only in its log.
+  if (process.env.GITHUB_ACTIONS && (result.error || result.status !== 0)) console.log('::error title=Browser suite failed::' + args.join(' '));
   if (result.error) throw result.error;
   if (result.status !== 0) process.exit(result.status || 1);
 }

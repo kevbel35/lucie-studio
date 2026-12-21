@@ -25,7 +25,12 @@ let browser, server;
   assert.equal(manifest.article_number,225);assert.equal(manifest.size,null);assert.equal(manifest.material,null);
   // An active worker can still be activating. It does not claim this first page;
   // wait for activation to finish before the navigation that it must control.
-  await page.waitForFunction(async()=>(await navigator.serviceWorker.getRegistration())?.active?.state==='activated');
+  // Wait inside the page: waitForFunction does not wait for an async predicate,
+  // because the promise it returns is already truthy.
+  await page.evaluate(async()=>{
+    const {active}=await navigator.serviceWorker.ready;
+    if(active.state!=='activated')await new Promise(resolve=>active.addEventListener('statechange',()=>{if(active.state==='activated')resolve();}));
+  });
   // Reopen normally: an automated reload with request interception can bypass
   // the worker in older Chromium versions. The Studio suite tests reloads too.
   await page.goto('about:blank');
