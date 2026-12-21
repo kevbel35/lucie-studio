@@ -14,6 +14,12 @@ test('Pages artifact exposes Studio at the existing root URL and excludes other 
   assert.match(sw, /lucie-studio-0\.4\.7/); assert.doesNotMatch(sw, /deleteDatabase|localStorage\.clear|skipWaiting/);
 });
 
+test('branch Pages publishing never excludes a Studio runtime file (Jekyll matches by prefix)', () => {
+  const excluded = [...read('_config.yml').toString().matchAll(/^  - (.+?)\r?$/gm)].map(match => match[1]);
+  assert.ok(excluded.includes('studio/'));
+  for (const file of STUDIO_ASSETS) assert.deepEqual(excluded.filter(pattern => file.startsWith(pattern)), [], file);
+});
+
 test('extension artifact is standalone with unchanged MV3 identity, permissions and relative entry points', () => {
   assert.deepEqual(fs.readdirSync(path.join(ROOT, 'dist/publication')).sort(), [...PUBLICATION_FILES].sort());
   for (const file of PUBLICATION_RUNTIME) assert.deepEqual(read('dist/publication/' + file), read('publication/' + file));
