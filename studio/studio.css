@@ -49,3 +49,13 @@
 .viewer-image img{margin:auto;max-width:100%;max-height:100%;object-fit:contain;cursor:zoom-in}
 .viewer-image.zoomed img{max-width:none;max-height:none;width:250%;flex:none;cursor:zoom-out}
 #renumber{width:min(420px,calc(100% - 24px))}#renumber input{width:100%;min-height:54px;margin:8px 0 14px;font-size:26px;font-weight:700;text-align:center}#renumber .row .btn{flex:1;min-height:50px}
+
+#step0 .panel>.row.spread:first-child p{display:none}
+.chips-title{margin:14px 0 6px;font-size:14px;font-weight:700}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chips button{min-height:44px;padding:6px 14px;border:1px solid var(--line);border-radius:99px;background:var(--panel);color:var(--ink);font-size:14px;font-weight:600}
+.chips [aria-pressed=true]{border-color:var(--accent);background:var(--accent2);color:var(--accent)}
+.checklist{margin-top:10px}.checklist button{border-style:dashed}.checklist [aria-pressed=true]{border-style:solid}
+#captureOptions{margin-top:14px;border-top:1px solid var(--line);padding-top:8px}#captureOptions>summary{min-height:44px;display:flex;align-items:center;color:var(--muted)}
+#captureOptions>summary::before{content:'▸';margin-right:8px}#captureOptions[open]>summary::before{content:'▾'}
+#checklistStatus{margin:8px 0 0}
