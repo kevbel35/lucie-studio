@@ -393,3 +393,63 @@ test('v0.7: the photo reminder follows the type of article, survives a reload an
   await add(page, 1); assert.deepEqual(await list(), ['Profil', '✓ Face', 'Dos', 'Semelles', 'Étiquette'], 'Same type, fresh list');
   await type(''); assert.deepEqual(await list(), []);
 });
+
+test('v1.0: capture chain, home counts and the way back to photos not yet sent', async () => {
+  await page.evaluate(() => studioNavigate('home'));
+  assert.equal(await page.locator('#homePanel').isVisible(), true);
+  await queue(page, 800, 3); await queue(page, 801, 2);
+  assert.deepEqual(await page.evaluate(() => [number(), photos.length]), [802, 0], 'The next number is ready, without photos');
+  await page.evaluate(() => studioNavigate('home'));
+  const text = await page.locator('#homePanel').innerText();
+  assert.match(text, /2\s+articles photographiés/); assert.match(text, /À envoyer\s+5 photos[^\n]*\s+2/); assert.match(text, /Photographier le 802/);
+});
+
+test('v1.0: pause keeps what is sent, resume finishes it without a duplicate, even after a reload', async () => {
+  const drive = newDrive(); await simulateDrive(page, drive);
+  await queue(page, 810, 6); await queue(page, 811, 2); await connect(page);
+  let open; const gate = new Promise(resolve => {open = resolve;}); let started; const leaving = new Promise(resolve => {started = resolve;}); drive.hold = () => {started(); return gate;};
+  await send(page); await leaving;
+  await page.evaluate(() => document.getElementById('transferPause').click()); drive.hold = null; open();
+  await page.waitForFunction(() => document.getElementById('transferTitle').textContent === 'Envoi en pause');
+  const partial = Object.keys(drive.files).length; assert.ok(partial > 1 && partial < 14, String(partial));
+  assert.ok(!Object.values(drive.files).some(f => f.name === 'instructions.json'), 'A paused article is never declared ready');
+  await page.reload(); await page.waitForFunction(() => document.getElementById('transferTitle').textContent === 'Envoi en pause');
+  await new Promise(r => setTimeout(r, 300)); assert.equal(Object.keys(drive.files).length, partial, 'Nothing leaves while paused');
+  await page.evaluate(() => document.getElementById('transferPause').click());
+  await page.waitForFunction(rows => document.querySelectorAll(rows).length === 2, sentRows);
+  assert.equal(drive.duplicates, 0); assert.equal(Object.values(drive.files).filter(f => f.name === 'instructions.json').length, 2);
+});
+
+test('v1.0: an article in error never stops the next ones, and the summary names it', async () => {
+  const drive = newDrive(); await simulateDrive(page, drive);
+  await queue(page, 820, 1); await queue(page, 821, 1); await connect(page);
+  await page.evaluate(() => {const real = window.fetch; window.fetch = (url, o = {}) => o.body && !(o.body instanceof Uint8Array) && String(o.body).includes('820') ? Promise.resolve(new Response('{}', {status: 400})) : real(url, o);});
+  await send(page); await settled(page);
+  assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('.queueRow')].map(r => r.querySelector('strong').textContent + ' ' + r.dataset.kind).sort()), ['Article 820 retry', 'Article 821 sent']);
+  assert.match(await page.locator('#transferCard').innerText(), /820/);
+});
+
+test('v1.0: a sent article shows ready, online or sold as told by the PC; adding a card leaves the others in place', async () => {
+  const drive = newDrive(); await simulateDrive(page, drive);
+  await queue(page, 830, 1); await queue(page, 831, 1); await connect(page); await send(page); await settled(page);
+  await page.evaluate(() => {window.kept = [...document.querySelectorAll('.queueRow')]; localStorage.setItem('lucieSuivi', JSON.stringify({830: {state: 'vendu', at: Date.now()}, 831: {state: 'pret', at: Date.now()}})); dispatchEvent(new CustomEvent('lucie-suivi', {detail: JSON.parse(localStorage.getItem('lucieSuivi'))}));});
+  const states = () => page.evaluate(() => Object.fromEntries([...document.querySelectorAll('.queueRow')].map(r => [r.querySelector('strong').textContent, r.querySelector('.state').textContent])));
+  assert.deepEqual(await states(), {'Article 830': 'Vendu', 'Article 831': 'Prêt à publier'});
+  await page.reload(); await page.waitForFunction(rows => document.querySelectorAll(rows).length === 2, sentRows); assert.equal((await states())['Article 830'], 'Vendu');
+  await page.evaluate(() => {window.kept = [...document.querySelectorAll('.queueRow')];}); await queue(page, 832, 1);
+  assert.deepEqual(await page.evaluate(() => [document.querySelectorAll('.queueRow').length, kept.every(r => r.isConnected)]), [3, true]);
+});
+
+test('v1.0: no horizontal overflow and touch targets of 44 px on every screen, light and dark', async () => {
+  await add(page, 4); await queue(page, 840, 1);
+  for (const theme of ['light', 'dark']) for (const width of [320, 390]) {
+    await page.setViewportSize({width, height: 844}); await page.evaluate(t => LucieUI.setTheme(t), theme);
+    for (const view of ['home', 'capture', 'queue', 'offers', 'settings']) {
+      await page.evaluate(v => studioNavigate(v), view);
+      const found = await page.evaluate(() => ({wide: document.documentElement.scrollWidth > innerWidth,
+        small: [...document.querySelectorAll('button,select,summary')].filter(e => e.getClientRects().length && !e.closest('dialog')).map(e => [e.id || e.className || e.textContent, e.getBoundingClientRect()]).filter(([, r]) => r.height < 43.5).map(([n, r]) => n + ' ' + r.height),
+        text: [...document.querySelectorAll('body *')].filter(e => e.getClientRects().length && [...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim()) && parseFloat(getComputedStyle(e).fontSize) < 12).map(e => e.id || e.className || e.textContent)}));
+      assert.deepEqual(found, {wide: false, small: [], text: []}, `${view} ${width} ${theme}`);
+    }
+  }
+});

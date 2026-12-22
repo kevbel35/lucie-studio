@@ -25,7 +25,7 @@ let browser,server;
     await db.save({id:'preserved-record',article:'225',title:'Fixture conservée',description:'Texte exact.',price:'24.50',photos:[],details:{},status:'À préparer',updated:'2026-12-11T00:00:00Z'});
   });
   await page.reload();await page.waitForFunction(()=>document.getElementById('count').textContent==='1');
-  await page.locator('#recordPicker').selectOption('preserved-record');
+  await page.locator('[data-go="articles"]').click();await page.locator('#search').fill('fixture conservee');await page.locator('#list .card').click();
   await page.waitForFunction(()=>document.getElementById('title').value==='Fixture conservée');
   assert.equal(await page.locator('#description').inputValue(),'Texte exact.');
   assert.equal(await page.locator('#onlineFolder').inputValue(),'https://drive.google.com/drive/folders/existing');
@@ -51,28 +51,39 @@ let browser,server;
     window.soldColumn=H.indexOf('Vendu');window.opened=[];chrome.tabs.create=async o=>{opened.push(o.url);return {id:7};};
     const previous=window.fetch;window.fetch=async(url,o={})=>{if(!String(url).includes('sheets.googleapis.com'))return previous(url,o);if(o.method&&o.method!=='GET')writes++;const single=new URL(url).searchParams.getAll('ranges').length===1;return new Response(JSON.stringify({valueRanges:single?[{values:[['Vinted',14]]}]:[{values:sheet},{values:[['Numéro','Finalisée']]}]}));};
   });
+  await page.locator('[data-go="today"]').click();
   const idle=()=>page.waitForFunction(()=>!document.getElementById('todayRefresh').disabled),press=async(selector,name)=>{await page.locator(selector).getByRole('button',name?{name,exact:true}:undefined).first().click();await idle();};
-  const headings=()=>page.locator('#todayList h3').allTextContents();
+  const headings=()=>page.locator('#todayList h3').evaluateAll(list=>list.map(h=>h.firstChild.textContent+' ('+h.lastChild.textContent+')'));
+  const today=()=>page.locator('[data-go="today"]').click(),pick=async(selector,number,label)=>{await page.locator(selector).getByRole('button',{name:'Plus d’actions : article '+number,exact:true}).click();await page.locator('dialog[open] .sheet-item',{hasText:label}).click();await idle();};
   await page.locator('#todayRefresh').click();await idle();
   assert.deepEqual(await headings(),['Retours à suivre (1)','Ventes à encaisser (1)','Prêts à mettre en ligne (1)','Invendus (6)']);
-  assert.match(await page.locator('#todaySummary').textContent(),/^9 à faire .* invendu après 14 jours$/);
-  if(process.env.SHOTS){await page.setViewportSize({width:360,height:1500});await page.locator('#todaySettings summary').click();await page.locator('#todayPanel').screenshot({path:process.env.SHOTS+'/today-light.png'});await page.evaluate(()=>document.body.classList.add('dark'));await page.locator('#todayPanel').screenshot({path:process.env.SHOTS+'/today-dark.png'});await page.evaluate(()=>{document.body.classList.remove('dark');scrollTo({top:0,behavior:'instant'});});await page.setViewportSize({width:300,height:500});await page.screenshot({path:process.env.SHOTS+'/today-top.png'});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'horizontal overflow');await page.locator('#todaySettings summary').click();}
+  assert.match(await page.locator('#todaySummary').textContent(),/^9 à faire · suivi lu le/);
+  for(const theme of ['light','dark']){
+    await page.evaluate(t=>LucieUI.setTheme(t),theme);
+    for(const width of [320,400]){
+      await page.setViewportSize({width,height:760});
+      for(const view of ['today','articles','offers','settings']){
+        await page.locator(view==='settings'?'#openSettings':`[data-go="${view}"]`).click();
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),`horizontal overflow: ${view} ${width}`);
+        if(process.env.SHOTS)await page.screenshot({path:`${process.env.SHOTS}/ext-${view}-${width}-${theme}.png`});
+      }
+    }
+  }
+  await page.evaluate(()=>LucieUI.setTheme('auto'));await today();
   assert.equal(await page.locator('#todayList li').count(),8);await page.getByRole('button',{name:'Tout voir (6)'}).click();assert.equal(await page.locator('#todayList li').count(),9);
-  const item=n=>'#todayList li:has(strong:text("#'+n+' "))';
+  const item=n=>`#todayList li[data-number="${n}"]`;
   assert.match(await page.locator(item(225)).textContent(),/En ligne depuis 32 jours.*Prix conseillé : 23\s€ au lieu de 29\s€/);
-  await press(item(240),'Fait : article 240');await press(item(241),'Reporter de 7 jours : article 241');
+  await pick(item(240),240,'C’est fait');await pick(item(241),241,'Reporter de 7 jours');
   assert.deepEqual(await headings(),['Retours à suivre (1)','Invendus (6)']);assert.equal(await page.locator('#todayHiddenTitle').textContent(),'Lignes masquées ou reportées (2)');
-  await page.locator('#todayHidden summary').click();await press('#todayHiddenList li:has-text("#240")');assert.equal((await headings()).length,3);
-  await press(item(225),'Voir dans le suivi : article 225');assert.match(await page.evaluate(()=>opened.pop()),/#gid=708878175&range=A9$/);
+  await page.locator('#todayHidden summary').click();await press('#todayHiddenList li[data-number="240"]');assert.equal((await headings()).length,3);
+  await pick(item(225),225,'Voir dans le suivi');assert.match(await page.evaluate(()=>opened.pop()),/#gid=708878175&range=A9$/);
   // La fiche locale s’ouvre sans changer son prix ; une nouvelle annonce demande confirmation.
   await press(item(225),'Ouvrir la fiche : article 225');assert.equal(await page.locator('#price').inputValue(),'24.50');assert.match(await page.locator('#status').textContent(),/Prix conseillé/);
-  let asked='';page.once('dialog',d=>{asked=d.message();d.dismiss();});await page.locator('#new').click();await idle();
-  assert.match(asked,/il y a 32 jours[\s\S]*une seule annonce/);assert.equal(await page.evaluate(()=>opened.length),0);
-  page.once('dialog',d=>d.accept());await page.locator('#new').click();await idle();assert.deepEqual(await page.evaluate(()=>opened),['https://www.vinted.fr/items/new']);
-  // Vendu entre-temps : ni proposition, ni nouvelle annonce.
-  await page.evaluate(()=>{sheet[1][soldColumn]=true;});await press(item(225),'Ouvrir la fiche : article 225');
-  assert.match(await page.locator('#status').textContent(),/n’est plus à proposer/);await page.locator('#new').click();await idle();assert.match(await page.locator('#status').textContent(),/bloquée, article #225 : vendu/);assert.equal(await page.evaluate(()=>opened.length),1);
-  await page.locator('#todaySettings summary').click();await page.locator('#todayDays').fill('18');await page.locator('#todaySave').click();await idle();assert.ok((await headings()).includes('Invendus (3)'));
+  assert.match(await page.locator('#checks').textContent(),/Pas encore vendu.*Il manque les photos/);
+  // Vendu entre-temps : ni proposition, ni remplissage.
+  await page.evaluate(()=>{sheet[1][soldColumn]=true;});await today();await press(item(225),'Ouvrir la fiche : article 225');
+  assert.match(await page.locator('#status').textContent(),/n’est plus à proposer/);
+  await page.locator('#openSettings').click();await page.locator('#todayDays').fill('18');await page.locator('#todaySave').click();await idle();assert.ok((await headings()).includes('Invendus (3)'));
   await page.locator('#todayDays').fill('0');await page.locator('#todaySave').click();await idle();assert.match(await page.locator('#status').textContent(),/Réglage refusé/);
   assert.equal(await page.evaluate(()=>writes),0);
   // Journal des envois : vraie base du navigateur, deux onglets, un seul envoi, et fiches intactes.

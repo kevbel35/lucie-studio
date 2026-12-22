@@ -6,9 +6,9 @@ Cette version ajoute « Importer un dossier Drive » dans la barre latérale exi
 
 ## Utilisation
 1. Dans Drive, télécharge le dossier d’un seul article puis décompresse le ZIP. Tu peux aussi sélectionner un dossier déjà synchronisé sur ton ordinateur par Google Drive.
-2. Ouvre la barre latérale Lucie et clique « Importer un dossier Drive ». Sélectionne ce dossier.
+2. Ouvre la barre latérale Lucie et ouvre les réglages, puis « Importer un dossier de l’ordinateur ». Sélectionne ce dossier.
 3. Vérifie le titre, la description, le prix et l’ordre des photos. Renseigne le prix s’il est absent.
-4. Clique « Ouvrir une nouvelle annonce », attends le formulaire, puis « Préremplir l’onglet ciblé ».
+4. Clique « Remplir Vinted » : Lucie ouvre une nouvelle annonce et la remplit.
 5. Vérifie les photos chargées, puis sélectionne catégorie, marque, taille, état, couleur, matière et colis dans Vinted. Clique toi-même sur « Sauvegarder le brouillon ».
 
 Le module préremplit titre, description, prix et photos ; il ne crée pas un brouillon enregistré tant que tu ne l’enregistres pas dans Vinted. Il ne publie rien et ne modifie pas le suivi Google Sheets. L’import ne se connecte pas directement au Drive en ligne : la sélection du dossier téléchargé ou synchronisé reste nécessaire.
