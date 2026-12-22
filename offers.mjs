@@ -1,5 +1,5 @@
 // Offers prepared by the extension on the PC. The phone only accepts or ignores one: it never sets a price, a text or a recipient.
-import {MESSAGE_TYPES,depositDays,messageText,messageType} from './offer-messages.mjs';
+import {MESSAGE_TYPES,chosenDay,dateOf,depositDays,messageText,messageType} from './offer-messages.mjs';
 import {createRelay,newID,readPairing} from './relay-client.mjs';
 const $=id=>document.getElementById(id),panel=$('offersPanel'),state=$('offersState');
 const el=(tag,text,className)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(className)n.className=className;return n;};
@@ -15,17 +15,17 @@ const list=el('div');list.id='offersList';
 const tools=el('div');tools.id='offersTools';tools.hidden=true;
 tools.innerHTML='<button class="btn" id="offersRefresh" type="button">Actualiser</button><button class="btn danger" id="offersStop" type="button">Tout arrêter</button><button class="btn" id="offersLeave" type="button">Oublier la liaison sur cet iPhone</button>';
 const picker=el('div');picker.id='offersMessage';picker.hidden=true;
-picker.innerHTML='<label>Message envoyé après l’offre<select id="offersType"></select></label><label id="offersDayRow">Prochain dépôt des colis<select id="offersDay"></select></label><p class="muted" id="offersPreview" role="status"></p>';
+picker.innerHTML='<label>Message envoyé après l’offre<select id="offersType"></select></label><label id="offersDayRow">Dépôt des colis<select id="offersDay"></select></label><p class="muted" id="offersPreview" role="status"></p>';
 panel.append(form,picker,list,tools);
 const option=(value,text)=>{const o=el('option',text);o.value=value;return o};
 let message=read(KEYS.message)||{type:'',day:null};
 $('offersType').replaceChildren(option('','Comme sur le PC'),...MESSAGE_TYPES.map(t=>option(t.id,t.label)));
 function showMessage(){
   $('offersType').value=message.type;$('offersDayRow').hidden=!messageType(message.type)?.day;
-  $('offersDay').replaceChildren(option('','Choisis le jour…'),...depositDays().map(d=>option(d.day,d.label)));$('offersDay').value=message.day||'';if($('offersDay').selectedIndex<0)$('offersDay').value='';
+  $('offersDay').replaceChildren(...depositDays().map(d=>option(d.day,d.label)));$('offersDay').value=chosenDay(message);
   const said=message.type?messageText(message):null;$('offersPreview').textContent=!said?'Le réglage choisi dans l’extension s’applique.':said.ok?said.text||'L’offre part sans message.':said.reason;
 }
-$('offersType').onchange=$('offersDay').onchange=()=>{message={type:$('offersType').value,day:$('offersDay').value||null};write(KEYS.message,message);showMessage()};
+$('offersType').onchange=$('offersDay').onchange=()=>{message={type:$('offersType').value,day:$('offersDay').value||null,on:dateOf()};write(KEYS.message,message);showMessage()};
 showMessage();
 
 let relay=null,timer=null,running=false,again=false,visible=!panel.hidden,data=null;
@@ -34,7 +34,7 @@ let sent=read(KEYS.sent)||{};
 const remember=()=>write(KEYS.sent,sent);
 
 function layout(){const on=Boolean(relay);form.hidden=on;tools.hidden=!on;list.hidden=!on;picker.hidden=!on;if(!on){list.replaceChildren();state.textContent='Relie cet iPhone à ton PC pour valider les offres à distance.'}}
-const chosen=()=>message.type?{message:message.type,...(messageType(message.type).day?{day:message.day}:{})}:{};
+const chosen=()=>message.type?{message:message.type,...(messageType(message.type).day&&chosenDay(message)?{day:chosenDay(message)}:{})}:{};
 function card(ref,offer){
   const box=el('article',undefined,'offer'),order=sent[ref],answer=order&&data.results[order.id];
   box.append(el('strong','#'+offer.number+' · '+(offer.name||'Article')));
@@ -71,7 +71,6 @@ async function refresh(){
   }
 }
 async function send(key,order,button){
-  if(order.message){const said=messageText({type:order.message,day:order.day});if(!said.ok){showMessage();state.textContent=said.reason;return}}
   const id=newID(),at=Date.now();button.disabled=true;
   // Kept before sending: a lost answer must not invite a second tap.
   sent[key]={id,at};remember();render();

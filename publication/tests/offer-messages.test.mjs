@@ -1,15 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {MESSAGE_TYPES,depositDays,messageText} from '../offer-messages.mjs';
+import {MESSAGE_TYPES,chosenDay,depositDays,messageText,nextDeposit} from '../offer-messages.mjs';
 const at=(day,hour)=>new Date(2026,11,day,hour).getTime();
-test('messages : le modèle de Kevin, avec la bonne salutation et le vrai jour',()=>{
- const said=(day,hour,date)=>messageText({type:'rapide',day:date},at(day,hour)).text;
- assert.equal(said(22,19,'2026-12-23'),'Bonsoir 😊 Merci pour votre favori ! Je dépose des colis demain, votre article pourra partir avec 📦 Envoi rapide et soigné ✨');
- assert.match(said(23,9,'2026-12-23'),/^Bonjour .*colis aujourd’hui,/);assert.match(said(22,17,'2026-12-24'),/^Bonjour .*colis jeudi,/);
- for(const day of [null,undefined,'','2026-12-21','2026-12-29'])assert.match(messageText({type:'rapide',day},at(22,10)).reason,/jour de dépôt/);
- assert.equal(messageText({type:'inconnu'}).ok,false);assert.equal(messageText({type:'aucun'}).text,'');
+test('messages : le modèle de Kevin, avec la bonne salutation',()=>{
+ const said=(m,day,hour)=>messageText({type:'rapide',...m},at(day,hour)).text;
+ assert.equal(said({},22,19),'Bonsoir 😊 Merci pour votre favori ! Je dépose des colis demain, votre article pourra partir avec 📦 Envoi rapide et soigné ✨');
+ assert.match(said({},22,9),/^Bonjour .*colis aujourd’hui,/);
+ assert.equal(messageText({type:'inconnu'}).ok,false);assert.equal(messageText({type:'aucun'}).text,'');for(const t of MESSAGE_TYPES)assert.match(t.id,/^[a-z]{2,20}$/);
 });
-test('messages : sept jours distincts, y compris en fin d’année',()=>{
- const days=depositDays(at(29,23));assert.equal(days.length,7);assert.equal(new Set(days.map(d=>d.said)).size,7);assert.equal(days.at(-1).day,'2027-01-04');assert.equal(days[1].label,'Demain, mercredi 30');
- for(const t of MESSAGE_TYPES)assert.match(t.id,/^[a-z]{2,20}$/);
+test('messages : aujourd’hui avant midi, demain ensuite, sans dimanche ni Noël',()=>{
+ for(const [day,hour,word] of [[22,11,'aujourd’hui'],[22,12,'demain'],[24,11,'aujourd’hui'],[24,15,'samedi'],[25,9,'demain'],[26,15,'lundi'],[27,9,'demain'],[31,20,'samedi']])assert.equal(nextDeposit(at(day,hour)),word,day+' '+hour);
+});
+test('messages : un choix à la main l’emporte, pour la journée seulement',()=>{
+ const pick={type:'rapide',day:'2026-12-25',on:'2026-12-24'};assert.match(messageText(pick,at(24,9)).text,/colis demain,/);
+ assert.equal(chosenDay(pick,at(25,9)),'');assert.equal(chosenDay({day:'2026-12-20'},at(24,9)),'');assert.equal(chosenDay({day:'2026-12-24'},at(24,20)),'2026-12-24');
+ assert.deepEqual(depositDays(at(22,15)).map(d=>d.label),['Automatique (demain)','Aujourd’hui','Demain']);
 });

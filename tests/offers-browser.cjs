@@ -79,10 +79,9 @@ let browser;const servers=[];
   const says=re=>phone.waitForFunction(s=>new RegExp(s).test(document.getElementById('offersState').textContent),re.source);
   await pair('LUCIE1.abc','bon');await says(/Code de liaison incorrect/);await pair(code,'bon');await says(/PC joignable/);
   assert.equal(await phone.locator('.offer').count(),2);assert.doesNotMatch(await phone.evaluate(()=>JSON.stringify(localStorage)),/"bon"/);
-  // Type de message et jour de dépôt : obligatoire pour « Envoi rapide », jamais le texte dans le relais.
-  await phone.locator('#offersType').selectOption('rapide');await phone.locator('#offersPreview').getByText('jour de dépôt').waitFor();
+  // Type de message et jour de dépôt : jamais le texte dans le relais.
+  await phone.locator('#offersType').selectOption('rapide');await phone.locator('#offersPreview').getByText('Je dépose des colis').waitFor();
   const offer=n=>phone.locator('.offer',{hasText:'#'+n});
-  await offer(69).getByRole('button',{name:/^Valider/}).click();await says(/jour de dépôt/);assert.equal(tree.ordres,undefined);
   await phone.locator('#offersDay').selectOption({index:2});await phone.locator('#offersPreview').getByText('colis demain').waitFor();
   if(process.env.SHOTS)await phone.screenshot({path:process.env.SHOTS+'/offers-phone.png'});
   await offer(69).getByRole('button',{name:/^Valider/}).click();await offer(69).getByText('En attente du PC').waitFor();

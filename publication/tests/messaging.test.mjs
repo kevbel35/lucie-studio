@@ -48,8 +48,9 @@ test('liaison : l’iPhone choisit un type et un jour, sinon le réglage du PC s
  const run=async(extra,message)=>{const log=memoryLog();await prepare(log,[fav('a','1')]);const relay=fakeRelay({});await syncRelay({relay,log,now:NOW});const [ref]=Object.keys(relay.tree.offres);
   relay.tree.ordres={[ID(1)]:{action:'envoyer',offer:ref,price:36,createdAt:NOW,...extra}};await syncRelay({relay,log,message,now:NOW});assert.doesNotMatch(JSON.stringify(relay.tree),/Merci/);return {answer:relay.tree.resultats[ID(1)],entry:(await log.list())[0]};};
  assert.deepEqual((await run({message:'rapide',day:'2026-12-23'})).entry.message,{type:'rapide',day:'2026-12-23'});
+ assert.deepEqual((await run({message:'rapide'})).entry.message,{type:'rapide',day:null});
  assert.deepEqual((await run({},{type:'simple',day:null})).entry.message,{type:'simple',day:null});assert.equal((await run({})).entry.message.type,'aucun');
- for(const [extra,re] of [[{message:'rapide'},/jour de dépôt/],[{message:'rapide',day:'2026-12-21'},/jour de dépôt/],[{message:'pirate'},/non reconnu/],[{message:'rapide',day:'demain'},/non reconnu/]]){const r=await run(extra);assert.match(r.answer.reason,re);assert.equal(r.entry.state,'prepared');}
+ for(const [extra,re] of [[{message:'pirate'},/non reconnu/],[{message:'rapide',day:'demain'},/non reconnu/]]){const r=await run(extra);assert.match(r.answer.reason,re);assert.equal(r.entry.state,'prepared');}
 });
 test('code de liaison : sans mot de passe, refusé s’il est modifié',()=>{
  const config={databaseURL:'https://lucie-test.europe-west1.firebasedatabase.app',apiKey:'k'.repeat(39)};assert.deepEqual(readPairing(' '+pairingCode(config)+'\n'),config);

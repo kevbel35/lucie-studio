@@ -3,7 +3,7 @@ import {favourites} from './inbox.mjs';
 import {createSendLog,openSendStore} from './send-log.mjs';
 import {createRelay,relayConfig,pairingCode} from './relay.mjs';
 import {prepareFavourites,suggestNumbers,syncRelay,expired,DEFAULT_MESSAGE} from './messaging.mjs';
-import {MESSAGE_TYPES,depositDays,messageText,messageType} from './offer-messages.mjs';
+import {MESSAGE_TYPES,chosenDay,dateOf,depositDays,messageText,messageType} from './offer-messages.mjs';
 import {checkArticle,deliver,offerURL,vintedPage} from './delivery.mjs';
 import {euros} from './today.mjs';
 const NOTIFICATIONS='https://www.vinted.fr/member/notifications',EVERY=2e4;
@@ -29,20 +29,19 @@ async function readNotifications(api){
 export async function mountMessaging({api,$,el,run,status,sheet}){
  const log=createSendLog(openSendStore());await log.recover();await log.purge();
  const saved=await api.storage.local.get(['lucieVintedLinks','lucieRelay','lucieAutoSend','lucieMessage']);
- const links=saved.lucieVintedLinks||{};let found=[],last=null,relay=null,timer=null,syncing=false,auto=saved.lucieAutoSend||0,message=saved.lucieMessage||{type:'rapide',day:null};
+ const links=saved.lucieVintedLinks||{};let found=[],last=null,relay=null,timer=null,syncing=false,auto=saved.lucieAutoSend||0,message=saved.lucieMessage||{type:'rapide',day:null,on:null};
  const blocked=new Map();
  const memory={get:async()=>(await api.storage.local.get('lucieRelayToken')).lucieRelayToken||null,set:value=>value?api.storage.local.set({lucieRelayToken:value}):api.storage.local.remove('lucieRelayToken')};
  const button=(text,label,action)=>{const b=el('button',text,'secondary small');b.type='button';b.setAttribute('aria-label',label);b.onclick=()=>run(action);return b;};
 
  const option=(value,text)=>{const o=el('option',text);o.value=value;return o;};
  $('messageType').replaceChildren(...MESSAGE_TYPES.map(t=>option(t.id,t.label)));
- // Le jour est relu à chaque affichage : un jour passé doit être choisi de nouveau.
  function showMessage(){
   $('messageType').value=message.type;$('messageDayRow').hidden=!messageType(message.type)?.day;
-  $('messageDay').replaceChildren(option('','Choisis le jour…'),...depositDays().map(d=>option(d.day,d.label)));$('messageDay').value=message.day||'';if($('messageDay').selectedIndex<0)$('messageDay').value='';
+  $('messageDay').replaceChildren(...depositDays().map(d=>option(d.day,d.label)));$('messageDay').value=chosenDay(message);
   const said=messageText(message);$('messagePreview').textContent=said.ok?said.text||'L’offre part sans message.':said.reason;
  }
- const chooseMessage=async()=>{message={type:$('messageType').value,day:$('messageDay').value||null};showMessage();await api.storage.local.set({lucieMessage:message});};
+ const chooseMessage=async()=>{message={type:$('messageType').value,day:$('messageDay').value||null,on:dateOf()};showMessage();await api.storage.local.set({lucieMessage:message});};
  $('messageType').onchange=$('messageDay').onchange=chooseMessage;
  async function render(){
   showMessage();
