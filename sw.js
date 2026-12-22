@@ -1,5 +1,5 @@
 'use strict';
-const CACHE='lucie-studio-1.1.0';
+const CACHE='lucie-studio-1.2.0';
 const ASSETS=['./','./index.html','./core.js','./photos.js','./studio.js','./studio.css','./lucie-ui.js','./lucie.css','./zip-worker.js','./queue.js','./offers.mjs','./relay-client.mjs','./offer-messages.mjs','./manifest.webmanifest','./icon-192.png','./icon-512.png'];
 // Activate after old windows close. Never delete IndexedDB or localStorage.
 self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(async cache=>{for(const path of ASSETS){const response=await fetch(new Request(path,{cache:'reload'}));if(!response.ok)throw Error('Asset unavailable');await cache.put(path,response)}})));

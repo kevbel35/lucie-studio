@@ -16,6 +16,7 @@
           "state": {".validate": "newData.isString() && newData.val().length <= 20"},
           "who": {".validate": "newData.isString() && newData.val().length <= 50"},
           "title": {".validate": "newData.isString() && newData.val().length <= 200"},
+          "note": {".validate": "newData.isString() && newData.val().length <= 200"},
           "favAt": {".validate": "newData.isNumber()"},
           "createdAt": {".validate": "newData.isNumber()"},
           "$other": {".validate": false}
@@ -25,7 +26,7 @@
         "$id": {
           ".write": "auth != null && auth.uid === root.child('proprietaire').val() && (!data.exists() || !newData.exists())",
           ".validate": "$id.matches(/^[A-Za-z0-9_-]{16,64}$/) && newData.hasChildren(['action', 'createdAt'])",
-          "action": {".validate": "newData.isString() && newData.val().matches(/^(envoyer|ignorer|brouillon|arreter|lire)$/)"},
+          "action": {".validate": "newData.isString() && newData.val().matches(/^(envoyer|ignorer|brouillon|arreter|lire|relier|partir)$/)"},
           "offer": {".validate": "newData.isString() && newData.val().matches(/^[A-Za-z0-9_-]{16,64}$/)"},
           "price": {".validate": "newData.isNumber() && newData.val() > 0"},
           "number": {".validate": "newData.isString() && newData.val().matches(/^[0-9]{1,8}$/)"},
@@ -81,6 +82,8 @@
             ".validate": "$i.matches(/^[0-9]{1,2}$/) && newData.hasChildren(['title', 'why'])",
             "title": {".validate": "newData.isString() && newData.val().length <= 200"},
             "who": {".validate": "newData.isString() && newData.val().length <= 50"},
+            "ref": {".validate": "newData.isString() && newData.val().matches(/^annonce-[0-9]{12,20}$/)"},
+            "best": {".validate": "newData.isString() && newData.val().matches(/^[0-9,]{1,50}$/)"},
             "why": {".validate": "newData.isString() && newData.val().length <= 200"},
             "$other": {".validate": false}
           }

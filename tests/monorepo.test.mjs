@@ -11,7 +11,7 @@ test('Pages artifact exposes Studio at the existing root URL and excludes other 
   const manifest = JSON.parse(read('dist/pages/manifest.webmanifest'));
   assert.equal(manifest.id, './'); assert.equal(manifest.scope, './'); assert.equal(manifest.start_url, './');
   const sw = read('dist/pages/sw.js').toString();
-  assert.match(sw, /lucie-studio-1\.1\.0/); assert.doesNotMatch(sw, /deleteDatabase|localStorage\.clear|skipWaiting/);
+  assert.match(sw, /lucie-studio-1\.2\.0/); assert.doesNotMatch(sw, /deleteDatabase|localStorage\.clear|skipWaiting/);
 });
 
 test('branch Pages publishing never excludes a Studio runtime file (Jekyll matches by prefix)', () => {
@@ -24,7 +24,7 @@ test('extension artifact is standalone with unchanged MV3 identity, permissions 
   assert.deepEqual(fs.readdirSync(path.join(ROOT, 'dist/publication')).sort(), [...PUBLICATION_FILES].sort());
   for (const file of PUBLICATION_RUNTIME) assert.deepEqual(read('dist/publication/' + file), read('publication/' + file));
   const manifest = JSON.parse(read('dist/publication/manifest.json'));
-  assert.equal(manifest.version, '1.1.0'); assert.equal(manifest.manifest_version, 3);
+  assert.equal(manifest.version, '1.2.0'); assert.equal(manifest.manifest_version, 3);
   assert.equal(manifest.key, undefined); assert.equal(manifest.background.service_worker, 'background.js');
   assert.equal(manifest.side_panel.default_path, 'atelier.html'); assert.equal(manifest.minimum_chrome_version, '120');
   assert.deepEqual(manifest.permissions, ['scripting', 'identity', 'storage', 'sidePanel']);

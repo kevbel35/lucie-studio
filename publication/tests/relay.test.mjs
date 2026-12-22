@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createRelay,publicOffer,publicReading,READ_LIFE,readOrder,relayConfig,ORDER_LIFE} from '../relay.mjs';
+import {createRelay,linkRef,publicArticles,publicOffer,publicReading,READ_LIFE,readOrder,relayConfig,ORDER_LIFE} from '../relay.mjs';
 const T=1e12,ref='offre-0123456789abcdef',id='ordre-0123456789abcdef',config={apiKey:'k'.repeat(39),databaseURL:'https://lucie-test-default-rtdb.europe-west1.firebasedatabase.app'};
 const offer={ref,key:'favori|Marie|69',buyer:'Marie',text:'Bonjour Marie',number:'69',price:16,profit:7,state:'prepared',createdAt:T};
 const order=(extra,o=[offer],now=T)=>readOrder(id,{action:'envoyer',offer:ref,price:16,createdAt:T,...extra},o,now);
@@ -22,6 +22,12 @@ test('relais : ordres en retard refusés, sauf l’arrêt',()=>{
 });
 test('relais : une demande de lecture ne vaut que 15 minutes',()=>{
  assert.deepEqual(order({action:'lire'},[],T+READ_LIFE).order,{id,action:'lire'});assert.match(order({action:'lire'},[],T+READ_LIFE+1).reason,/trop ancienne/);
+});
+test('relais : relier désigne une annonce et un article, rien d’autre',()=>{
+ const ref=linkRef('123');assert.equal(ref,'annonce-000000000123');assert.deepEqual(order({action:'relier',offer:ref,number:'069'},[]).order,{id,action:'relier',item:'123',number:'69'});
+ for(const extra of [{offer:'offre-0123456789abcdef',number:'69'},{offer:ref,number:'x'},{offer:ref}])assert.equal(order({action:'relier',...extra},[]).ok,false);
+ const others=[{title:'T',who:'c',why:'w',item:'123',best:['1','2','3','4','5','6']}];assert.equal(publicReading({at:T,others}).others[0].best,'1,2,3,4,5');assert.equal('ref' in publicReading({at:T,others},false).others[0],false);
+ assert.deepEqual(publicArticles([{number:'69',name:'Jean',price:null,cost:5}]),{69:{name:'Jean'}});
 });
 test('relais : adresse limitée à Firebase',()=>{
  assert.equal(relayConfig(config).origin,config.databaseURL);for(const databaseURL of ['http://a.firebaseio.com','https://firebaseio.com.example.com','https://a.example.com','https://u@a.firebaseio.com','x'])assert.throws(()=>relayConfig({...config,databaseURL}));

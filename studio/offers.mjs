@@ -1,9 +1,9 @@
 // Offers prepared by the extension on the PC. The phone only accepts or ignores one: it never sets a price, a text or a recipient.
-import {HOURS_NOTE,sendingNow,MESSAGE_TYPES,chosenDay,dateOf,depositDays,messageText,messageType} from './offer-messages.mjs';
+import {SEND_HOURS,sendingNow,MESSAGE_TYPES,chosenDay,dateOf,depositDays,messageText,messageType} from './offer-messages.mjs';
 import {createRelay,newID,readPairing} from './relay-client.mjs';
 const $=id=>document.getElementById(id),panel=$('offersPanel'),state=$('offersState'),UI=LucieUI;
 const el=(tag,text,className)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(className)n.className=className;return n;};
-const EVERY=15000,EVERY_READING=5000,READ_WAIT=16*6e4,EVERY_HOME=60000,FOLLOW_EVERY=3e5,PC_SILENT=90000,ANSWER_KEPT=864e5,KEYS={config:'lucieRelay',token:'lucieRelayToken',sent:'lucieRelaySent',message:'lucieRelayMessage'};
+const EVERY=15000,EVERY_READING=5000,READ_WAIT=16*6e4,SEND_WAIT=16*6e4,EVERY_HOME=60000,FOLLOW_EVERY=3e5,PC_SILENT=90000,ANSWER_KEPT=864e5,KEYS={config:'lucieRelay',token:'lucieRelayToken',sent:'lucieRelaySent',message:'lucieRelayMessage'};
 const read=key=>{try{return JSON.parse(localStorage.getItem(key))}catch{return null}},write=(key,value)=>{if(value==null)localStorage.removeItem(key);else localStorage.setItem(key,JSON.stringify(value))};
 const memory={get:async()=>read(KEYS.token),set:async value=>write(KEYS.token,value)};
 const euros=n=>Number(n).toLocaleString('fr-FR',{style:'currency',currency:'EUR'}),clock=at=>new Date(at).toLocaleString('fr-FR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
@@ -14,11 +14,12 @@ form.innerHTML='<p class="mini">Sur le PC, ouvre l’extension Lucie, touche la 
 const list=el('div');list.id='offersList';
 const tools=el('dialog',undefined,'sheet');tools.id='offersTools';tools.setAttribute('aria-label','Actions sur les offres');
 tools.innerHTML='<h2>Offres</h2><button class="sheet-item" id="offersRefresh" type="button"><span data-icon="rot"></span>Actualiser l’affichage</button><button class="sheet-item" id="offersLeave" type="button"><span data-icon="close"></span>Oublier la liaison sur cet iPhone</button><button class="sheet-item danger" id="offersStop" type="button"><span data-icon="pause"></span>Tout arrêter</button><button class="sheet-item quiet" type="button">Fermer</button>';
-const hours=el('p',HOURS_NOTE,'mini');hours.id='offersHours';hours.hidden=true;
+const hours=el('p',`Lucie envoie les offres entre ${SEND_HOURS.start} h et ${SEND_HOURS.end} h. Reviens à partir de ${SEND_HOURS.start} h pour les envoyer.`,'mini');hours.id='offersHours';hours.hidden=true;
 const others=el('details',undefined,'more');others.id='offersOthers';others.hidden=true;others.append(el('summary'),el('ul'));
+const links=el('section');links.id='offersLinks';links.hidden=true;links.append(el('h2','Annonces à relier'),el('p','Choisis l’article de ton suivi qui correspond. Lucie s’en souvient ensuite.','mini'),el('div'));
 const picker=el('details',undefined,'more');picker.id='offersMessage';picker.hidden=true;
 picker.innerHTML='<summary><span id="offersSummary"></span></summary><label>Message envoyé après l’offre<select id="offersType"></select></label><label id="offersDayRow">Dépôt des colis<select id="offersDay"></select></label><p class="muted" id="offersPreview" role="status"></p>';
-panel.append(form,picker,hours,list,others,tools);UI.installIcons(tools);UI.installSheet(tools);$('offersMore').onclick=()=>tools.showModal();
+panel.append(form,picker,hours,links,list,others,tools);UI.installIcons(tools);UI.installSheet(tools);$('offersMore').onclick=()=>tools.showModal();
 const option=(value,text)=>{const o=el('option',text);o.value=value;return o};
 let message=read(KEYS.message)||{type:'',day:null};
 $('offersType').replaceChildren(option('','Comme sur le PC'),...MESSAGE_TYPES.map(t=>option(t.id,t.label)));
@@ -36,12 +37,13 @@ let relay=null,timer=null,running=false,again=false,home=!$('homePanel').hidden,
 let sent=read(KEYS.sent)||{};
 const remember=()=>write(KEYS.sent,sent);
 
-function layout(){const on=Boolean(relay);form.hidden=on;$('offersMore').hidden=!on;list.hidden=!on;picker.hidden=!on;$('offersReading').hidden=!on;if(!on){hours.hidden=others.hidden=true;list.replaceChildren();state.textContent='Relie cet iPhone à ton PC pour valider les offres à distance.'}tell()}
+function layout(){const on=Boolean(relay);form.hidden=on;$('offersMore').hidden=!on;list.hidden=!on;picker.hidden=!on;$('offersReading').hidden=!on;if(!on){hours.hidden=links.hidden=others.hidden=true;list.replaceChildren();state.textContent='Relie cet iPhone à ton PC pour valider les offres à distance.'}tell()}
 // The home screen and the tab badge only need the count and the state of the PC.
 function tell(){
   const seen=data?.status?.seenAt,reachable=!!seen&&Date.now()-seen<PC_SILENT,waiting=relay&&data?Object.entries(data.offers).filter(([ref,o])=>o.state==='prepared'&&(!sent[ref]||data.results[sent[ref].id]?.state==='refuse')).map(([,o])=>o.number):[];
   window.dispatchEvent(new CustomEvent('lucie-offers',{detail:{pending:waiting.length,paired:!!relay,reachable,pc:!relay?'Pas relié':!data?'Vérification…':reachable?'Joignable':'Injoignable',text:!relay?'iPhone pas encore relié au PC':waiting.length?'N° '+waiting.slice(0,3).join(', ')+(waiting.length>3?'…':''):'Aucune pour le moment'}}));
 }
+const reachable=()=>!!data?.status?.seenAt&&Date.now()-data.status.seenAt<PC_SILENT;
 const chosen=()=>message.type?{message:message.type,...(messageType(message.type).day&&chosenDay(message)?{day:chosenDay(message)}:{})}:{};
 function card(ref,offer){
   const box=el('article',undefined,'offer'),order=sent[ref],answer=order&&data.results[order.id];
@@ -50,11 +52,16 @@ function card(ref,offer){
   if(offer.who||offer.favAt)box.append(el('p',(offer.who||'Pseudo non lu')+(offer.favAt?' · favori du '+clock(offer.favAt):''),'who'));
   if(offer.title)box.append(el('p','Annonce : '+offer.title,'mini'));
   if(typeof offer.profit==='number')box.append(el('p','Il te reste '+euros(offer.profit),'left'));
-  if(offer.state!=='prepared'){box.append(el('p',LABELS[offer.state]||offer.state));return box}
-  if(order&&!answer){box.append(el('p','Demande envoyée à '+clock(order.at)+'. En attente du PC…'));return box}
+  if(order&&!answer&&['prepared','approved'].includes(offer.state)){box.append(el('p','Demande envoyée à '+clock(order.at)+'. En attente du PC…'));return box}
+  const approved=offer.state==='approved';
+  if(!approved&&offer.state!=='prepared'){box.append(el('p',(LABELS[offer.state]||offer.state)+(offer.note?' '+offer.note:'')));return box}
+  if(approved&&offer.note)box.append(el('p','Pas envoyée : '+offer.note));
+  else if(approved&&order?.action==='partir'&&answer?.state==='ok'&&Date.now()-order.at<SEND_WAIT){box.append(el('p','Le PC envoie l’offre sur Vinted…'));return box}
+  else if(approved)box.append(el('p',LABELS.approved));
   if(answer?.state==='refuse')box.append(el('p','Refusé par le PC : '+(answer.reason||'raison inconnue')));
   const row=el('div',undefined,'row');
-  for(const [text,action,kind] of [['Ignorer','ignorer','btn'],['Valider','envoyer','btn primary']]){const b=el('button',text,kind);b.type='button';b.setAttribute('aria-label',text+' : article '+offer.number+(action==='envoyer'?' à '+euros(offer.price):''));b.onclick=()=>send(ref,{action,offer:ref,...(action==='envoyer'?{price:offer.price,...chosen()}:{})},b);row.append(b)}
+  for(const [text,action,kind] of [...(approved?[]:[['Ignorer','ignorer','btn']]),['Envoyer','partir','btn primary']]){const b=el('button',text,kind);b.type='button';b.setAttribute('aria-label',text+' : article '+offer.number+(action==='partir'?' à '+euros(offer.price):''));if(action==='partir')b.disabled=!sendingNow()||!reachable();
+    b.onclick=()=>{if(action==='partir'&&!confirm(`Envoyer l’offre à ${euros(offer.price)}${offer.who?' à '+offer.who:''} sur Vinted ? Elle part tout de suite.`))return;send(ref,{action,offer:ref,...(action==='partir'?{price:offer.price,...(approved?{}:chosen())}:{})},b)};row.append(b)}
   box.append(row);return box;
 }
 // Reading Vinted happens on the PC. The phone asks, then waits for the report that carries its own request.
@@ -68,14 +75,32 @@ function reading(){
 function report(r){
   if(!r)return 'Aucune lecture connue. Touche le bouton pour chercher les nouveaux favoris.';
   if(r.state!=='ok')return 'Lecture du '+clock(r.at)+' ratée : '+(r.reason||'raison inconnue');
-  const parts=[r.ready+' à valider'];for(const [n,text] of [[r.unlinked,'à relier sur le PC'],[r.waiting,'trop récents'],[r.old,'de plus de 3 jours, non repris'],[r.unreadable,'illisibles']])if(n)parts.push(n+' '+text);
+  const parts=[r.ready+' à valider'];for(const [n,text] of [[r.unlinked,'à relier'],[r.waiting,'trop récents'],[r.old,'de plus de 3 jours, non repris'],[r.unreadable,'illisibles']])if(n)parts.push(n+' '+text);
   return 'Favoris lus le '+clock(r.at)+' : '+parts.join(', ')+'.';
+}
+// Rebuilt only when something changed: a refresh must not close the picker under the finger.
+let linksShown='';
+function showLinks(rows){
+  rows=rows.map(o=>({...o,order:sent[o.ref]?.id,answer:sent[o.ref]&&data.results[sent[o.ref].id]})).filter(o=>o.answer?.state!=='ok');
+  const articles=Object.entries(data.articles||{}).filter(([,a])=>a),shown=JSON.stringify([rows,articles]);
+  links.hidden=!rows.length||!articles.length;if(shown===linksShown)return;linksShown=shown;
+  links.querySelector('div').replaceChildren(...rows.map(o=>{
+    const box=el('article',undefined,'offer');box.append(el('strong',o.title));if(o.who)box.append(el('p','Favori de '+o.who,'mini'));
+    if(o.order&&!o.answer){box.append(el('p','Demande envoyée. En attente du PC…'));return box}
+    if(o.answer)box.append(el('p','Refusé par le PC : '+(o.answer.reason||'raison inconnue')));
+    const best=(o.best||'').split(',').filter(n=>articles.some(([number])=>number===n)),select=el('select'),line=([number,a])=>option(number,number+' · '+a.name),group=(label,items)=>{const g=el('optgroup');g.label=label;g.append(...items);return g};
+    select.setAttribute('aria-label','Article correspondant à '+o.title);select.append(option('','Choisis l’article…'));
+    if(best.length)select.append(group('Les plus proches',best.map(n=>line(articles.find(([number])=>number===n)))));
+    select.append(group('Tous les articles en vente',articles.filter(([n])=>!best.includes(n)).map(line)));
+    const b=el('button','Relier','btn primary');b.type='button';b.disabled=true;b.setAttribute('aria-label','Relier : '+o.title);select.onchange=()=>{b.disabled=!select.value};
+    b.onclick=()=>send(o.ref,{action:'relier',offer:o.ref,number:select.value},b);const row=el('div',undefined,'row');row.append(select,b);box.append(row);return box;
+  }));
 }
 function showReading(){
   const now=reading(),r=data.reading,seen=data.status?.seenAt;
   $('offersRead').disabled=!!now&&!now.done||!seen||Date.now()-seen>=PC_SILENT;
   $('offersReadState').textContent=now?.text||report(r);hours.hidden=sendingNow();
-  const rows=r?.state==='ok'?Object.values(r.others||{}):[];others.hidden=!rows.length;
+  const all=r?.state==='ok'?Object.values(r.others||{}):[],rows=all.filter(o=>!o.ref);showLinks(all.filter(o=>o.ref));others.hidden=!rows.length;
   others.querySelector('summary').textContent=rows.length+(rows.length>1?' favoris sans offre':' favori sans offre');
   others.querySelector('ul').replaceChildren(...rows.map(o=>{const li=el('li');li.append(el('strong',o.title),el('p',(o.who?o.who+' · ':'')+o.why));return li}));
 }
@@ -90,8 +115,8 @@ async function refresh(){
   if(!relay)return;if(running){again=true;return}
   running=true;clearTimeout(timer);const current=relay;
   try{
-    const [status,offers,results,reading]=await Promise.all([relay.read('etat'),relay.read('offres'),relay.read('resultats'),relay.read('lecture')]);
-    if(current!==relay)return;data={status,offers:offers||{},results:results||{},reading};
+    const [status,offers,results,reading,articles]=await Promise.all([relay.read('etat'),relay.read('offres'),relay.read('resultats'),relay.read('lecture'),relay.read('articles')]);
+    if(current!==relay)return;data={status,offers:offers||{},results:results||{},reading,articles};
     for(const [key,order] of Object.entries(sent))if(Date.now()-order.at>ANSWER_KEPT)delete sent[key];
     remember();render();readFollow(current);
   }catch(error){
@@ -100,7 +125,7 @@ async function refresh(){
     else{relay=null;layout();state.textContent=error.message}
   }finally{
     running=false;
-    if(again){again=false;refresh()}else if(relay&&visible&&document.visibilityState==='visible')timer=setTimeout(refresh,home?EVERY_HOME:data&&reading()?.done===false?EVERY_READING:EVERY);
+    if(again){again=false;refresh()}else if(relay&&visible&&document.visibilityState==='visible')timer=setTimeout(refresh,home?EVERY_HOME:data&&(reading()?.done===false||Object.entries(sent).some(([ref,o])=>(ref.startsWith('annonce-')?!data.results[o.id]:o.action==='partir'&&['prepared','approved'].includes(data.offers[ref]?.state)&&data.results[o.id]?.state!=='refuse'&&!data.offers[ref].note)&&Date.now()-o.at<READ_WAIT))?EVERY_READING:EVERY);
   }
 }
 // Where each article stands after ChatGPT: a number and one of three words, sent by the extension.
@@ -112,9 +137,9 @@ async function readFollow(current){
 async function send(key,order,button){
   const id=newID(),at=Date.now();button.disabled=true;
   // Kept before sending: a lost answer must not invite a second tap.
-  sent[key]={id,at};remember();render();
+  sent[key]={id,at,action:order.action};remember();render();
   try{await relay.write('ordres/'+id,{...order,createdAt:at})}
-  catch(error){delete sent[key];remember();render();state.textContent='Demande non envoyée : '+error.message+(order.action==='lire'?' Si cela continue, republie les règles Firebase.':order.message?' Si cela continue, choisis « Comme sur le PC » ou republie les règles Firebase.':'');button.disabled=false;return}
+  catch(error){delete sent[key];remember();render();state.textContent='Demande non envoyée : '+error.message+(['lire','relier','partir'].includes(order.action)?' Si cela continue, republie les règles Firebase.':order.message?' Si cela continue, choisis « Comme sur le PC » ou republie les règles Firebase.':'');button.disabled=false;return}
   button.disabled=false;render();refresh();
 }
 form.onsubmit=async event=>{
