@@ -5,7 +5,7 @@ const {root,serve,launch}=require('./helpers/browser.cjs');
 let browser,server;
 (async()=>{
   const hosted=await serve('/',path.join(root,'dist/publication'));server=hosted.server;
-  browser=await launch();const page=await browser.newPage();const errors=[];
+  browser=await launch();const page=await (await browser.newContext()).newPage();const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',route=>new URL(route.request().url()).origin===hosted.origin?route.continue():route.abort());
   await page.addInitScript(()=>{
@@ -75,6 +75,16 @@ let browser,server;
   await page.locator('#todaySettings summary').click();await page.locator('#todayDays').fill('18');await page.locator('#todaySave').click();await idle();assert.ok((await headings()).includes('Invendus (3)'));
   await page.locator('#todayDays').fill('0');await page.locator('#todaySave').click();await idle();assert.match(await page.locator('#status').textContent(),/Réglage refusé/);
   assert.equal(await page.evaluate(()=>writes),0);
+  // Journal des envois : vraie base du navigateur, deux onglets, un seul envoi, et fiches intactes.
+  const second=await page.context().newPage();await second.route('**/*',route=>new URL(route.request().url()).origin===hosted.origin?route.continue():route.abort());await second.goto(hosted.origin+'/LIRE-MOI.md');
+  const sent={kind:'favori',buyer:'test',number:'69',price:16,text:'Essai'},noon=new Date(2026,11,22,12).getTime();
+  const key=await page.evaluate(async([data,now])=>{const m=await import('./send-log.mjs'),log=m.createSendLog(m.openSendStore()),{entry}=await log.prepare(data,now);await log.approve(entry.key,{...data,by:'kevin'},now);return entry.key;},[sent,noon]);
+  const claim=([key,now])=>import('/send-log.mjs').then(m=>m.createSendLog(m.openSendStore()).claim(key,now));
+  const claims=await Promise.all([page.evaluate(claim,[key,noon]),second.evaluate(claim,[key,noon])]);
+  assert.equal(claims.filter(r=>r.ok).length,1,JSON.stringify(claims));
+  await page.reload();assert.equal(await page.evaluate(async now=>{const m=await import('./send-log.mjs'),log=m.createSendLog(m.openSendStore());await log.recover(now);return (await log.list())[0].state;},noon),'uncertain');
+  assert.equal(await page.evaluate(async()=>(await import('./db.mjs')).all().then(r=>r.some(x=>x.id==='preserved-record'))),true);
+  await second.close();
   assert.deepEqual(errors,[]);
-  console.log('PASS packaged Publication UI/modules, stored article after reload, daily list and OAuth redirect/configuration (Chrome APIs mocked)');
+  console.log('PASS packaged Publication UI/modules, stored article after reload, daily list, single-send log across tabs and OAuth redirect/configuration (Chrome APIs mocked)');
 })().catch(error=>{console.error(error);process.exitCode=1;}).finally(async()=>{await browser?.close();server?.close();});
