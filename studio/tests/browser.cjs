@@ -5,7 +5,7 @@ const root=path.resolve(__dirname,'..'), chrome=process.env.CHROME_PATH||'C:/Pro
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const mime={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.webmanifest':'application/manifest+json','.png':'image/png'};
 let upgrade=false;
-const server=http.createServer((req,res)=>{const file=path.resolve(root,'.'+decodeURIComponent(new URL(req.url,'http://localhost').pathname).replace(/\/$/,'/index.html'));if(!file.startsWith(root+path.sep)){res.writeHead(403).end();return}fs.readFile(file,(e,b)=>{res.writeHead(e?404:200,{'Content-Type':mime[path.extname(file)]||'text/plain','Cache-Control':'no-cache'});res.end(e?'Missing':upgrade&&path.basename(file)==='sw.js'?b.toString().replace('lucie-studio-0.8.0','lucie-studio-test-upgrade'):b)})});
+const server=http.createServer((req,res)=>{const file=path.resolve(root,'.'+decodeURIComponent(new URL(req.url,'http://localhost').pathname).replace(/\/$/,'/index.html'));if(!file.startsWith(root+path.sep)){res.writeHead(403).end();return}fs.readFile(file,(e,b)=>{res.writeHead(e?404:200,{'Content-Type':mime[path.extname(file)]||'text/plain','Cache-Control':'no-cache'});res.end(e?'Missing':upgrade&&path.basename(file)==='sw.js'?b.toString().replace('lucie-studio-0.9.0','lucie-studio-test-upgrade'):b)})});
 let proc,ws,pwBrowser;const errors=[];
 // Fail explicitly if a browser/CDP connection closes instead of hanging forever.
 const deadline=setTimeout(()=>{console.error('Browser suite timed out after 120 seconds');ws?.close();proc?.kill();pwBrowser?.close();server.close();process.exitCode=1;},120000);
@@ -150,7 +150,7 @@ async function reloadQueue(){
 await reloadQueue();
 await send('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});
 await reloadQueue();
-assert.equal(await ev("document.querySelector('.pill').textContent"),'v0.8.0');
+assert.equal(await ev("document.querySelector('.pill').textContent"),'v0.9.0');
 assert.deepEqual(await readStoredQueue(),beforeOffline);
 assert.equal(await ev("document.querySelectorAll('.queueRow a').length"),3);
 assert.equal(await selectedCount(),2);

@@ -26,6 +26,8 @@
           "offer": {".validate": "newData.isString() && newData.val().matches(/^[A-Za-z0-9_-]{16,64}$/)"},
           "price": {".validate": "newData.isNumber() && newData.val() > 0"},
           "number": {".validate": "newData.isString() && newData.val().matches(/^[0-9]{1,8}$/)"},
+          "message": {".validate": "newData.isString() && newData.val().matches(/^[a-z]{2,20}$/)"},
+          "day": {".validate": "newData.isString() && newData.val().matches(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/)"},
           "createdAt": {".validate": "newData.isNumber() && newData.val() <= now + 300000"},
           "$other": {".validate": false}
         }

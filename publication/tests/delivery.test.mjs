@@ -10,10 +10,10 @@ const prepare=(log,now=NOW)=>prepareFavourites({favourites:[{buyer:'42',item:'50
 async function approved(){const log=memoryLog();await prepare(log);const [e]=await log.list();assert.equal((await log.approve(e.key,{price:36,text:e.text,by:'kevin'},NOW)).ok,true);return {log,entry:(await log.list())[0]};}
 const blank=(extra={})=>({id:'c1',buyerHref:'/member/42',itemHref:'/items/501',price:'40,00 €',events:[],...extra});
 const mine={type:'offer',from:'kevin',price:'36,00 €',listed:'40,00 €',status:'',open:false,time:TIME};
-function fakePage({raw=blank(),after=[mine],refuse={},lost=false}={}){
- const calls=[];return {calls,read:async()=>structuredClone(raw),offer:async(action,value)=>{calls.push(action);if(refuse[action])throw Object.assign(Error(refuse[action]),{before:true});if(action==='submit'){assert.deepEqual(value,{price:36,path:'/inbox/c1'});raw={...raw,events:after};if(lost)throw Error('onglet fermé');}return true;}};
+function fakePage({raw=blank(),after=[mine],refuse={},lost=false,shown=true}={}){
+ const calls=[];return {calls,read:async()=>structuredClone(raw),offer:async(action,value)=>{calls.push(action);if(refuse[action])throw Object.assign(Error(refuse[action]),{before:true});if(action==='submit'){assert.deepEqual(value,{price:36,path:'/inbox/c1'});raw={...raw,events:after};if(lost)throw Error('onglet fermé');}if(action==='say'&&shown)raw={...raw,events:[...raw.events,{type:'message',from:'kevin',text:value.text,time:TIME}]};return true;}};
 }
-const go=async(options,{log,entry}={})=>{if(!log)({log,entry}=await approved());const page=fakePage(options);let result,error;try{result=await deliver({entry,log,page,pause:async()=>{},now:()=>NOW});}catch(e){error=e.message;}return {result,error,page,log,state:(await log.list())[0].state};};
+const go=async(options,{log,entry}={})=>{if(!log)({log,entry}=await approved());const page=fakePage(options);let result,error;try{result=await deliver({entry,message:options?.message,log,page,pause:async()=>{},now:()=>NOW});}catch(e){error=e.message;}const [e]=await log.list();return {result,error,page,log,state:e.state,note:e.note};};
 
 test('envoi : un clic, puis confirmation dans la conversation',async()=>{
  const r=await go();assert.equal(r.state,'sent');assert.equal(r.page.calls.filter(x=>x==='submit').length,1);
@@ -48,4 +48,9 @@ test('envoi : un accord expiré peut être préparé à nouveau, un envoi jamais
 test('envoi : seule une erreur de la page elle-même prouve que rien n’est parti',async()=>{
  const api=result=>({scripting:{executeScript:async o=>o.files?[{}]:[{result}]}});
  await assert.rejects(vintedPage(api({ok:false,error:'x'}),1).offer('submit',{}),e=>e.before===true);await assert.rejects(vintedPage(api(undefined),1).offer('submit',{}),e=>!e.before);
+});
+test('message : après l’offre seulement, une fois, et sans effet sur l’état de l’offre',async()=>{
+ const message='Bonjour 😊 Merci pour votre favori !',ok=await go({message});assert.equal(ok.state,'sent');assert.equal(ok.note,'');assert.deepEqual(ok.page.calls.slice(-3),['submit','write','say']);
+ for(const [options,re] of [[{refuse:{write:'case introuvable'}},/non envoyé : case/],[{refuse:{say:'pas resté'}},/non envoyé : pas/],[{shown:false},/à vérifier/]]){const r=await go({message,...options});assert.equal(r.state,'sent');assert.match(r.note,re);assert.ok(r.page.calls.filter(x=>x==='say').length<=1);}
+ assert.equal((await go({message,after:[]})).page.calls.includes('write'),false);assert.equal((await go()).page.calls.includes('write'),false);
 });

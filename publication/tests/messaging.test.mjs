@@ -16,7 +16,7 @@ const ID=n=>'ordre-0123456789-'+n;
 test('favoris : une offre par acheteur et article, au prix des règles',async()=>{
  const log=memoryLog(),r=await prepare(log,[fav('a','1'),fav('b','1'),fav('c','9'),fav('d','2',.2),fav('e','2',99)]);
  assert.equal(r.prepared,2);assert.deepEqual(r.unlinked,[{item:'9',title:'Parka Schott bleue'}]);assert.equal(r.waiting,1);assert.deepEqual(r.skipped,[]);
- const [e]=await log.list();assert.equal(e.price,36);assert.equal(e.profit,21);assert.match(e.text,/Parka Schott bleue.*36/);assert.match(e.ref,/^[0-9a-f]{32}$/);
+ const [e]=await log.list();assert.equal(e.price,36);assert.equal(e.profit,21);assert.match(e.text,/36/);assert.doesNotMatch(e.text,/Parka/);assert.match(e.ref,/^[0-9a-f]{32}$/);
  assert.equal((await prepare(log,[fav('a','1')])).prepared,0);assert.equal((await log.list()).length,2);
 });
 test('favoris : vendu, suivi ancien, eBay ou deuxième article du même acheteur restent à Kevin',async()=>{
@@ -44,8 +44,16 @@ test('liaison : « Tout arrêter » passe avant les accords, un ordre ancien est
  relay.tree.ordres={[ID(2)]:{action:'envoyer',offer:ref,price:36,createdAt:NOW},[ID(3)]:{action:'arreter',createdAt:NOW+1}};await syncRelay({relay,log,now:NOW});
  assert.match(relay.tree.resultats[ID(2)].reason,/arrêtée/);assert.equal(relay.tree.etat.state,'arrete');assert.equal((await log.list())[0].state,'prepared');
 });
+test('liaison : l’iPhone choisit un type et un jour, sinon le réglage du PC s’applique',async()=>{
+ const run=async(extra,message)=>{const log=memoryLog();await prepare(log,[fav('a','1')]);const relay=fakeRelay({});await syncRelay({relay,log,now:NOW});const [ref]=Object.keys(relay.tree.offres);
+  relay.tree.ordres={[ID(1)]:{action:'envoyer',offer:ref,price:36,createdAt:NOW,...extra}};await syncRelay({relay,log,message,now:NOW});assert.doesNotMatch(JSON.stringify(relay.tree),/Merci/);return {answer:relay.tree.resultats[ID(1)],entry:(await log.list())[0]};};
+ assert.deepEqual((await run({message:'rapide',day:'2026-12-23'})).entry.message,{type:'rapide',day:'2026-12-23'});
+ assert.deepEqual((await run({message:'rapide'})).entry.message,{type:'rapide',day:null});
+ assert.deepEqual((await run({},{type:'simple',day:null})).entry.message,{type:'simple',day:null});assert.equal((await run({})).entry.message.type,'aucun');
+ for(const [extra,re] of [[{message:'pirate'},/non reconnu/],[{message:'rapide',day:'demain'},/non reconnu/]]){const r=await run(extra);assert.match(r.answer.reason,re);assert.equal(r.entry.state,'prepared');}
+});
 test('code de liaison : sans mot de passe, refusé s’il est modifié',()=>{
  const config={databaseURL:'https://lucie-test.europe-west1.firebasedatabase.app',apiKey:'k'.repeat(39)};assert.deepEqual(readPairing(' '+pairingCode(config)+'\n'),config);
  for(const text of ['','LUCIE1.@@','LUCIE1.'+btoa('["https://exemple.test","'+'k'.repeat(39)+'"]'),'LUCIE1.'+btoa('null')])assert.throws(()=>readPairing(text));
- assert.match(offerText('Jean',12.5),/« Jean ».*12,50/);
+ assert.match(offerText(12.5),/12,50/);
 });

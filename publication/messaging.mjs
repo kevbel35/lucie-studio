@@ -2,6 +2,7 @@
 import {articleGate,favouriteOffer} from './negotiation.mjs';
 import {euros} from './today.mjs';
 import {lapsed} from './send-log.mjs';
+import {messageText} from './offer-messages.mjs';
 import {publicOffer,readOrder,validID,newID} from './relay.mjs';
 export const PREPARE_DEFAULTS={waitMinutes:30,maxDays:3};
 const MINUTE=6e4,DAY=864e5,SHOWN=DAY;
@@ -12,7 +13,9 @@ export function suggestNumbers(title,rows){
  const wanted=words(title);
  return rows.filter(r=>!r.sold&&!r.reason).map(r=>({number:r.number,name:r.name,score:[...words(r.name)].filter(w=>wanted.has(w)).length+(r.vinted?.5:0)})).sort((a,b)=>b.score-a.score||Number(a.number)-Number(b.number));
 }
-export const offerText=(title,price)=>`Offre Vinted pour « ${title} » à ${euros(price)}, sans message.`;
+export const offerText=price=>`Offre Vinted à ${euros(price)}.`;
+// Sans choix enregistré, l’offre part seule.
+export const DEFAULT_MESSAGE={type:'aucun',day:null};
 export const expired=lapsed;
 
 // `links` : numéro d’annonce Vinted → numéro d’article, confirmé par Kevin.
@@ -29,30 +32,32 @@ export async function prepareFavourites({favourites,links,rows,sheetAt,log,now=D
   if(gate.state!=='ok'){skip(gate.reason);continue;}
   if(busy.has(f.buyer)){skip('Même acheteur que pour une autre offre : à regrouper en lot, à voir toi-même.');continue;}
   const offer=favouriteOffer(row);if(offer.action!=='propose'){skip(offer.reason);continue;}
-  const title=f.title||row.name;
-  const {ok}=await log.prepare({kind:'favori',buyer:f.buyer,number,item:f.item,name:row.name,shown:row.price,price:offer.price,profit:offer.profit,text:offerText(title,offer.price),ref:newID()},now);
+  const {ok}=await log.prepare({kind:'favori',buyer:f.buyer,number,item:f.item,name:row.name,shown:row.price,price:offer.price,profit:offer.profit,text:offerText(offer.price),ref:newID()},now);
   if(ok){result.prepared++;busy.add(f.buyer);}
  }
  return result;
 }
 
-async function applyOrder(id,value,entries,log,now){
+async function applyOrder(id,value,entries,log,now,fallback){
  // Le PC a pu être coupé entre l’accord et sa réponse : le même ordre ne doit pas paraître refusé.
  const same=entries.find(e=>e.ref===value?.offer);
  if(same&&(value.action==='envoyer'&&same.state==='approved'&&value.price===same.price||value.action==='ignorer'&&same.state==='cancelled'))return {ok:true};
  const read=readOrder(id,value,entries,now);if(!read.ok)return read;
- const {action,key,price,text}=read.order;
+ const {action,key,price,text,message=fallback}=read.order;
  if(action==='arreter')return log.stop('demandé depuis l’iPhone.',now);
  if(action==='ignorer')return log.cancel(key,now);
- if(action==='envoyer')return await log.stopped()?{ok:false,reason:'La messagerie est arrêtée.'}:log.approve(key,{price,text,by:'kevin'},now);
+ if(action==='envoyer'){
+  if(await log.stopped())return {ok:false,reason:'La messagerie est arrêtée.'};
+  const said=messageText(message,now);return said.ok?log.approve(key,{price,text,by:'kevin',message},now):said;
+ }
  return {ok:false,reason:'Les brouillons à distance ne sont pas encore disponibles.'};
 }
 // Un tour de liaison : lire les ordres de l’iPhone, répondre, puis publier les offres à jour.
-export async function syncRelay({relay,log,now=Date.now()}){
+export async function syncRelay({relay,log,message=DEFAULT_MESSAGE,now=Date.now()}){
  const mine=async()=>(await log.list()).filter(e=>e.kind==='favori'&&validID(e.ref)),results=await relay.read('resultats')||{};
  const orders=Object.entries(await relay.read('ordres')||{}).filter(([id])=>validID(id)).sort(([,a],[,b])=>(b?.action==='arreter')-(a?.action==='arreter')||a?.createdAt-b?.createdAt);
  for(const [id,value] of orders){
-  if(!results[id]){const r=await applyOrder(id,value,await mine(),log,now);await relay.write('resultats/'+id,{state:r.ok?'ok':'refuse',...(r.ok?{}:{reason:String(r.reason).slice(0,200)}),at:now});}
+  if(!results[id]){const r=await applyOrder(id,value,await mine(),log,now,message);await relay.write('resultats/'+id,{state:r.ok?'ok':'refuse',...(r.ok?{}:{reason:String(r.reason).slice(0,200)}),at:now});}
   await relay.remove('ordres/'+id);
  }
  for(const [id,r] of Object.entries(results))if(validID(id)&&!(now-r?.at<DAY))await relay.remove('resultats/'+id);

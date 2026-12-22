@@ -1,1 +1,1 @@
-{"name":"@lucie/studio","version":"0.8.0","private":true,"scripts":{"test":"node --test tests/core.test.cjs tests/storage.test.cjs tests/drive.test.cjs"}}
+{"name":"@lucie/studio","version":"0.9.0","private":true,"scripts":{"test":"node --test tests/core.test.cjs tests/storage.test.cjs tests/drive.test.cjs"}}

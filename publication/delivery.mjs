@@ -27,7 +27,7 @@ async function until(read,{tries,pause}){
  throw error||Error('Vinted n’a pas répondu à temps.');
 }
 // `page` : {read(), offer(action,value)} sur l’onglet ouvert. Une erreur levée ici signifie toujours : rien n’est parti.
-export async function deliver({entry,log,page,pause=wait,now=()=>Date.now()}){
+export async function deliver({entry,message='',log,page,pause=wait,now=()=>Date.now()}){
  let last='';
  // Deux lectures identiques de suite : l’historique a fini de s’afficher.
  const raw=await until(async()=>{const r=await page.read(),text=JSON.stringify(r),same=text===last;last=text;return same&&r;},{tries:20,pause});
@@ -44,7 +44,19 @@ export async function deliver({entry,log,page,pause=wait,now=()=>Date.now()}){
  if(!clicked)return finish('uncertain','Réponse de la page perdue pendant l’envoi.');
  try{await until(async()=>delivered(entry,await page.read()),{tries:20,pause});}
  catch{return finish('uncertain','L’offre n’est pas apparue dans la conversation.');}
- return finish('sent','');
+ const done=await finish('sent','');if(!message)return done;
+ // L’offre est partie et notée : un problème de message ne change plus son état, et rien n’est renvoyé.
+ const note=await deliverMessage({text:message,path:'/inbox/'+raw.id,log,page,pause});
+ if(note)await log.annotate(entry.key,note);return {...done,note};
+}
+const spoken=(raw,text)=>raw.events.some(e=>e.type==='message'&&e.text.replace(/\s+/g,' ').trim()===text);
+async function deliverMessage({text,path,log,page,pause}){
+ try{
+  if(await log.stopped())return 'message non envoyé : messagerie arrêtée.';
+  await until(()=>page.offer('write',text),{tries:5,pause});await pause(1000);
+ }catch(e){return 'message non envoyé : '+e.message;}
+ try{await page.offer('say',{text,path});}catch(e){return e.before?'message non envoyé : '+e.message:'message à vérifier sur Vinted.';}
+ try{await until(async()=>spoken(await page.read(),text),{tries:15,pause});return '';}catch{return 'message à vérifier sur Vinted.';}
 }
 
 // Onglet Vinted piloté depuis le panneau. `before` marque une erreur survenue dans la page, donc avant le clic.

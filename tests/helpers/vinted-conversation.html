@@ -1,6 +1,7 @@
 <!doctype html><meta charset="utf-8"><title>Messages</title><link rel="icon" href="data:,">
 <!-- Fausse conversation Vinted : mêmes repères que la vraie page relevée le 22/12/2026. -->
 <div data-testid="conversation-content"><a data-testid="user-photo-container">photo</a><a data-testid="hero-message"><p data-testid="hero-message-price">40,00&nbsp;€</p><button type="button" data-testid="make-offer-button">Faire une offre</button></a><div id="thread"></div></div>
+<div data-testid="composer"><textarea placeholder="Envoyer un message" data-testid="composer--input"></textarea><button type="button" id="say" aria-hidden="true" disabled>→</button></div>
 <script>
 const q=new URLSearchParams(location.search),by=id=>document.querySelector(`[data-testid="${id}"]`);
 by('user-photo-container').setAttribute('href','/member/'+q.get('receiver_id'));by('hero-message').setAttribute('href','/items/'+q.get('item_id'));
@@ -12,4 +13,6 @@ by('make-offer-button').onclick=e=>{e.preventDefault();setTimeout(()=>{
   modal.querySelector('form').onsubmit=e=>{e.preventDefault();sentOffers.push(price);modal.remove();setTimeout(()=>{
     document.getElementById('thread').innerHTML='<span title="22/12/2026 14:00:00">à l’instant</span><p data-testid="offer-current-price-label">'+price.toFixed(2).replace('.',',')+'&nbsp;€</p><p data-testid="offer-original-price-label">40,00&nbsp;€</p>';},300);};
 },200);};
+window.sentTexts=[];const box=document.querySelector('textarea');let draft='';box.addEventListener('input',()=>{draft=box.value;document.getElementById('say').disabled=!draft;document.getElementById('say').setAttribute('aria-label','Envoyer un message');});
+document.getElementById('say').onclick=()=>{sentTexts.push(draft);const add=(tag,id,text)=>{const e=document.createElement(tag);e.dataset.testid=id;e.textContent=text;document.getElementById('thread').append(e);};add('button','delete-option','Supprimer');add('p','conversation-message',draft);box.value='';};
 </script>

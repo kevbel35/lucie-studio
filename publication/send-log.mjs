@@ -44,12 +44,12 @@ export function createSendLog(store,options={}){
    const entry={...data,key,price:data.price??null,state:'prepared',createdAt:now};tx.put(entry);return {ok:true,entry};
   }),
   // L’accord porte sur un prix et un texte précis. Les favoris et les lots exigent celui de Kevin.
-  approve:(key,{price=null,text,by},now=Date.now())=>change(key,['prepared'],(tx,e)=>{
+  approve:(key,{price=null,text,by,message=null},now=Date.now())=>change(key,['prepared'],(tx,e)=>{
    if(by!=='kevin'&&by!=='auto')return no('Origine de l’accord inconnue.');
    if(by==='auto'&&NEEDS_KEVIN.has(e.kind))return no('Cette offre attend la validation de Kevin.');
    if(now-e.createdAt>settings.prepareHours*HOUR){tx.put({...e,state:'expired'});return no('Proposition expirée.');}
    if(price!==e.price||text!==e.text)return no('Le prix ou le texte a changé : nouvel accord nécessaire.');
-   tx.put({...e,state:'approved',approvedAt:now,approvedBy:by});return {ok:true};
+   tx.put({...e,state:'approved',approvedAt:now,approvedBy:by,message});return {ok:true};
   }),
   // Même contrôle que `claim`, sans rien réserver : évite d’ouvrir Vinted pour rien.
   ready:(key,now=Date.now())=>change(key,['approved'],(tx,e)=>{const reason=obstacle(tx,e,now);return reason?no(reason):{ok:true};}),
@@ -60,6 +60,7 @@ export function createSendLog(store,options={}){
   }),
   // `failed` seulement si le clic n’a pas eu lieu ; dans le doute, `uncertain`. Aucun des deux n’est renvoyé.
   finish:(key,state,note='',now=Date.now())=>change(key,['sending'],(tx,e)=>{if(!['sent','uncertain','failed'].includes(state))return no('Résultat inconnu.');tx.put({...e,state,note,finishedAt:now});return {ok:true};}),
+  annotate:(key,note)=>change(key,['sent'],(tx,e)=>{tx.put({...e,note});return {ok:true};}),
   // Kevin a regardé la conversation et tranche un envoi incertain.
   settle:(key,wasSent,now=Date.now())=>change(key,['uncertain'],(tx,e)=>{tx.put({...e,state:wasSent?'sent':'failed',note:'Vérifié par Kevin.',finishedAt:now});return {ok:true};}),
   cancel:(key,now=Date.now())=>change(key,['prepared','approved'],(tx,e)=>{tx.put({...e,state:'cancelled',finishedAt:now});return {ok:true};}),
