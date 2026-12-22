@@ -10,3 +10,7 @@ studio/relay-client.mjs -text
 /relay-client.mjs -text
 studio/offer-messages.mjs -text
 /offer-messages.mjs -text
+studio/lucie-ui.js -text
+/lucie-ui.js -text
+studio/lucie.css -text
+/lucie.css -text
