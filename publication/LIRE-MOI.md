@@ -61,7 +61,7 @@ La connexion Google réelle et les menus Vinted en session connectée n’ont pa
 
 « Lire mes favoris Vinted » prépare une offre par favori. Rien ne part sans ta validation, sur le PC ou l’iPhone.
 
-- « Envoyer sur Vinted » ouvre la conversation, vérifie la personne, l’annonce et le prix, puis envoie l’offre une seule fois, sans message.
+- « Envoyer sur Vinted » ouvre la conversation, vérifie la personne, l’annonce et le prix, puis envoie l’offre une seule fois. Le message choisi dans le menu part juste après.
 - La case « Envoyer sans autre clic » (désactivée au départ) fait partir seules les offres validées ensuite. Lucie doit être ouverte dans Chrome sur le PC.
 - Limites : 4 personnes par jour, entre 8 h et 22 h, accord valable 2 heures. Une offre « à vérifier » n’est jamais renvoyée.
 - Les conditions de Vinted interdisent les robots externes : cet envoi comporte un risque pour ton compte.

@@ -1,6 +1,7 @@
 // Relais entre l’appli iPhone et l’extension (Firebase Realtime Database, par son interface web documentée).
 // Il transporte l’article, le prix et l’état. Jamais le nom ni les messages d’un acheteur.
 import {normalizeNumber} from './stock.mjs';
+import {messageType} from './offer-messages.mjs';
 import {validID} from './relay-client.mjs';
 export {validID,newID,relayConfig,pairingCode,readPairing,createRelay} from './relay-client.mjs';
 export const ORDER_LIFE=2*36e5;
@@ -24,5 +25,8 @@ export function readOrder(id,value,offers,now=Date.now()){
  const offer=validID(value.offer)?offers.find(o=>o.ref===value.offer):null;
  if(!offer)return refused('Offre introuvable.');if(offer.state!=='prepared')return refused('Offre déjà traitée.');
  if(action==='envoyer'&&value.price!==offer.price)return refused('Le prix a changé : nouvel accord nécessaire.');
- return {ok:true,order:{id,action,key:offer.key,price:offer.price,text:offer.text}};
+ // L’iPhone choisit un type et un jour de dépôt, jamais un texte. Sans choix, le réglage du PC s’applique.
+ let message;
+ if(action==='envoyer'&&value.message!==undefined){if(!messageType(value.message)||value.day!==undefined&&!/^\d{4}-\d{2}-\d{2}$/.test(value.day))return refused('Type de message non reconnu.');message={type:value.message,day:value.day??null};}
+ return {ok:true,order:{id,action,key:offer.key,price:offer.price,text:offer.text,...(message?{message}:{})}};
 }

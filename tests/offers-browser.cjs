@@ -79,11 +79,15 @@ let browser;const servers=[];
   const says=re=>phone.waitForFunction(s=>new RegExp(s).test(document.getElementById('offersState').textContent),re.source);
   await pair('LUCIE1.abc','bon');await says(/Code de liaison incorrect/);await pair(code,'bon');await says(/PC joignable/);
   assert.equal(await phone.locator('.offer').count(),2);assert.doesNotMatch(await phone.evaluate(()=>JSON.stringify(localStorage)),/"bon"/);
-  if(process.env.SHOTS)await phone.screenshot({path:process.env.SHOTS+'/offers-phone.png'});
+  // Type de message et jour de dépôt : obligatoire pour « Envoi rapide », jamais le texte dans le relais.
+  await phone.locator('#offersType').selectOption('rapide');await phone.locator('#offersPreview').getByText('jour de dépôt').waitFor();
   const offer=n=>phone.locator('.offer',{hasText:'#'+n});
+  await offer(69).getByRole('button',{name:/^Valider/}).click();await says(/jour de dépôt/);assert.equal(tree.ordres,undefined);
+  await phone.locator('#offersDay').selectOption({index:2});await phone.locator('#offersPreview').getByText('colis demain').waitFor();
+  if(process.env.SHOTS)await phone.screenshot({path:process.env.SHOTS+'/offers-phone.png'});
   await offer(69).getByRole('button',{name:/^Valider/}).click();await offer(69).getByText('En attente du PC').waitFor();
   await offer(70).getByRole('button',{name:/^Ignorer/}).click();await offer(70).getByText('En attente du PC').waitFor();
-  assert.deepEqual(Object.values(tree.ordres).map(o=>o.action).sort(),['envoyer','ignorer']);
+  assert.deepEqual(Object.values(tree.ordres).map(o=>o.action).sort(),['envoyer','ignorer']);assert.equal(Object.values(tree.ordres).find(o=>o.action==='envoyer').message,'rapide');
   // La demande survit à une fermeture de l’appli avant la réponse du PC.
   await phone.reload();await phone.evaluate(()=>window.draftReady);await phone.locator('.studio-nav button',{hasText:'Offres'}).click();await offer(69).getByText('En attente du PC').waitFor();
   await pc.locator('#messageList li').filter({hasText:'Validée'}).waitFor({timeout:30000});await phone.locator('#offersRefresh').click();
@@ -91,13 +95,15 @@ let browser;const servers=[];
   // Validée ne veut pas dire envoyée : l’envoi automatique est désactivé au départ.
   assert.equal(await pc.locator('#messageAuto').isChecked(),false);assert.equal(vinted,null);
   await free();await pc.getByRole('button',{name:/^Envoyer sur Vinted/}).click();await status(/Offre envoyée sur Vinted : article #69/);
-  assert.deepEqual(await vinted.evaluate(()=>sentOffers),[36]);assert.deepEqual(vintedErrors,[]);assert.match(await pc.evaluate(()=>opened[1]),/want_it\?receiver_id=4242&item_id=501$/);
+  assert.deepEqual(await vinted.evaluate(()=>sentOffers),[36]);assert.deepEqual(vintedErrors,[]);const texts=await vinted.evaluate(()=>sentTexts);assert.equal(texts.length,1);assert.match(texts[0],/^Bon(jour|soir) 😊 Merci pour votre favori ! Je dépose des colis demain, /);assert.doesNotMatch(texts[0]+JSON.stringify(tree),/Parka.*Merci|Merci.*Parka|"[^"]*Merci/);assert.match(await pc.evaluate(()=>opened[1]),/want_it\?receiver_id=4242&item_id=501$/);
   await pc.locator('#messageList li').filter({hasText:'Envoyée'}).waitFor();await phone.locator('#offersRefresh').click();await offer(69).getByText('Envoyée sur Vinted.').waitFor();
   // Envoi automatique : l’accord donné ensuite sur l’iPhone suffit.
   await free();await pc.evaluate(()=>{favs.push(['4444','503','Chemise Lee']);});await pc.locator('#messageRead').click();await status(/3 favori\(s\) lu/);await free();
   await pc.locator('#messageLinks select').selectOption('71');await pc.locator('#messageLinks button').click();await status(/reliée à l’article #71/);await free();
+  await phone.locator('#offersType').selectOption('');await pc.locator('#messageType').selectOption('simple');
   await pc.locator('#messageAuto').check();await pc.waitForFunction(()=>/3 offre\(s\) visibles/.test(document.getElementById('relayState').textContent));await phone.locator('#offersRefresh').click();await offer(71).getByRole('button',{name:/^Valider/}).click();
   await status(/Offre envoyée sur Vinted : article #71/);assert.deepEqual(await vinted.evaluate(()=>sentOffers),[36]);assert.match(await pc.evaluate(()=>opened.at(-1)),/receiver_id=4444&item_id=503$/);
+  assert.match((await vinted.evaluate(()=>sentTexts))[0],/petite offre/);
   await pc.locator('#messageAuto').uncheck();
   // Panne : la demande n’est pas affichée comme partie, et la liaison est gardée.
   offline=true;phone.once('dialog',d=>d.accept());await phone.locator('#offersStop').click();await says(/Demande non envoyée/);offline=false;

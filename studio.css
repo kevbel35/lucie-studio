@@ -63,4 +63,5 @@
 .offer{border-top:1px solid var(--line);padding:14px 0}.offer strong,.offer p{display:block;overflow-wrap:anywhere;margin:0 0 4px}.offer .price{font-size:22px;font-weight:750}
 .offer .row{flex-wrap:nowrap;margin-top:10px}.offer .row .btn{flex:1;min-height:52px}
 #offersForm{display:grid;gap:12px;margin-top:12px}#offersForm label{display:grid;gap:4px;font-weight:650}#offersForm input{width:100%;min-height:48px;font-size:16px;padding:8px 10px;border:1px solid var(--line);border-radius:10px}
+#offersMessage{display:grid;gap:10px;margin:12px 0}#offersMessage[hidden]{display:none}#offersMessage label{display:grid;gap:4px;font-weight:650}#offersMessage label[hidden]{display:none}#offersMessage select{width:100%;min-height:48px;font-size:16px}#offersMessage p{margin:0}
 #offersTools{display:grid;gap:8px;margin-top:16px}

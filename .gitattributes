@@ -8,3 +8,5 @@ publication/src/* -text
 # Same bytes as publication/relay-client.mjs on every system.
 studio/relay-client.mjs -text
 /relay-client.mjs -text
+studio/offer-messages.mjs -text
+/offer-messages.mjs -text
