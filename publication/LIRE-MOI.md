@@ -57,3 +57,11 @@ Les aperçus chargés ne prouvent pas que Vinted a terminé l’envoi côté ser
 36 tests automatiques locaux couvrent notamment les imports, OAuth simulé, pagination, recherche exacte, doublons, conservation des photos existantes, refus d’écraser sans accord et détection d’un prix différent. Le code distribué est utilisé par les tests du formulaire.
 La connexion Google réelle et les menus Vinted en session connectée n’ont pas été testés pour cette version. Les sélecteurs peuvent changer : un menu non reconnu reste manuel et le rapport l’indique. Aucun contournement de limitation de Vinted et aucune garantie contre une restriction de compte.
 
+## Offres aux favoris
+
+« Lire mes favoris Vinted » prépare une offre par favori. Rien ne part sans ta validation, sur le PC ou l’iPhone.
+
+- « Envoyer sur Vinted » ouvre la conversation, vérifie la personne, l’annonce et le prix, puis envoie l’offre une seule fois, sans message.
+- La case « Envoyer sans autre clic » (désactivée au départ) fait partir seules les offres validées ensuite. Lucie doit être ouverte dans Chrome sur le PC.
+- Limites : 4 personnes par jour, entre 8 h et 22 h, accord valable 2 heures. Une offre « à vérifier » n’est jamais renvoyée.
+- Les conditions de Vinted interdisent les robots externes : cet envoi comporte un risque pour ton compte.

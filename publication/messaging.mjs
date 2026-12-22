@@ -1,7 +1,7 @@
-// Offres aux favoris : préparation et validation. Rien ici n’envoie quoi que ce soit sur Vinted.
+// Offres aux favoris : préparation et validation. L’envoi est dans delivery.mjs.
 import {articleGate,favouriteOffer} from './negotiation.mjs';
 import {euros} from './today.mjs';
-import {LOG_DEFAULTS} from './send-log.mjs';
+import {lapsed} from './send-log.mjs';
 import {publicOffer,readOrder,validID,newID} from './relay.mjs';
 export const PREPARE_DEFAULTS={waitMinutes:30,maxDays:3};
 const MINUTE=6e4,DAY=864e5,SHOWN=DAY;
@@ -12,9 +12,8 @@ export function suggestNumbers(title,rows){
  const wanted=words(title);
  return rows.filter(r=>!r.sold&&!r.reason).map(r=>({number:r.number,name:r.name,score:[...words(r.name)].filter(w=>wanted.has(w)).length+(r.vinted?.5:0)})).sort((a,b)=>b.score-a.score||Number(a.number)-Number(b.number));
 }
-export const offerText=(title,price)=>`Bonjour, merci pour votre intérêt pour « ${title} ». Je peux vous le proposer à ${euros(price)}.`;
-// Une proposition que personne n’a validée à temps n’est plus valable.
-export const expired=(entry,now=Date.now())=>entry.state==='prepared'&&now-entry.createdAt>LOG_DEFAULTS.prepareHours*36e5;
+export const offerText=(title,price)=>`Offre Vinted pour « ${title} » à ${euros(price)}, sans message.`;
+export const expired=lapsed;
 
 // `links` : numéro d’annonce Vinted → numéro d’article, confirmé par Kevin.
 export async function prepareFavourites({favourites,links,rows,sheetAt,log,now=Date.now()},settings=PREPARE_DEFAULTS){
@@ -24,7 +23,7 @@ export async function prepareFavourites({favourites,links,rows,sheetAt,log,now=D
   const age=now-f.at;if(age>settings.maxDays*DAY)continue;
   const number=links[f.item];
   if(!number){if(!result.unlinked.some(x=>x.item===f.item))result.unlinked.push({item:f.item,title:f.title});continue;}
-  if(known.some(e=>e.kind==='favori'&&e.buyer===f.buyer&&e.number===number))continue;
+  if(known.some(e=>e.kind==='favori'&&e.buyer===f.buyer&&e.number===number&&!expired(e,now)))continue;
   if(age<settings.waitMinutes*MINUTE){result.waiting++;continue;}
   const skip=reason=>result.skipped.push({number,title:f.title,reason}),row=byNumber.get(number),gate=articleGate(row,{sheetAt,now});
   if(gate.state!=='ok'){skip(gate.reason);continue;}
@@ -57,8 +56,8 @@ export async function syncRelay({relay,log,now=Date.now()}){
   await relay.remove('ordres/'+id);
  }
  for(const [id,r] of Object.entries(results))if(validID(id)&&!(now-r?.at<DAY))await relay.remove('resultats/'+id);
- const offers=(await mine()).filter(e=>!expired(e,now)&&now-(e.finishedAt??e.createdAt)<SHOWN);
- await relay.write('offres',Object.fromEntries(offers.map(e=>[e.ref,publicOffer(e,{name:e.name,price:e.shown})])));
+ const offers=(await mine()).filter(e=>now-(e.finishedAt??e.createdAt)<SHOWN);
+ await relay.write('offres',Object.fromEntries(offers.map(e=>[e.ref,publicOffer({...e,state:expired(e,now)?'expired':e.state},{name:e.name,price:e.shown})])));
  await relay.write('etat',{seenAt:now,state:await log.stopped()?'arrete':'actif'});
  return {orders:orders.length,offers:offers.length};
 }

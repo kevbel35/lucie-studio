@@ -3,9 +3,10 @@ import {favourites} from './inbox.mjs';
 import {createSendLog,openSendStore} from './send-log.mjs';
 import {createRelay,relayConfig,pairingCode} from './relay.mjs';
 import {prepareFavourites,suggestNumbers,syncRelay,expired} from './messaging.mjs';
+import {checkArticle,deliver,offerURL,vintedPage} from './delivery.mjs';
 import {euros} from './today.mjs';
 const NOTIFICATIONS='https://www.vinted.fr/member/notifications',EVERY=2e4;
-const STATES={prepared:'À valider',approved:'Validée, pas envoyée : l’envoi n’existe pas encore',cancelled:'Ignorée',expired:'Expirée',sent:'Envoyée',uncertain:'À vérifier sur Vinted',failed:'Non envoyée',sending:'Envoi en cours'};
+const STATES={prepared:'À valider',approved:'Validée, pas encore envoyée',cancelled:'Ignorée',expired:'Expirée',sent:'Envoyée',uncertain:'À vérifier sur Vinted',failed:'Non envoyée',sending:'Envoi en cours'};
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 
 // Ouvre la page des notifications, la lit, puis referme cet onglet. Aucun clic sur Vinted.
@@ -26,8 +27,9 @@ async function readNotifications(api){
 
 export async function mountMessaging({api,$,el,run,status,sheet}){
  const log=createSendLog(openSendStore());await log.recover();await log.purge();
- const saved=await api.storage.local.get(['lucieVintedLinks','lucieRelay']);
- const links=saved.lucieVintedLinks||{};let found=[],last=null,relay=null,timer=null,syncing=false;
+ const saved=await api.storage.local.get(['lucieVintedLinks','lucieRelay','lucieAutoSend']);
+ const links=saved.lucieVintedLinks||{};let found=[],last=null,relay=null,timer=null,syncing=false,auto=saved.lucieAutoSend||0;
+ const blocked=new Map();
  const memory={get:async()=>(await api.storage.local.get('lucieRelayToken')).lucieRelayToken||null,set:value=>value?api.storage.local.set({lucieRelayToken:value}):api.storage.local.remove('lucieRelayToken')};
  const button=(text,label,action)=>{const b=el('button',text,'secondary small');b.type='button';b.setAttribute('aria-label',label);b.onclick=()=>run(action);return b;};
 
@@ -36,11 +38,21 @@ export async function mountMessaging({api,$,el,run,status,sheet}){
   $('messageStop').textContent=stopped?'Reprendre la messagerie':'Tout arrêter';$('messageStopped').hidden=!stopped;
   $('messageList').replaceChildren(...entries.slice(0,20).map(e=>{
    const state=expired(e)?'expired':e.state,item=el('li');
-   item.append(el('strong',`#${e.number} · ${e.name}`),el('p',`${euros(e.price)} au lieu de ${euros(e.shown)} · il te resterait ${euros(e.profit)}`),el('p',STATES[state]||state));
+   item.append(el('strong',`#${e.number} · ${e.name}`),el('p',`${euros(e.price)} au lieu de ${euros(e.shown)} · il te resterait ${euros(e.profit)}`),el('p',(STATES[state]||state)+(e.note&&state!=='sent'?' · '+e.note:'')));
+   if(state==='approved'&&blocked.has(e.key))item.append(el('p','Pas envoyée : '+blocked.get(e.key)));
    if(state==='prepared'){
-    const row=el('div',undefined,'row');item.append(el('p','« '+e.text+' »'));
-    row.append(button('Valider','Valider : article '+e.number,async()=>{const r=await log.approve(e.key,{price:e.price,text:e.text,by:'kevin'});await render();if(!r.ok)throw Error(r.reason);sync();status('Offre validée. Rien n’est envoyé : l’envoi n’existe pas encore dans Lucie.');}),
+    const row=el('div',undefined,'row');
+    row.append(button('Valider','Valider : article '+e.number,async()=>{const r=await log.approve(e.key,{price:e.price,text:e.text,by:'kevin'});await render();if(!r.ok)throw Error(r.reason);status(auto?'Offre validée. Lucie va l’envoyer.':'Offre validée. Rien n’est parti : touche « Envoyer sur Vinted » quand tu veux.');sync();}),
      button('Ignorer','Ignorer : article '+e.number,async()=>{await log.cancel(e.key);await render();status('Offre ignorée.');sync();}));item.append(row);
+   }
+   if(state==='approved'){
+    const row=el('div',undefined,'row');
+    row.append(button('Envoyer sur Vinted',`Envoyer sur Vinted : article ${e.number} à ${euros(e.price)}`,()=>send(e)),
+     button('Annuler','Annuler : article '+e.number,async()=>{const r=await log.cancel(e.key);await render();if(!r.ok)throw Error(r.reason);status('Offre annulée.');sync();}));item.append(row);
+   }
+   if(state==='uncertain'){
+    const row=el('div',undefined,'row'),settle=sent=>async()=>{await log.settle(e.key,sent);await render();status('C’est noté.');sync();};
+    row.append(button('Elle est partie','Offre partie : article '+e.number,settle(true)),button('Elle n’est pas partie','Offre pas partie : article '+e.number,settle(false)));item.append(row);
    }
    return item;
   }));
@@ -53,6 +65,27 @@ export async function mountMessaging({api,$,el,run,status,sheet}){
    }));return li;
   }));
   $('messageLinksTitle').hidden=!last?.unlinked.length;
+ }
+ // Une erreur levée avant le clic laisse l’offre validée ; Lucie ne réessaie pas seule.
+ async function send(entry){
+  let tab=null,close=true;
+  try{
+   const ready=await log.ready(entry.key);if(!ready.ok)throw Error(ready.reason);
+   status(`Envoi de l’offre pour l’article #${entry.number}…`);await sheet().refresh();
+   const {rows,at}=sheet(),problem=checkArticle(entry,rows.find(r=>r.number===entry.number),{sheetAt:at});if(problem)throw Error(problem);
+   tab=await api.tabs.create({url:offerURL(entry),active:true});
+   const result=await deliver({entry,log,page:vintedPage(api,tab.id)});blocked.delete(entry.key);
+   // Dans le doute, l’onglet reste ouvert pour que Kevin regarde la conversation.
+   if(result.state!=='sent'){close=false;throw Error(result.state==='failed'?`Offre #${entry.number} non envoyée : ${result.note}`:`Offre #${entry.number} à vérifier sur Vinted : ${result.note}`);}
+   status(`Offre envoyée sur Vinted : article #${entry.number} à ${euros(entry.price)}.`);
+  }catch(e){if((await log.list()).find(x=>x.key===entry.key)?.state==='approved')blocked.set(entry.key,e.message);throw e;}
+  finally{if(tab&&close)await Promise.resolve(api.tabs.remove(tab.id)).catch(()=>{});await render();sync();}
+ }
+ // Seules les offres validées après l’activation partent seules, une par tour de liaison.
+ async function sendNext(){
+  if(!auto)return;
+  const next=(await log.list()).filter(e=>e.kind==='favori'&&e.state==='approved'&&e.approvedAt>=auto&&!expired(e)&&!blocked.has(e.key)).sort((a,b)=>a.approvedAt-b.approvedAt)[0];
+  if(next)await run(()=>send(next));
  }
  async function prepare(){
   const {rows,at}=sheet();last=await prepareFavourites({favourites:found,links,rows,sheetAt:at,log});
@@ -71,11 +104,16 @@ export async function mountMessaging({api,$,el,run,status,sheet}){
  const tell=text=>{$('relayState').textContent=text;};
  function show(){const on=Boolean(relay);$('relayForm').hidden=on;$('relayOn').hidden=!on;if(!on)tell('iPhone non relié.');}
  async function sync(){
-  if(!relay||syncing)return;syncing=true;clearTimeout(timer);const current=relay;
+  clearTimeout(timer);if(syncing)return;
+  if(!relay){if(auto){timer=setTimeout(sync,EVERY);await sendNext();}return;}
+  syncing=true;const current=relay;
   try{const r=await syncRelay({relay:current,log});if(current===relay){tell(`iPhone relié · ${r.offers} offre(s) visibles · ${new Date().toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'})}`);if(r.orders)await render();}}
   catch(e){if(current===relay){tell(e.message);if(!await memory.get()){relay=null;show();tell(e.message);}}}
-  finally{syncing=false;if(relay)timer=setTimeout(sync,EVERY);}
+  finally{syncing=false;if(relay||auto)timer=setTimeout(sync,EVERY);}
+  await sendNext();
  }
+ $('messageAuto').checked=Boolean(auto);
+ $('messageAuto').onchange=async()=>{auto=$('messageAuto').checked?Date.now():0;await api.storage.local.set({lucieAutoSend:auto});status(auto?'Envoi automatique activé pour les prochaines offres validées.':'Envoi automatique désactivé.');sync();};
  $('relayConnect').onclick=()=>run(async()=>{
   const password=$('relayPassword').value;$('relayPassword').value='';
   const {apiKey,origin}=relayConfig({databaseURL:$('relayURL').value.trim(),apiKey:$('relayKey').value.trim()}),config={databaseURL:origin,apiKey};
