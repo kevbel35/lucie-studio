@@ -17,6 +17,15 @@
     if (!MODES[mode]) throw Error('Choisis un mode de traitement.');
     if (mode === 'replace_partial' && !notes.trim()) throw Error('Précise les photos à remplacer et leur correspondance avec les nouvelles vues.');
   }
+  // Defects chosen with one tap live on their own line of the notes, which Lucie already reads.
+  const DEFECTS='Défauts à signaler : ';
+  function splitNotes(notes) {
+    const lines=String(notes||'').split('\n'), at=lines.findIndex(line=>line.startsWith(DEFECTS));
+    if(at<0)return {defects:[],text:lines.join('\n').trim()};
+    const defects=lines[at].slice(DEFECTS.length).replace(/\.\s*$/,'').split(',').map(s=>s.trim()).filter(Boolean);
+    return {defects,text:lines.filter((_,i)=>i!==at).join('\n').trim()};
+  }
+  function joinNotes({defects,text}) {return [text,defects.length?DEFECTS+defects.join(', ')+'.':''].filter(Boolean).join('\n');}
   function extension(blob, name='') {
     const types={'image/png':'png','image/webp':'webp','image/jpeg':'jpg','image/heic':'heic','image/heif':'heif'};
     return types[blob.type] || (/\.(jpe?g|png|webp|heic|heif)$/i.exec(name)?.[1].toLowerCase()) || 'bin';
@@ -101,7 +110,7 @@
     const i=instructions(job);
     return `Article ${job.n} — ${i.mode_label}\nDemande : ${job.id}\n${i.notes ? 'Précisions : '+i.notes+'\n' : ''}Appliquer le prompt officiel Lucie. Les images sont des originaux à traiter. Conserver les originaux et archiver les anciennes vues finales avant remplacement. Pour un ajout ou remplacement, retrouver le dossier final existant sans doublon. En cas de cible ambiguë, demander une précision. Actualiser titre.txt, description.txt et annonce.json uniquement après contrôle. Ne pas modifier le suivi ni publier sur Vinted.\n${job.data.photos.some(p=>p.recovered)?'Certaines images ont été récupérées en JPEG depuis la vue disponible après une erreur de lecture ; elles sont signalées dans instructions.json.\n':''}Ordre des nouvelles photos :\n${i.photos.map(p=>p.position+'. '+p.name).join('\n')}\n`;
   }
-  const api={MODES,driveId,modeOf,validate,rawFiles,readOriginalBytes,packBlob,packData,unpackData,instructions,requestText};
+  const api={MODES,splitNotes,joinNotes,driveId,modeOf,validate,rawFiles,readOriginalBytes,packBlob,packData,unpackData,instructions,requestText};
   if(typeof module!=='undefined')module.exports=api;
   root.LucieCore=api;
 })(globalThis);

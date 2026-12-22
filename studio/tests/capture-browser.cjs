@@ -148,7 +148,7 @@ test('AUD-10: the state of the last save and low space are visible beside the ph
 });
 
 test('AUD-18: free numbering, drag to reorder and number suggestions', async () => {
-  await page.check('#freeMode'); await add(page, 3);
+  await page.click('#captureOptions > summary'); await page.check('#freeMode'); await add(page, 3);
   assert.deepEqual(await page.evaluate(() => photos.map(p => p.role)), ['photo', 'photo', 'photo']);
   const cdp = await context.newCDPSession(page);
   await page.locator('#photos .photo').nth(2).scrollIntoViewIfNeeded();
@@ -336,4 +336,49 @@ test('v0.6: filter, search and counters; an article hidden by the filter is neit
   assert.equal(await page.isVisible('#queueNoMatch'), true);
   await page.fill('#queueSearch', ''); assert.deepEqual(await numbers(page), ['301', '302']);
   assert.match(await page.textContent('#queueToday'), /3 articles photographiés/, 'Cleaning the queue keeps the count of the day');
+});
+
+test('v0.7: a defect chosen in one tap reaches Lucie through the existing notes, beside the typed text', async () => {
+  const drive = newDrive(); await simulateDrive(page, drive);
+  assert.equal(await page.isVisible('#captureQuick'), false, 'Empty screen stays bare');
+  await page.evaluate(() => {set('article', 61); refresh();}); await add(page, 1);
+  const tap = name => page.locator('#defectChips').getByRole('button', {name}).click();
+  await page.evaluate(() => {set('processingNotes', 'Col à vérifier'); touchText();});
+  await tap('Tache'); await tap('Trou'); await tap('Bouloché'); await tap('Trou');
+  assert.equal(await page.evaluate(() => val('processingNotes')), 'Col à vérifier\nDéfauts à signaler : tache, bouloché.');
+  await page.evaluate(() => persist()); await page.reload(); await page.evaluate(() => window.draftReady);
+  assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#defectChips [aria-pressed=true]')].map(b => b.textContent)), ['Tache', 'Bouloché']);
+  await click(page, '#queueNext'); await page.waitForFunction(() => document.querySelectorAll('.queueRow').length === 1 && !document.getElementById('queueNext').disabled);
+  assert.equal(await page.evaluate(() => val('processingNotes')), ''); assert.equal(await page.locator('#defectChips [aria-pressed=true]').count(), 0);
+  const notes = await page.evaluate(() => new Promise(ok => {const r = indexedDB.open('LucieStudioQueue'); r.onsuccess = () => {const s = r.result.transaction('jobs').objectStore('jobs').getAll(); s.onsuccess = () => ok(s.result.find(x => x.id && x.n && x.data).data.fields.processingNotes);};}));
+  assert.equal(notes, 'Col à vérifier\nDéfauts à signaler : tache, bouloché.');
+});
+
+test('v0.7: a defect alone never replaces the explanation required to replace some photos', async () => {
+  await page.evaluate(() => {set('article', 62); set('processingMode', 'replace_partial'); document.getElementById('processingMode').dispatchEvent(new Event('change'));});
+  await add(page, 1); assert.equal(await page.evaluate(() => document.getElementById('captureOptions').open), true);
+  assert.match(await page.textContent('#captureOptions > summary'), /Remplacer certaines photos/);
+  await page.locator('#defectChips').getByRole('button', {name: 'Tache'}).click();
+  await click(page, '#queueNext'); await page.waitForFunction(() => document.getElementById('toast').textContent.includes('Précise les photos'));
+  assert.equal(await page.locator('.queueRow').count(), 0); assert.equal(await page.evaluate(() => photos.length), 1);
+});
+
+test('v0.7: the photo reminder follows the type of article, survives a reload and never blocks', async () => {
+  await page.evaluate(() => {set('article', 63); refresh();}); await add(page, 2);
+  const type = name => page.locator('#typeChips').getByRole('button', {name}).click();
+  const list = () => page.evaluate(() => document.getElementById('checklist').hidden ? [] : [...document.querySelectorAll('#checklist button')].map(b => b.textContent));
+  assert.deepEqual(await list(), []);
+  await type('Vêtement'); assert.deepEqual(await list(), ['✓ Face', '✓ Dos', 'Étiquette', 'Composition', 'Mesures']);
+  await type('Chaussures'); assert.deepEqual(await list(), ['Profil', '✓ Face', '✓ Dos', 'Semelles', 'Étiquette']);
+  await page.locator('#checklist').getByRole('button', {name: 'Semelles'}).click();
+  await page.locator('#defectChips').getByRole('button', {name: 'Trou'}).click();
+  await type('Jouet'); assert.deepEqual(await list(), ['✓ Face', '✓ Dos', 'Toutes les pièces', 'Marque ou référence', 'Boîte ou notice', 'Défaut']);
+  assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#defectChips button')].map(b => b.textContent)), ['Pièce manquante', 'Cassé', 'Rayure', 'Tache', 'Trou'], 'Toy defects, plus the one already chosen');
+  await type('Chaussures');
+  assert.match(await page.textContent('#checklistStatus'), /Encore 3 photos conseillées/);
+  await page.evaluate(() => persist()); await page.reload(); await page.evaluate(() => window.draftReady);
+  assert.deepEqual(await list(), ['Profil', '✓ Face', '✓ Dos', '✓ Semelles', 'Étiquette', 'Défaut']);
+  await click(page, '#queueNext'); await page.waitForFunction(() => document.querySelectorAll('.queueRow').length === 1 && !document.getElementById('queueNext').disabled);
+  await add(page, 1); assert.deepEqual(await list(), ['Profil', '✓ Face', 'Dos', 'Semelles', 'Étiquette'], 'Same type, fresh list');
+  await type('Chaussures'); assert.deepEqual(await list(), []);
 });
