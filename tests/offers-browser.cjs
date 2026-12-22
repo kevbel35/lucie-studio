@@ -6,7 +6,7 @@ const DB='https://lucie-test-default-rtdb.europe-west1.firebasedatabase.app',KEY
 let browser;const servers=[];
 (async()=>{
   const phoneHost=await serve('/lucie-studio/',path.join(root,'dist/pages')),pcHost=await serve('/',path.join(root,'dist/publication'));servers.push(phoneHost.server,pcHost.server);
-  const tree={},requests=[],errors=[];let offline=false,refuseFollow=true,oldRules=true,rules11=true;
+  const tree={},requests=[],errors=[];let offline=false,refuseFollow=true,oldRules=true,rules11=true,hold=false;
   const relay=async route=>{
     const request=route.request(),url=new URL(request.url()),method=request.method(),headers={'access-control-allow-origin':'*','access-control-allow-methods':'GET, PUT, DELETE, POST','access-control-allow-headers':'*'};
     const reply=(status,value)=>route.fulfill({status,headers,contentType:'application/json',body:JSON.stringify(value)});
@@ -19,7 +19,8 @@ let browser;const servers=[];
     if(url.origin!==DB)return route.abort();
     if(url.searchParams.get('auth')!=='jeton')return reply(401,{});
     const [,top,a,b]=url.pathname.replace(/\.json$/,'').split('/');assert.equal(top,'lucie');requests.push(method+' '+a);
-    if(method==='GET')return reply(200,tree[a]??null);
+    // Only the PC reads the orders. Held back, the phone stays in its waiting state long enough to be checked.
+    if(method==='GET')return reply(200,a==='ordres'&&hold?null:tree[a]??null);
     const value=method==='DELETE'?null:request.postDataJSON();
     if(a==='suivi'&&refuseFollow)return reply(401,{});
     if(rules11&&(value?.action==='relier'||a==='lecture'&&/"ref"/.test(JSON.stringify(value))))return reply(401,{});
@@ -96,7 +97,7 @@ let browser;const servers=[];
   assert.equal(await phone.locator('.offer').count(),2);assert.doesNotMatch(await phone.evaluate(()=>JSON.stringify(localStorage)),/"bon"/);
   // Lecture demandée depuis l’iPhone : le PC ouvre Vinted, répond, et l’iPhone voit qui a mis l’article en favori.
   const readSays=re=>phone.waitForFunction(s=>new RegExp(s).test(document.getElementById('offersReadState').textContent),re.source,{timeout:40000}),ask=()=>phone.locator('#offersRead').click();
-  await pc.evaluate(()=>{favs.push(['4545','504','Pull Zara rouge']);});await ask();await readSays(/Lecture demandée/);assert.equal(await phone.locator('#offersRead').isDisabled(),true);
+  await pc.evaluate(()=>{favs.push(['4545','504','Pull Zara rouge']);});hold=true;await ask();await readSays(/Lecture demandée/);assert.equal(await phone.locator('#offersRead').isDisabled(),true);hold=false;
   await readSays(/moins de 2 minutes/);await pc.evaluate(()=>{const real=Date.now;Date.now=()=>real()+121e3;});
   await ask();await readSays(/2 à valider, 1 à relier/);assert.equal(tree.lecture.state,'ok');assert.equal(await phone.locator('#offersRead').isDisabled(),false);
   await phone.locator('.offer',{hasText:'camille · favori du'}).getByText('Annonce : Parka Schott bleue').waitFor();
@@ -117,11 +118,11 @@ let browser;const servers=[];
   const offer=n=>phone.locator('.offer',{hasText:'Article '+n});
   await phone.locator('#offersDay').selectOption({index:2});await phone.locator('#offersPreview').getByText('colis demain').waitFor();
   if(process.env.SHOTS)await phone.screenshot({path:process.env.SHOTS+'/offers-phone.png'});
-  phone.once('dialog',d=>d.dismiss());await offer(69).getByRole('button',{name:/^Envoyer/}).click();assert.deepEqual(tree.ordres??{},{});phone.once('dialog',d=>{assert.match(d.message(),/36,00\s€ à camille sur Vinted/);d.accept();});await offer(69).getByRole('button',{name:/^Envoyer/}).click();assert.equal(await phone.evaluate(()=>JSON.parse(localStorage.getItem('lucieSuivi'))[72].state),'pret');await offer(69).getByText('En attente du PC').waitFor();
+  hold=true;phone.once('dialog',d=>d.dismiss());await offer(69).getByRole('button',{name:/^Envoyer/}).click();assert.deepEqual(tree.ordres??{},{});phone.once('dialog',d=>{assert.match(d.message(),/36,00\s€ à camille sur Vinted/);d.accept();});await offer(69).getByRole('button',{name:/^Envoyer/}).click();assert.equal(await phone.evaluate(()=>JSON.parse(localStorage.getItem('lucieSuivi'))[72].state),'pret');await offer(69).getByText('En attente du PC').waitFor();
   await offer(70).getByRole('button',{name:/^Ignorer/}).click();await offer(70).getByText('En attente du PC').waitFor();
   assert.deepEqual(Object.values(tree.ordres).map(o=>o.action).sort(),['ignorer','partir']);assert.equal(Object.values(tree.ordres).find(o=>o.action==='partir').message,'rapide');
   // La demande survit à une fermeture de l’appli avant la réponse du PC.
-  await phone.reload();await phone.evaluate(()=>window.draftReady);await phone.locator('.studio-nav button',{hasText:'Offres'}).click();await offer(69).getByText('En attente du PC').waitFor();
+  await phone.reload();await phone.evaluate(()=>window.draftReady);await phone.locator('.studio-nav button',{hasText:'Offres'}).click();await offer(69).getByText('En attente du PC').waitFor();hold=false;
   // Un seul geste sur l’iPhone : le PC valide et envoie, sans clic ici et sans l’envoi automatique.
   assert.equal(await pc.locator('#messageAuto').isChecked(),false);
   await status(/Offre envoyée sur Vinted : article #69/);await pc.bringToFront();
