@@ -7,7 +7,7 @@ export function clearField(field){
   field.focus();return true;
 }
 export function installFieldActions(doc=document){
-  for(const field of doc.querySelectorAll('input:not([type="file"]):not([type="checkbox"]):not([readonly]), textarea')){
+  for(const field of doc.querySelectorAll('#editor input:not([type="file"]):not([readonly]), #editor textarea')){
     if(field.closest('.field-action'))continue;
     const name=field.getAttribute('aria-label')||field.closest('label')?.firstChild?.textContent?.trim()||field.placeholder||'ce champ';
     const wrapper=doc.createElement('span');wrapper.className='field-action'+(field.tagName==='TEXTAREA'?' multiline':'');

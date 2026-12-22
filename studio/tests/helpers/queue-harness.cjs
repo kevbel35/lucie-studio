@@ -12,8 +12,8 @@ function queueHarness({source: file = path.join(__dirname, '../../queue.js')} = 
   const element = id => {
     if (!elements.has(id)) elements.set(id, {
       value: '', textContent: '', disabled: false, hidden: false,
-      querySelectorAll: () => [], addEventListener() {}, dispatchEvent() {},
-      append() {}, replaceChildren() {}, setAttribute() {},
+      querySelectorAll: () => [], querySelector: () => null, addEventListener() {}, dispatchEvent() {},
+      append() {}, replaceChildren() {}, setAttribute() {}, insertBefore() {}, remove() {}, replaceWith() {}, dataset: {}, children: [],
       classList: {toggle() {}, contains() {return false;}}
     });
     return elements.get(id);
@@ -31,7 +31,7 @@ function queueHarness({source: file = path.join(__dirname, '../../queue.js')} = 
     // Retry delays are skipped in component tests; browser tests use actual timers.
     setTimeout: fn => {queueMicrotask(fn); return 0;},
     localStorage: {getItem: () => null, setItem() {}},
-    setInterval() {}, clearTimeout() {}, number: () => null, val: id => element(id).value || '', autoRole: () => 'detail', forgetRemoved() {},
+    setInterval() {}, clearTimeout() {}, LucieUI: {node: () => element('node'), icon: () => element('node'), badge: () => element('node'), numberTag: () => element('node'), sheet() {}}, number: () => null, val: id => element(id).value || '', autoRole: () => 'detail', forgetRemoved() {},
     fmt: n => n + ' o', TypeError, Error,
     document: {getElementById: element, addEventListener() {}, visibilityState: 'visible', documentElement: element('root')},
     window: {addEventListener() {}}, navigator: {}, location: {protocol: 'test:'},
@@ -73,6 +73,7 @@ function queueHarness({source: file = path.join(__dirname, '../../queue.js')} = 
   };
   const source = fs.readFileSync(file, 'utf8');
   const instrumented = source.replace(/\}\)\(\);\s*$/, `
+    selecting = true;
     save = async function() { __saved.push(structuredClone(jobs)); };
     fullJob = async function(job) { return job; };
     try { withQueueLock = async function(fn) { return fn(); }; refreshState = async function() {}; loadQueue = async function() {}; } catch {}

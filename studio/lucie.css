@@ -1,0 +1,58 @@
+/* Identité de Lucie : couleurs, espacements, boutons, étiquettes et états, communs à l’appli iPhone et à l’extension.
+   Les deux copies doivent rester identiques. */
+:root{color-scheme:light;
+  --bg:#f2f5f3;--panel:#fff;--ink:#12302b;--muted:#546a64;--line:#d9e3de;--field:#8aa39b;
+  --accent:#176e66;--on:#fff;--accent2:#dcefe8;--softink:#0f5a53;
+  --danger:#a8322d;--dangerbg:#fbe7e4;--blue:#1f5b94;--bluebg:#e3eef9;--amber:#7d5200;--amberbg:#fbefd3;
+  --shot:#e4ebe7;--veil:#0b1f1bb0;--shadow:0 10px 34px #0b2a2424;
+  --radius:18px;--radius-s:13px;--gap:12px}
+.dark{color-scheme:dark;
+  --bg:#0e1816;--panel:#182623;--ink:#e9f2ef;--muted:#a3b8b2;--line:#2d403b;--field:#64807a;
+  --accent:#5cc7b8;--on:#07231f;--accent2:#1f403a;--softink:#a8e6da;
+  --danger:#ffb0a8;--dangerbg:#47221f;--blue:#a9cff5;--bluebg:#1b3550;--amber:#f3cf85;--amberbg:#42331a;
+  --shot:#24352f;--veil:#000000b8;--shadow:0 10px 34px #0009}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;-webkit-text-size-adjust:100%}
+button,input,textarea,select{font:inherit;color:inherit}
+button,a{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+button{cursor:pointer}button:disabled{cursor:not-allowed;opacity:.5}
+a{color:var(--accent)}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.icon{flex-shrink:0;display:block}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.muted{color:var(--muted)}
+h1,h2,h3,p{margin:0}
+
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:46px;padding:8px 14px;border:1px solid var(--line);border-radius:var(--radius-s);background:var(--panel);color:var(--ink);font-weight:650;line-height:1.25;text-align:center;text-decoration:none;transition:background-color .12s,transform .08s,opacity .12s}
+.btn:active:not(:disabled),.icon-btn:active:not(:disabled),.sheet-item:active{transform:scale(.97)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on)}
+.btn.soft{background:var(--accent2);border-color:var(--accent2);color:var(--softink)}
+.btn.danger{color:var(--danger)}
+.btn.alert{background:var(--dangerbg);border-color:var(--dangerbg);color:var(--danger)}
+.btn.quiet{background:transparent;border-color:transparent;color:var(--accent)}
+.btn.full{width:100%}
+@media(hover:hover){.btn:hover:not(:disabled){filter:brightness(.97)}.dark .btn:hover:not(:disabled){filter:brightness(1.12)}}
+.icon-btn{display:inline-grid;place-items:center;flex-shrink:0;width:44px;height:44px;padding:0;border:0;border-radius:12px;background:transparent;color:var(--ink);transition:background-color .12s,transform .08s}
+.icon-btn:hover:not(:disabled){background:var(--shot)}
+
+/* Signature : le numéro porté comme une étiquette de vêtement. */
+.numtag{display:inline-flex;align-items:center;gap:.4em;height:1.75em;padding:0 .6em 0 .5em;border-radius:.88em .4em .4em .88em;background:var(--accent2);color:var(--softink);font-weight:750;font-variant-numeric:tabular-nums;white-space:nowrap}
+.numtag::before{content:'';width:.42em;height:.42em;border-radius:50%;background:var(--panel)}
+.state{display:inline-flex;align-items:center;gap:5px;max-width:100%;padding:4px 9px 4px 7px;border-radius:7px;font-size:13px;font-weight:650;line-height:1.3;background:var(--accent2);color:var(--softink)}
+.state[data-kind=blue]{background:var(--bluebg);color:var(--blue)}
+.state[data-kind=red]{background:var(--dangerbg);color:var(--danger)}
+.state[data-kind=amber]{background:var(--amberbg);color:var(--amber)}
+.state[data-kind=grey]{background:var(--shot);color:var(--muted)}
+
+.sheet{width:min(480px,100%);max-width:none;margin:auto auto 0;padding:14px 12px calc(12px + env(safe-area-inset-bottom));border:0;border-radius:22px 22px 0 0;background:var(--panel);color:var(--ink);box-shadow:var(--shadow);max-height:88dvh;overflow:auto}
+.sheet[open]{animation:sheet .18s ease-out}
+.sheet::backdrop,dialog::backdrop{background:var(--veil)}
+.sheet h2{padding:4px 10px 10px;font-size:17px}
+.sheet p{padding:0 10px 8px;font-size:14px;color:var(--muted)}
+.sheet-item{display:flex;align-items:center;gap:13px;width:100%;min-height:52px;padding:8px 10px;border:0;border-radius:12px;background:transparent;color:var(--ink);font-weight:620;text-align:left;text-decoration:none}
+.sheet-item:hover:not(:disabled){background:var(--bg)}
+.sheet-item.danger{color:var(--danger)}
+.sheet-item.quiet{justify-content:center;margin-top:6px;border-top:1px solid var(--line);border-radius:0;color:var(--muted)}
+@keyframes sheet{from{transform:translateY(24px);opacity:.4}}
+@media(prefers-reduced-motion:reduce){*,::before,::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}

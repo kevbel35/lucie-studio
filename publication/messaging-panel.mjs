@@ -6,6 +6,7 @@ import {prepareFavourites,suggestNumbers,syncRelay,expired,DEFAULT_MESSAGE} from
 import {MESSAGE_TYPES,chosenDay,dateOf,depositDays,messageText,messageType} from './offer-messages.mjs';
 import {checkArticle,deliver,offerURL,vintedPage} from './delivery.mjs';
 import {euros} from './today.mjs';
+import {sameFollow} from './follow.mjs';
 const NOTIFICATIONS='https://www.vinted.fr/member/notifications',EVERY=2e4;
 const STATES={prepared:'À valider',approved:'Validée, pas encore envoyée',cancelled:'Ignorée',expired:'Expirée',sent:'Envoyée',uncertain:'À vérifier sur Vinted',failed:'Non envoyée',sending:'Envoi en cours'};
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -26,13 +27,15 @@ async function readNotifications(api){
  }finally{await Promise.resolve(api.tabs.remove(tab.id)).catch(()=>{});}
 }
 
-export async function mountMessaging({api,$,el,run,status,sheet}){
+export async function mountMessaging({api,$,el,run,runVinted,status,sheet,picture,badge}){
  const log=createSendLog(openSendStore());await log.recover();await log.purge();
  const saved=await api.storage.local.get(['lucieVintedLinks','lucieRelay','lucieAutoSend','lucieMessage']);
  const links=saved.lucieVintedLinks||{};let found=[],last=null,relay=null,timer=null,syncing=false,auto=saved.lucieAutoSend||0,message=saved.lucieMessage||{type:'rapide',day:null,on:null};
  const blocked=new Map();
  const memory={get:async()=>(await api.storage.local.get('lucieRelayToken')).lucieRelayToken||null,set:value=>value?api.storage.local.set({lucieRelayToken:value}):api.storage.local.remove('lucieRelayToken')};
- const button=(text,label,action)=>{const b=el('button',text,'secondary small');b.type='button';b.setAttribute('aria-label',label);b.onclick=()=>run(action);return b;};
+ const button=(text,label,action,main=false)=>{const b=el('button',text,'btn'+(main?' primary':''));b.type='button';b.setAttribute('aria-label',label);b.onclick=()=>run(action);return b;};
+ // Envoyer ouvre un onglet Vinted : jamais pendant qu’un formulaire se remplit.
+ const sendButton=(text,label,action)=>{const b=button(text,label,action,true);b.dataset.lane='fiche offres';b.onclick=()=>runVinted(action);return b;};
 
  const option=(value,text)=>{const o=el('option',text);o.value=value;return o;};
  $('messageType').replaceChildren(...MESSAGE_TYPES.map(t=>option(t.id,t.label)));
@@ -40,26 +43,30 @@ export async function mountMessaging({api,$,el,run,status,sheet}){
   $('messageType').value=message.type;$('messageDayRow').hidden=!messageType(message.type)?.day;
   $('messageDay').replaceChildren(...depositDays().map(d=>option(d.day,d.label)));$('messageDay').value=chosenDay(message);
   const said=messageText(message);$('messagePreview').textContent=said.ok?said.text||'L’offre part sans message.':said.reason;
+  const kind=messageType(message.type),day=kind?.day&&depositDays().find(d=>d.day===chosenDay(message));$('messageOptionsTitle').textContent='Message : '+(kind?.label||'')+(day?' · dépôt '+day.label.toLowerCase():'');
  }
  const chooseMessage=async()=>{message={type:$('messageType').value,day:$('messageDay').value||null,on:dateOf()};showMessage();await api.storage.local.set({lucieMessage:message});};
  $('messageType').onchange=$('messageDay').onchange=chooseMessage;
  async function render(){
   showMessage();
   const stopped=await log.stopped(),entries=(await log.list()).filter(e=>e.kind==='favori'&&!e.purged).sort((a,b)=>b.createdAt-a.createdAt);
+  badge(entries.filter(e=>e.state==='prepared'&&!expired(e)).length);
   $('messageStop').textContent=stopped?'Reprendre la messagerie':'Tout arrêter';$('messageStopped').hidden=!stopped;
   $('messageList').replaceChildren(...entries.slice(0,20).map(e=>{
    const state=expired(e)?'expired':e.state,item=el('li');
-   item.append(el('strong',`#${e.number} · ${e.name}`),el('p',`${euros(e.price)} au lieu de ${euros(e.shown)} · il te resterait ${euros(e.profit)}`),el('p',(STATES[state]||state)+(e.note?' · '+e.note:'')));
+   const head=el('div',undefined,'offer'),what=el('div',undefined,'what'),price=el('div',undefined,'price');
+   price.append(el('strong',euros(e.price)),el('s',euros(e.shown)));what.append(LucieUI.numberTag(e.number),el('span',e.name,'name'),price,el('p','Il te reste '+euros(e.profit),'left'));head.append(picture(e.number),what);item.append(head);
+   if(state!=='prepared')item.append(el('p',(STATES[state]||state)+(e.note?' · '+e.note:'')));else if(e.note)item.append(el('p',e.note));
    if(state==='approved'){const said=messageText(e.message||DEFAULT_MESSAGE);item.append(el('p',!said.ok?said.reason:said.text?'« '+said.text+' »':'Sans message.'));}
    if(state==='approved'&&blocked.has(e.key))item.append(el('p','Pas envoyée : '+blocked.get(e.key)));
    if(state==='prepared'){
     const row=el('div',undefined,'row');
-    row.append(button('Valider','Valider : article '+e.number,async()=>{const said=messageText(message);if(!said.ok)throw Error(said.reason);const r=await log.approve(e.key,{price:e.price,text:e.text,by:'kevin',message});await render();if(!r.ok)throw Error(r.reason);status(auto?'Offre validée. Lucie va l’envoyer.':'Offre validée. Rien n’est parti : touche « Envoyer sur Vinted » quand tu veux.');sync();}),
-     button('Ignorer','Ignorer : article '+e.number,async()=>{await log.cancel(e.key);await render();status('Offre ignorée.');sync();}));item.append(row);
+    row.append(button('Ignorer','Ignorer : article '+e.number,async()=>{await log.cancel(e.key);await render();status('Offre ignorée.');sync();}),
+     button('Valider','Valider : article '+e.number,async()=>{const said=messageText(message);if(!said.ok)throw Error(said.reason);const r=await log.approve(e.key,{price:e.price,text:e.text,by:'kevin',message});await render();if(!r.ok)throw Error(r.reason);status(auto?'Offre validée. Lucie va l’envoyer.':'Offre validée. Rien n’est parti : touche « Envoyer sur Vinted » quand tu veux.');sync();},true));item.append(row);
    }
    if(state==='approved'){
     const row=el('div',undefined,'row');
-    row.append(button('Envoyer sur Vinted',`Envoyer sur Vinted : article ${e.number} à ${euros(e.price)}`,()=>send(e)),
+    row.append(sendButton('Envoyer sur Vinted',`Envoyer sur Vinted : article ${e.number} à ${euros(e.price)}`,()=>send(e)),
      button('Annuler','Annuler : article '+e.number,async()=>{const r=await log.cancel(e.key);await render();if(!r.ok)throw Error(r.reason);status('Offre annulée.');sync();}));item.append(row);
    }
    if(state==='uncertain'){
@@ -99,7 +106,7 @@ export async function mountMessaging({api,$,el,run,status,sheet}){
  async function sendNext(){
   if(!auto)return;
   const next=(await log.list()).filter(e=>e.kind==='favori'&&e.state==='approved'&&e.approvedAt>=auto&&!expired(e)&&!blocked.has(e.key)).sort((a,b)=>a.approvedAt-b.approvedAt)[0];
-  if(next)await run(()=>send(next));
+  if(next)await runVinted(()=>send(next),true);
  }
  async function prepare(){
   const {rows,at}=sheet();last=await prepareFavourites({favourites:found,links,rows,sheetAt:at,log});
@@ -107,7 +114,7 @@ export async function mountMessaging({api,$,el,run,status,sheet}){
   $('messageSummary').textContent=`${pending} offre(s) à valider`+(last.unlinked.length?` · ${last.unlinked.length} annonce(s) à relier`:'')+(last.waiting?` · ${last.waiting} favori(s) trop récent(s), réessaie dans 30 minutes`:'');
   $('messageSkipped').replaceChildren(...last.skipped.map(s=>el('li',`#${s.number} · ${s.reason}`)));await render();
  }
- $('messageRead').onclick=()=>run(async()=>{
+ $('messageRead').onclick=()=>runVinted(async()=>{
   // Un suivi trop ancien ferait proposer un article déjà vendu.
   await sheet().refresh();status('Lecture de tes notifications Vinted…');
   const read=favourites(await readNotifications(api));found=read.items;await prepare();
@@ -115,13 +122,21 @@ export async function mountMessaging({api,$,el,run,status,sheet}){
  });
  $('messageStop').onclick=()=>run(async()=>{const stopped=await log.stopped();await(stopped?log.resume():log.stop('demandé dans Lucie.'));await render();status(stopped?'Messagerie reprise.':'Messagerie arrêtée.');sync();});
 
- const tell=text=>{$('relayState').textContent=text;};
+ const tell=text=>{$('relayState').textContent=text;$('offersLink').textContent=relay?'iPhone relié':'iPhone non relié';$('offersLink').classList.toggle('off',!relay);};
  function show(){const on=Boolean(relay);$('relayForm').hidden=on;$('relayOn').hidden=!on;if(!on)tell('iPhone non relié.');}
+ // Suivi jusqu’à la vente : numéro et état seulement, envoyés quand ils changent.
+ let followAt=0;
+ async function sendFollow(current){
+  const {follow}=sheet();if(!follow||Date.now()<followAt)return;
+  const {lucieFollowSent}=await api.storage.local.get('lucieFollowSent');if(sameFollow(follow,lucieFollowSent)){$('followState').textContent='Suivi des articles à jour sur l’iPhone.';return;}
+  try{await current.write('suivi',follow);await api.storage.local.set({lucieFollowSent:follow});$('followState').textContent='Suivi des articles à jour sur l’iPhone.';}
+  catch{followAt=Date.now()+36e5;$('followState').textContent='Le suivi des articles n’a pas pu partir vers l’iPhone : republie les règles Firebase. Les offres ne sont pas touchées.';}
+ }
  async function sync(){
   clearTimeout(timer);if(syncing)return;
   if(!relay){if(auto){timer=setTimeout(sync,EVERY);await sendNext();}return;}
   syncing=true;const current=relay;
-  try{const r=await syncRelay({relay:current,log,message});if(current===relay){tell(`iPhone relié · ${r.offers} offre(s) visibles · ${new Date().toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'})}`);if(r.orders)await render();}}
+  try{const r=await syncRelay({relay:current,log,message});if(current===relay){tell(`iPhone relié · ${r.offers} offre(s) visibles · ${new Date().toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'})}`);if(r.orders)await render();await sendFollow(current);}}
   catch(e){if(current===relay){tell(e.message);if(!await memory.get()){relay=null;show();tell(e.message);}}}
   finally{syncing=false;if(relay||auto)timer=setTimeout(sync,EVERY);}
   await sendNext();
@@ -133,11 +148,12 @@ export async function mountMessaging({api,$,el,run,status,sheet}){
   const {apiKey,origin}=relayConfig({databaseURL:$('relayURL').value.trim(),apiKey:$('relayKey').value.trim()}),config={databaseURL:origin,apiKey};
   if(!$('relayMail').value.trim()||!password)throw Error('Saisis ton adresse et ton mot de passe Firebase.');
   const next=createRelay(config,memory);await next.signIn($('relayMail').value.trim(),password);
-  await api.storage.local.set({lucieRelay:config});relay=next;show();tell('Connexion en cours…');status('PC relié. Copie maintenant le code de liaison pour ton iPhone.');sync();
+  await api.storage.local.set({lucieRelay:config});await api.storage.local.remove('lucieFollowSent');followAt=0;relay=next;show();tell('Connexion en cours…');status('PC relié. Copie maintenant le code de liaison pour ton iPhone.');sync();
  });
  $('relayCopy').onclick=()=>run(async()=>{const {lucieRelay}=await api.storage.local.get('lucieRelay');await navigator.clipboard.writeText(pairingCode(lucieRelay));status('Code de liaison copié. Colle-le dans l’appli, onglet Offres.');});
  $('relayDisconnect').onclick=()=>run(async()=>{clearTimeout(timer);const old=relay;relay=null;await old?.signOut();show();status('Liaison fermée sur ce PC.');});
  $('relayURL').value=saved.lucieRelay?.databaseURL||'';$('relayKey').value=saved.lucieRelay?.apiKey||'';
  if(saved.lucieRelay&&await memory.get())try{relay=createRelay(saved.lucieRelay,memory);}catch{}
  show();await render();sync();
+ return {sync};
 }

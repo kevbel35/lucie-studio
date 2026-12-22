@@ -5,7 +5,7 @@ const root=path.resolve(__dirname,'..'), chrome=process.env.CHROME_PATH||'C:/Pro
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const mime={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.webmanifest':'application/manifest+json','.png':'image/png'};
 let upgrade=false;
-const server=http.createServer((req,res)=>{const file=path.resolve(root,'.'+decodeURIComponent(new URL(req.url,'http://localhost').pathname).replace(/\/$/,'/index.html'));if(!file.startsWith(root+path.sep)){res.writeHead(403).end();return}fs.readFile(file,(e,b)=>{res.writeHead(e?404:200,{'Content-Type':mime[path.extname(file)]||'text/plain','Cache-Control':'no-cache'});res.end(e?'Missing':upgrade&&path.basename(file)==='sw.js'?b.toString().replace('lucie-studio-0.9.0','lucie-studio-test-upgrade'):b)})});
+const server=http.createServer((req,res)=>{const file=path.resolve(root,'.'+decodeURIComponent(new URL(req.url,'http://localhost').pathname).replace(/\/$/,'/index.html'));if(!file.startsWith(root+path.sep)){res.writeHead(403).end();return}fs.readFile(file,(e,b)=>{res.writeHead(e?404:200,{'Content-Type':mime[path.extname(file)]||'text/plain','Cache-Control':'no-cache'});res.end(e?'Missing':upgrade&&path.basename(file)==='sw.js'?b.toString().replace('lucie-studio-1.0.0','lucie-studio-test-upgrade'):b)})});
 let proc,ws,pwBrowser;const errors=[];
 // Fail explicitly if a browser/CDP connection closes instead of hanging forever.
 const deadline=setTimeout(()=>{console.error('Browser suite timed out after 120 seconds');ws?.close();proc?.kill();pwBrowser?.close();server.close();process.exitCode=1;},120000);
@@ -51,6 +51,8 @@ await ev("document.getElementById('queueNext').click()");await until("number()==
 console.log('PASS legacy draft, queue, config and originals; enqueue increments after commit');
 await ev("studioNavigate('queue')");assert.equal(await ev("document.getElementById('queuePanel').hidden"),false);assert.equal(await ev("document.getElementById('step0').hidden"),true);
 await until("Array.from(document.querySelectorAll('.queueThumbs img')).every(img=>img.complete&&img.naturalWidth>0&&img.naturalWidth<=180)");
+const act=async(n,name)=>ev(`(()=>{const rows=[...document.querySelectorAll('.queueRow')].reverse();rows[${n}].querySelector('.queueOpen').click();[...document.querySelectorAll('#sheet button')].find(b=>b.textContent.startsWith('${name}')).click()})()`);
+await ev("document.getElementById('selectMode').click()");await until("document.getElementById('queueCount').textContent.includes('0 sélectionnée')");
 const selectedCount=()=>ev("document.querySelectorAll('.queueRow input:checked').length");
 await ev("window.keepQueueRow=document.querySelector('.queueRow');window.oldQueuePut=IDBObjectStore.prototype.put;IDBObjectStore.prototype.put=function(value,key){if(this.name==='jobs'&&(key==='queue'||String(key).startsWith('jobData:')))throw Error('A selection must not rewrite photo records');return oldQueuePut.apply(this,arguments)}");
 await ev("document.getElementById('selectAll').click()");
@@ -60,23 +62,23 @@ assert.match(await ev("document.getElementById('driveUpload').textContent"),/\(1
 await ev("document.getElementById('selectNone').click()");
 await until("document.getElementById('queueCount').textContent.includes('0 sélectionnée')");
 assert.equal(await selectedCount(),0);
-await ev("document.querySelectorAll('.queueRow input')[1].click()");
+await ev("[...document.querySelectorAll('.queueRow input')].at(-2).click()");
 await until("document.getElementById('queueCount').textContent.includes('1 sélectionnée')");
 assert.equal(await selectedCount(),1);
 assert.equal(await ev("document.querySelector('.queueRow')===keepQueueRow"),true);
 await ev("IDBObjectStore.prototype.put=oldQueuePut");
 console.log('PASS selection preserves rendered thumbnails and avoids rewriting original photos');
-await ev("document.querySelectorAll('.queueRow')[1].querySelector('button').click()");await until('photos.length===1');await ev("set('processingMode','replace_partial');set('processingNotes','');document.getElementById('queueNext').click()");await until("!document.getElementById('queueNext').disabled");assert.equal(await ev("document.querySelectorAll('.queueRow').length"),2);assert.equal(await ev('photos.length'),1);
+await act(1,'Ouvrir');await until('photos.length===1');await ev("set('processingMode','replace_partial');set('processingNotes','');document.getElementById('queueNext').click()");await until("!document.getElementById('queueNext').disabled");assert.equal(await ev("document.querySelectorAll('.queueRow').length"),2);assert.equal(await ev('photos.length'),1);
 await ev("set('processingNotes','La photo 1 remplace la couverture');document.getElementById('queueNext').click()");await until("document.querySelectorAll('.queueRow').length===3&&!document.getElementById('queueNext').disabled");
 console.log('PASS partial replacement validation and repeated article numbers keep separate requests');
-await ev("document.querySelectorAll('.queueRow')[1].querySelector('button').click()");await until('photos.length===1');
+await act(1,'Ouvrir');await until('photos.length===1');
 await ev("window.confirm=()=>true;window.originalPut=IDBObjectStore.prototype.put;IDBObjectStore.prototype.put=function(value,key){if(this.name==='jobs'&&String(key).startsWith('jobData:'))throw new DOMException('Full','QuotaExceededError');return originalPut.call(this,value,key)};document.getElementById('queueNext').click()");await until("!document.getElementById('queueNext').disabled");assert.equal(await ev('photos.length'),1);assert.equal(await ev('number()'),219);assert.equal(await ev("document.querySelectorAll('.queueRow').length"),3);await ev('IDBObjectStore.prototype.put=originalPut');console.log('PASS failed queue save retains current capture and number');
 // OAuth callback mock and Drive semantics including server success followed by response loss.
 await ev("IDBObjectStore.prototype.put=function(value,key){if(this.name==='jobs'&&(key==='queue'||String(key).startsWith('jobData:')))throw Error('An upload must not rewrite photo records');return oldQueuePut.apply(this,arguments)}");
 await ev(String.raw`(async()=>{window.expectedPng=new Uint8Array(await (await fetch('./icon-192.png')).arrayBuffer());window.mockFiles={};window.mockDeleted=new Set();window.mockCount=0;window.mockLost=false;window.mockUnavailable=true;window.mockFailures=0;window.google={accounts:{oauth2:{initTokenClient:opts=>({requestAccessToken:()=>opts.callback({access_token:'test-only-token',expires_in:3600})})}}};window.originalFetch=fetch;window.fetch=async (url,opts={})=>{if(!String(url).startsWith('https://www.googleapis.com/'))return originalFetch(url,opts);const u=new URL(url),id=u.pathname.split('/').pop();const json=(o,status=200)=>new Response(JSON.stringify(o),{status,headers:{'Content-Type':'application/json'}});if(id==='destination')return json({id,mimeType:'application/vnd.google-apps.folder',capabilities:{canAddChildren:true}});if(id==='generateIds')return json({ids:Array.from({length:Number(u.searchParams.get('count'))},()=> 'mock-'+(++mockCount))});if(u.pathname==='/drive/v3/files'&&opts.method!=='POST'){const query=u.searchParams.get('q');return json({files:Object.values(mockFiles).filter(f=>!f.trashed&&f.mimeType==='application/vnd.google-apps.folder'&&query.includes(f.appProperties.lucie_request))});}if(opts.method==='POST'){let meta,size;if(u.pathname.startsWith('/upload/')){if(!(opts.body instanceof Uint8Array))throw new TypeError('Expected a byte-backed upload body');const b=new TextDecoder().decode(opts.body),parts=b.split('\r\n\r\n');meta=JSON.parse(parts[1].split('\r\n--')[0]);size=opts.body.byteLength;const headerLength=new TextEncoder().encode(parts[0]+'\r\n\r\n'+parts[1]+'\r\n\r\n').length;const boundary=opts.headers['Content-Type'].split('boundary=')[1];size-=headerLength+new TextEncoder().encode('\r\n--'+boundary+'--\r\n').length;if(meta.name.endsWith('.png')){const png=opts.body.subarray(headerLength,headerLength+size);if(png.length!==expectedPng.length||!png.every((byte,i)=>byte===expectedPng[i]))return json({},422);}}else meta=JSON.parse(opts.body);if(mockUnavailable&&meta.id==='mock-6'){mockFailures++;return json({},503)}if(mockFiles[meta.id]||mockDeleted.has(meta.id))return json({},409);mockFiles[meta.id]={...meta,size,trashed:false};if(size&&!mockLost){mockLost=true;throw Error('lost response')}return json({id:meta.id})}return mockFiles[id]?json(mockFiles[id]):json({},404)};document.getElementById('driveConnect').click();})()`);
 await until("document.getElementById('driveState').textContent.includes('Connecté')");
-await ev("window.blobArrayBuffer=Blob.prototype.arrayBuffer;window.fallbackReads=0;Blob.prototype.arrayBuffer=function(){if(this.type==='image/png'){fallbackReads++;return Promise.reject(new DOMException('File unavailable','NotReadableError'))}return blobArrayBuffer.call(this)}");await ev("document.getElementById('driveUpload').click()");await until("!document.getElementById('driveUpload').disabled");assert.ok(await ev("document.getElementById('transferStatus').textContent.includes('reprendre')"));assert.equal(await ev('mockFailures'),3);assert.match(await ev("document.getElementById('queueList').textContent"),/219-01-face\.png — Drive : erreur 503/);assert.equal(await ev('mockLost'),true);assert.equal(await ev("document.querySelectorAll('.queueRow a').length"),2);const generated=await ev('mockCount');
-await ev("mockUnavailable=false;document.getElementById('driveUpload').click()");await until("!document.getElementById('driveUpload').disabled");assert.equal(await ev('mockCount'),generated);assert.equal(await ev("document.querySelectorAll('.queueRow a').length"),3);assert.equal(await ev("Object.values(mockFiles).filter(f=>f.name==='instructions.json').length"),2);
+await ev("window.blobArrayBuffer=Blob.prototype.arrayBuffer;window.fallbackReads=0;Blob.prototype.arrayBuffer=function(){if(this.type==='image/png'){fallbackReads++;return Promise.reject(new DOMException('File unavailable','NotReadableError'))}return blobArrayBuffer.call(this)}");await ev("document.getElementById('driveUpload').click()");await until("!document.getElementById('driveUpload').disabled");assert.ok(await ev("document.getElementById('transferStatus').textContent.includes('reprendre')"));assert.equal(await ev('mockFailures'),3);assert.match(await ev("document.getElementById('queueList').textContent"),/219-01-face\.png — Drive : erreur 503/);assert.equal(await ev('mockLost'),true);assert.equal(await ev("document.querySelectorAll('.queueRow[data-kind=sent]').length"),2);const generated=await ev('mockCount');
+await ev("mockUnavailable=false;document.getElementById('driveUpload').click()");await until("!document.getElementById('driveUpload').disabled");assert.equal(await ev('mockCount'),generated);assert.equal(await ev("document.querySelectorAll('.queueRow[data-kind=sent]').length"),3);assert.equal(await ev("Object.values(mockFiles).filter(f=>f.name==='instructions.json').length"),2);
 assert.equal(await ev("Object.values(mockFiles).filter(f=>f.mimeType==='application/vnd.google-apps.folder').length"),2);
 const uploads=await ev("Object.values(mockFiles).filter(f=>f.size!==undefined)");
 for(const id of new Set(uploads.map(f=>f.parents[0]))){
@@ -98,13 +100,13 @@ await ev(`(async()=>{
 await ev("document.getElementById('driveUpload').click()");
 await until("!document.getElementById('driveUpload').disabled");
 assert.equal(await ev('mockCount'),generated+4);
-assert.equal(await ev("document.querySelectorAll('.queueRow a').length"),2);
+assert.equal(await ev("document.querySelectorAll('.queueRow[data-kind=sent]').length"),2);
 assert.match(await ev("document.getElementById('queueList').textContent"),/Un dossier Drive actif existe/);
 assert.equal(await ev("mockFiles['mock-1'].trashed"),true);
 await ev("delete mockFiles['active-copy'];document.getElementById('driveUpload').click()");
 await until("!document.getElementById('driveUpload').disabled");
 assert.equal(await ev('mockCount'),generated+8);
-assert.equal(await ev("document.querySelectorAll('.queueRow a').length"),3);
+assert.equal(await ev("document.querySelectorAll('.queueRow[data-kind=sent]').length"),3);
 assert.equal(await ev("Object.values(mockFiles).filter(f=>f.name==='instructions.json'&&mockFiles[f.parents[0]]&&!mockFiles[f.parents[0]].trashed).length"),2);
 await ev("IDBObjectStore.prototype.put=oldQueuePut");
 console.log('PASS grouped upload and recovery update metadata without rewriting photos');
@@ -150,9 +152,9 @@ async function reloadQueue(){
 await reloadQueue();
 await send('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});
 await reloadQueue();
-assert.equal(await ev("document.querySelector('.pill').textContent"),'v0.9.0');
+assert.equal(await ev("document.querySelector('.pill').textContent"),'v1.0.0');
 assert.deepEqual(await readStoredQueue(),beforeOffline);
-assert.equal(await ev("document.querySelectorAll('.queueRow a').length"),3);
+assert.equal(await ev("document.querySelectorAll('.queueRow[data-kind=sent]').length"),3);
 assert.equal(await selectedCount(),2);
 console.log('PASS offline application shell and persistent queue metadata after reload');assert.deepEqual(errors,[]);console.log('PASS no JavaScript runtime exceptions');
 await send('Network.emulateNetworkConditions',{offline:false,latency:0,downloadThroughput:-1,uploadThroughput:-1});upgrade=true;
@@ -170,7 +172,7 @@ await ev('window.mockFiles='+JSON.stringify(sentFiles)+';window.fetch=async url=
 await until("document.querySelectorAll('.queueRow').length===1&&!document.getElementById('removeSent').disabled");
 assert.match(await ev('asked'),/Supprimer 2 demande.*1 envoi\(s\) non vérifié/);
 // The v0.3 deposit has no file list: only an explicit removal, with a warning, deletes it.
-await ev("[...document.querySelectorAll('.queueRow button')].find(b=>b.textContent==='Retirer').click()");
+await act(0,'Retirer');
 await until("document.querySelectorAll('.queueRow').length===0");
 assert.match(await ev('asked'),/non vérifiée\(s\) dans Drive/);
 assert.equal(await ev('photos.length'),1);

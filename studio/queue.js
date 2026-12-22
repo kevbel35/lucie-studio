@@ -1,7 +1,7 @@
 'use strict';
 (() => {
-const q=id=>document.getElementById(id), C=LucieCore;
-let jobs=[], store, token='', expires=0, working=false, queueURLs=[]; const thumbCache=new Map();let thumbTail=Promise.resolve();
+const q=id=>document.getElementById(id), C=LucieCore, UI=LucieUI;
+let jobs=[], store, token='', expires=0, working=false; const thumbCache=new Map();
 function openQueue(){return new Promise((resolve,reject)=>{const r=indexedDB.open('LucieStudioQueue',1);r.onupgradeneeded=()=>r.result.createObjectStore('jobs');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})}
 // Keep the legacy queue untouched. Store new original bytes once, and only load them by request.
 const stateKey='queueState';
@@ -122,7 +122,9 @@ async function save(structure=false,record=null,removed=[],backup=null){
 let filter='all',search='';
 const kindOf=j=>j.error?'retry':j.link?'sent':'todo';
 const visible=j=>(filter==='all'||kindOf(j)===filter)&&(!search||String(j.n).includes(search));
-const chosen=j=>j.selected!==false&&visible(j);
+// Outside the selection mode, everything that is not in Drive yet is concerned.
+let selecting=false;
+const chosen=j=>visible(j)&&(selecting?j.selected!==false:!j.link);
 const today=()=>new Date().toDateString();
 // Numbers saved today, kept apart from the queue so that cleaning sent articles does not reset the count.
 function savedToday(){
@@ -136,28 +138,37 @@ function syncFilter(){
   for(const el of q('queueFilters').querySelectorAll('[data-filter]')){
     el.querySelector('strong').textContent=count[el.dataset.filter];el.setAttribute('aria-pressed',String(el.dataset.filter===filter));
   }
-  const n=savedToday().length;q('queueToday').textContent=n?'Aujourd’hui : '+n+' article'+(n>1?'s':'')+' photographié'+(n>1?'s':'')+'.':'Aucun article photographié aujourd’hui.';
-  const waiting=count.todo+count.retry,badge=q('queueBadge');
+  const n=savedToday().length;q('queueToday').textContent='article'+(n>1?'s':'')+' photographié'+(n>1?'s':'')+' aujourd’hui';
+  const waiting=count.todo+count.retry,badge=q('queueBadge'),late=jobs.filter(j=>j.error);
   badge.hidden=!waiting;badge.textContent=waiting>99?'99+':waiting;badge.className=count.retry?'alert':'';
   badge.setAttribute('aria-label',waiting+' à envoyer'+(count.retry?', dont '+count.retry+' à reprendre':''));
+  window.homeHint?.({today:n,todo:count.todo,retry:count.retry,ready:jobs.filter(j=>followOf(j)==='pret').length,todoPhotos:jobs.filter(j=>kindOf(j)==='todo').reduce((sum,j)=>sum+j.data.photos.length,0),
+    retryText:late.length?'N° '+late.slice(0,3).map(j=>j.n).join(', ')+(late.length>3?'…':''):'',google:sessionValid()?'connected':account?'expired':'none'});
   for(const row of q('queueList').querySelectorAll('.queueRow')){const j=jobById(row.dataset.row);row.hidden=!!j&&!visible(j)}
   const shown=jobs.filter(visible);
   q('queueNoMatch').hidden=!jobs.length||!!shown.length;
   q('queueCount').textContent=(shown.length<jobs.length?shown.length+' sur ':'')+jobs.length+' demande(s) · '+shown.filter(chosen).length+' sélectionnée(s)';
-  q('driveUpload').textContent='Envoyer ou vérifier sur Drive ('+shown.filter(j=>chosen(j)&&(!j.link||j.remote)).length+')';
+  const ready=shown.filter(j=>chosen(j)&&(!j.link||j.remote)).length,held=paused()&&!transfer;
+  q('driveUpload').textContent=(selecting?'Envoyer ou vérifier (':'Tout envoyer (')+ready+')';
+  q('driveUpload').hidden=!!transfer||held;q('queueBar').hidden=!ready&&!transfer&&!held;
+  q('transferPause').hidden=!transfer?.sending&&!held;
+  q('selectBar').hidden=!selecting;q('menuScope').textContent=selecting?'Ces actions portent sur ta sélection.':'Partager, copier et ZIP portent sur les articles pas encore envoyés.';
 }
 function syncSelection(){
   const selected=new Set(jobs.filter(j=>j.selected!==false).map(j=>j.id));
   for(const el of q('queueList').querySelectorAll('input[type=checkbox]')){
     el.checked=selected.has(el.dataset.job);el.disabled=working;
   }
-  for(const el of q('queueList').querySelectorAll('button'))el.disabled=working||!!transfer?.ids.has(el.dataset.job);
   for(const id of ['selectAll','selectNone','queueAdd','queueNext','batchZip','batchShare','batchPrompt'])q(id).disabled=working;
   // Only what touches Drive or an article being sent waits for the transfer.
   for(const id of ['removeSelected','removeSent','driveUpload','checkUpdate'])q(id).disabled=working||!!transfer;
   syncFilter();
 }
-function thumbnail(key,blob){if(thumbCache.has(key))return thumbCache.get(key);const promise=thumbTail.then(async()=>{try{const img=await bitmap(blob);const scale=Math.min(1,180/Math.max(img.width,img.height)),canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(img.width*scale));canvas.height=Math.max(1,Math.round(img.height*scale));canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);img.close?.();return await new Promise((ok,no)=>canvas.toBlob(b=>b?ok(b):no(Error('Aperçu indisponible')),'image/jpeg',.78));}catch{return null}});thumbTail=promise;thumbCache.set(key,promise);return promise;}
+// The capture already made a small view of each photo: storing an article decodes nothing again.
+function thumbnail(key,blob){
+  if(!thumbCache.has(key))thumbCache.set(key,Promise.resolve().then(()=>window.previewOf(blob)).then(p=>p.small,()=>null));
+  return thumbCache.get(key);
+}
 // Old records had no identifier. Two old requests for the same article number are
 // two different requests: the second one gets its own identifier.
 const legacyId=(n,index)=>'legacy-'+n+(index?'-'+(index+1):'');
@@ -187,36 +198,69 @@ function separateRows(rows){
   }
   return out;
 }
-function btn(label,fn,id,locked=true){const b=button(label,label,()=>locked?run(fn):fn(),working||!!transfer?.ids.has(id));b.dataset&&(b.dataset.job=id);return b}
+// ---- One card per article -------------------------------------------------
+const FOLLOW={pret:['','Prêt à publier','check'],ligne:['','En ligne','tag'],vendu:['grey','Vendu','check']};
+let follow={};
+const followOf=j=>j.link&&follow[j.n]?.at>=Date.parse(j.createdAt)-864e5?follow[j.n].state:null;
 function statusOf(j){return j.link?(j.error?'Envoyé · à vérifier':'Envoyé'):j.error?'À reprendre':j.remote?'Envoi commencé':'En attente'}
-function queueRow(j){
-  const line=E('div');line.className='queueRow';line.dataset&&(line.dataset.row=j.id);
-  const check=E('input');check.type='checkbox';check.checked=j.selected!==false;check.disabled=working;check.setAttribute('aria-label','Sélectionner article '+j.n);check.dataset&&(check.dataset.job=j.id);check.onchange=()=>{const checked=check.checked;selectJobs(checked,j.id)};
-  const label=E('div');label.className='queueLabel';const title=E('strong');title.textContent='Article '+j.n;const sub=E('small');sub.textContent=j.data.photos.length+' photos · '+C.MODES[C.modeOf(j)]+' · '+statusOf(j);label.append(title,sub);
-  line.append(check,label,btn('Ouvrir',()=>load(j.id),j.id),...(canRenumber(j)?[btn('Corriger le n°',()=>askRenumber(j.id),j.id,false)]:[]),btn('Retirer',()=>removeJobs([j.id]),j.id,false));
-  const thumbs=E('div');thumbs.className='queueThumbs';
-  for(const p of j.data.photos.slice(0,6)){
-    const im=E('img');im.alt='Aperçu article '+j.n;im.loading='lazy';im.decoding='async';thumbs.append(im);
-    const source=p.blob||p.original;
-    if(source instanceof Blob)(j.stored?Promise.resolve(source):thumbnail(j.id+':'+j.data.photos.indexOf(p),source)).then(b=>{if(!im.isConnected||!b)return;const url=URL.createObjectURL(b);queueURLs.push(url);im.src=url;});
-  }
-  line.append(thumbs);
-  if(j.error){const error=E('small');error.textContent=j.error;line.append(error);if(j.error.includes('Impossible de lire la photo originale'))line.append(btn('Récupérer les photos',()=>recoverPhotos(j.id),j.id))}
-  if(j.link){const a=E('a');a.href=j.link;a.textContent='Voir dans Drive';a.target='_blank';a.rel='noopener';line.append(a)}
-  return line;
+function stateBadge(j){
+  const live=transfer?.live;
+  if(transfer?.sending&&transfer.ids.has(j.id)&&!j.link)return live?.id===j.id?UI.badge('blue',live.done<live.total?'Envoi : '+live.done+' sur '+live.total:'Vérification…','up'):UI.badge(j.error?'red':'blue',j.error?'Interrompu':'En attente',j.error?'warn':'clock');
+  if(j.error)return UI.badge('red',j.link?'À vérifier':'Interrompu','warn');
+  if(!j.link)return UI.badge('blue',j.remote?'Envoi commencé':'À envoyer','up');
+  const known=FOLLOW[followOf(j)];
+  return known?UI.badge(known[0],known[1],known[2]):UI.badge('amber','Chez ChatGPT','clock');
 }
+function rowMenu(id){
+  const j=jobById(id);if(!j)return;
+  const locked=working||!!transfer?.ids.has(id),act=fn=>()=>run(fn);
+  UI.sheet('Article '+j.n,[
+    j.error&&!j.link&&{label:'Reprendre l’envoi',icon:'up',run:()=>sendThese([id]),disabled:locked||!!transfer},
+    j.link&&{label:'Voir dans Drive',icon:'drive',href:j.link},
+    {label:'Ouvrir une copie dans Capture',icon:'cam',run:act(()=>load(id)),disabled:locked},
+    canRenumber(j)&&{label:'Corriger le n°',icon:'edit',run:()=>askRenumber(id),disabled:locked},
+    !!j.error?.includes('Impossible de lire la photo originale')&&{label:'Récupérer les photos',icon:'img',run:act(()=>recoverPhotos(id)),disabled:locked},
+    {label:'Retirer de cet iPhone',icon:'trash',run:()=>removeJobs([id]),disabled:locked,danger:true}
+  ]);
+}
+// A card is redrawn only when what it shows has changed.
+const rows=new Map();
+const signature=j=>JSON.stringify([j.n,j.data.photos.length,C.modeOf(j),j.link,j.error,!!j.remote,!!j.stored,followOf(j),!!transfer?.sending&&transfer.ids.has(j.id)&&!j.link]);
+function queueRow(j){
+  const line=UI.node('article','queueRow'),check=E('input'),open=UI.node('button','queueOpen'),thumbs=UI.node('div','queueThumbs'),label=UI.node('div','queueLabel'),top=UI.node('div'),n=j.data.photos.length;
+  line.dataset.row=j.id;line.dataset.kind=kindOf(j);
+  check.type='checkbox';check.setAttribute('aria-label','Sélectionner article '+j.n);check.dataset.job=j.id;check.onchange=()=>selectJobs(check.checked,j.id);
+  open.type='button';open.setAttribute('aria-label','Actions pour l’article '+j.n);open.onclick=()=>rowMenu(j.id);
+  top.append(UI.numberTag(j.n),UI.node('small','',n+' photo'+(n>1?'s':'')+(C.modeOf(j)==='new'?'':' · '+C.MODES[C.modeOf(j)])));label.append(top,stateBadge(j));
+  if(j.error)label.append(UI.node('small','queueError',j.error));
+  line.append(check,thumbs,label,open);
+  if(j.error&&!j.link){const again=UI.node('button','btn alert','Reprendre');again.type='button';again.dataset.retry=j.id;again.setAttribute('aria-label','Reprendre l’article '+j.n);again.onclick=()=>sendThese([j.id]);line.append(again)}
+  else{const more=UI.node('span','icon-btn');more.append(UI.icon('more'));line.append(more)}
+  const row={line,url:null},cover=j.data.photos[0],source=cover?.blob||cover?.original;
+  if(source instanceof Blob){
+    const im=E('img');im.alt='';im.decoding='async';thumbs.append(im);
+    (j.stored?Promise.resolve(source):thumbnail(j.id+':0',source)).then(b=>{if(!b||rows.get(j.id)!==row)return;im.src=row.url=URL.createObjectURL(b)});
+  }
+  return row;
+}
+function dropRow(id){const row=rows.get(id);if(row?.url)URL.revokeObjectURL(row.url);row?.line.remove();rows.delete(id)}
+function drawRow(j){
+  const old=rows.get(j.id),sign=signature(j);if(old?.sign===sign)return old;
+  const row=queueRow(j);row.sign=sign;rows.set(j.id,row);
+  if(old){old.line.replaceWith(row.line);if(old.url)setTimeout(()=>URL.revokeObjectURL(old.url),1000)}
+  return row;
+}
+// What needs a hand first, then the latest article.
+const displayed=()=>[...jobs].reverse().sort((a,b)=>!!b.error-!!a.error);
 function render(){
-  queueURLs.forEach(URL.revokeObjectURL);queueURLs=[];
-  const list=q('queueList');list.replaceChildren();
-  for(const j of jobs)list.append(queueRow(j));
+  const list=q('queueList'),kept=new Set(jobs.map(j=>j.id));
+  for(const id of [...rows.keys()])if(!kept.has(id))dropRow(id);
+  displayed().forEach((j,i)=>{const {line}=drawRow(j);if(list.children[i]!==line)list.insertBefore(line,list.children[i]||null)});
   syncSelection();q('queueEmpty').hidden=jobs.length>0;articleHint();
 }
-// During a transfer only the article concerned is redrawn, not a hundred rows.
-function refreshRow(id){
-  const j=jobById(id),list=q('queueList');
-  for(const line of list.children||[])if(line.dataset.row===id&&j){line.replaceWith(queueRow(j));break}
-  syncFilter();
-}
+function refreshRow(id){const j=jobById(id);if(j&&rows.has(id))drawRow(j);syncFilter()}
+// The progress of the article being sent only changes its own words.
+function paintLive(id){const j=jobById(id),old=rows.get(id)?.line.querySelector('.state');if(j&&old)old.replaceWith(stateBadge(j))}
 // ---- Article numbers ------------------------------------------------------
 const highest=()=>Math.max(Number(recall('lucieLastNumber'))||0,...jobs.map(j=>j.n));
 function nextNumber(after=highest()){const used=new Set(jobs.map(j=>j.n));let n=after+1;while(used.has(n))n++;return n<=999999?n:null}
@@ -228,6 +272,9 @@ function articleHint(){
   if(proposal){const b=button(reuse?'Utiliser le n° '+proposal:'Prochain numéro : '+proposal,'Utiliser le numéro '+proposal,()=>{set('article',proposal);renderPhotos();refresh()});box.append(b)}
 }
 window.articleHint=articleHint;
+window.nextArticle=()=>jobs.length||recall('lucieLastNumber')?nextNumber():null;
+window.showArticles=kind=>{filter=kind;search='';q('queueSearch').value='';syncFilter()};
+window.addEventListener('lucie-suivi',e=>{follow=e.detail||{};if(store&&!working)render()});
 // Once its Drive folder is reserved, a request keeps its number: the folder already carries it.
 const canRenumber=j=>!!j.stored&&!j.link&&!j.remote;
 async function askRenumber(id){
@@ -282,14 +329,14 @@ async function selectJobs(value,id){
     });
   }catch(error){render();toast(error.message,true)}
 }
-async function enqueue(next){if(busy)throw Error('Attends la fin du chargement des photos.');const n=number();if(!n||!photos.length)throw Error('Numéro et photos requis.');C.validate(val('processingMode'),C.splitNotes(val('processingNotes')).text);if(next&&n===999999)throw Error('Numéro maximal atteint. Utilise Ajouter sans changer le numéro.');
+async function enqueue(next){if(busy)await window.photosReady?.();if(busy)throw Error('Attends la fin du chargement des photos.');const n=number();if(!n||!photos.length)throw Error('Numéro et photos requis.');C.validate(val('processingMode'),C.splitNotes(val('processingNotes')).text);if(next&&n===999999)throw Error('Numéro maximal atteint. Utilise Ajouter sans changer le numéro.');
 if(val('processingMode')==='new'&&jobs.some(j=>j.n===n)&&!confirm('Le n° '+n+' est déjà dans la file. Enregistrer quand même une deuxième demande avec ce numéro ?'))return;
 const captured=new Set(photos);const j={id:crypto.randomUUID(),createdAt:new Date().toISOString(),n,data:snapshot(),selected:true,link:null};const record=await prepareRecord(j,j.data),day=savedToday();jobs.push(j);await storeRecord(j,record);rememberToday([...day,n]);
 // Clear only after the snapshot commits to IndexedDB, and only what it contains:
 // photos or text added while it was being written belong to the capture that follows.
 forgetRemoved();window.resetChecklist?.();captured.forEach(revoke);photos=photos.filter(p=>!captured.has(p));photos.forEach((p,i)=>{p.role=autoRole(i)});
 remember('lucieLastNumber',String(Math.max(n,Number(recall('lucieLastNumber'))||0)));
-const untouched=k=>q(k).value===j.data.fields[k];for(const k of FIELDS)if(!['maxSize','quality','processingMode','article'].includes(k)&&untouched(k))set(k,'');if(untouched('processingMode'))set('processingMode','new');if(untouched('article'))set('article',next?nextNumber(n)??n:n);q('reviewPhotos').checked=false;q('reviewText').checked=false;q('jsonPaste').value='';renderPhotos();go(0);q('processingMode').dispatchEvent(new Event('change'));await persist();navigator.storage?.persist?.().catch(()=>{});toast('Article '+n+' enregistré.');}
+const untouched=k=>q(k).value===j.data.fields[k];for(const k of FIELDS)if(!['maxSize','quality','processingMode','article'].includes(k)&&untouched(k))set(k,'');if(untouched('processingMode'))set('processingMode','new');if(untouched('article'))set('article',next?nextNumber(n)??n:n);q('reviewPhotos').checked=false;q('reviewText').checked=false;q('jsonPaste').value='';renderPhotos();go(0);q('processingMode').dispatchEvent(new Event('change'));await persist();navigator.storage?.persist?.().catch(()=>{});window.scrollTo?.(0,0);toast('Article '+n+' enregistré'+(next&&number()?'. Suivant : le '+number()+'.':'.'));}
 async function load(id){if(busy)throw Error('Traitement photo en cours.');const entry=jobs.find(x=>x.id===id);if(!entry)return;const j=await fullJob(entry);if((photos.length||val('title')||val('description'))&&!confirm('Ouvrir cette copie ? La capture actuelle sera remplacée. Enregistre-la d’abord si nécessaire.'))return;forgetRemoved();window.resetChecklist?.();photos.forEach(revoke);for(const k of FIELDS)set(k,j.data.fields[k]??(k==='processingMode'?'new':''));photos=j.data.photos.map(p=>({...p,url:null}));lastId=Math.max(j.data.lastId||0,...photos.map(p=>p.id),0);q('reviewPhotos').checked=!!j.data.reviewPhotos;q('reviewText').checked=!!j.data.reviewText;renderPhotos();go(0);q('processingMode').dispatchEvent(new Event('change'));await persist();toast('Copie ouverte. Un nouvel ajout créera une demande distincte.');}
 async function recoverPhotos(id){
   const entry=jobs.find(j=>j.id===id);
@@ -315,6 +362,7 @@ async function recoverPhotos(id){
   }
   const next={...source.data,photos:recovered};
   for(const key of thumbCache.keys())if(key.startsWith(id+':'))thumbCache.delete(key);
+  dropRow(id);
   const record=await prepareRecord(entry,next);
   // The unreadable record stays on this device beside its replacement.
   const backup=count?await transaction('readonly',(s,result)=>{const r=s.get(entry.stored?dataKey(id):'queue');r.onsuccess=()=>result(entry.stored?r.result:legacyRecord(r.result,id)?.data)}):null;
@@ -325,7 +373,12 @@ async function recoverPhotos(id){
 function selected(){const a=jobs.filter(chosen);if(!a.length)throw Error('Sélectionne au moins un article affiché.');return a}
 function promptFor(a){return 'Lucie : appliquer le prompt officiel https://docs.google.com/document/d/1M_KG_K-DyWM_yL10c5QZ9pzQ8PMuK0gcRFv8smp7T9w/edit. Lire instructions.json pour chaque demande prête ; ne pas traiter un dépôt incomplet.\n\n'+a.map(j=>C.requestText(j)+(j.link?'Originaux : '+j.link:'Photos à joindre ou envoi à terminer.')).join('\n\n')}
 function instructionFiles(j){return [{name:'DEMANDE.txt',blob:new Blob([C.requestText(j)],{type:'text/plain;charset=utf-8'})},{name:'instructions.json',blob:new Blob([JSON.stringify(C.instructions(j),null,2)],{type:'application/json'})}]}
-async function exportBatch(){const a=selected();const files=[];for(const entry of a){const j=await fullJob(entry);files.push(...[...C.rawFiles(j),...instructionFiles(j)].map(f=>({...f,name:'Article '+j.n+' - '+j.id+'/'+f.name})))}files.push({name:'LIRE-MOI.txt',blob:new Blob([promptFor(a)],{type:'text/plain'})});download(await makeZip(files),'Lucie-lot-originaux.zip')}
+// One article at a time: the originals of the whole batch are never in memory together.
+async function* batchFiles(a){
+  for(const entry of a){const j=await fullJob(entry);for(const f of [...C.rawFiles(j),...instructionFiles(j)])yield {...f,name:'Article '+j.n+' - '+j.id+'/'+f.name}}
+  yield {name:'LIRE-MOI.txt',blob:new Blob([promptFor(a)],{type:'text/plain'})};
+}
+async function exportBatch(){const a=selected();toast('Préparation du ZIP…');download(await makeZip(batchFiles(a)),'Lucie-lot-originaux.zip')}
 async function shareBatch(){const a=selected();const files=[];for(const entry of a){const j=await fullJob(entry);files.push(...C.rawFiles(j).map(f=>new File([f.blob],j.id+'-'+f.name,{type:f.blob.type})))}if(!navigator.canShare?.({files}))throw Error('Partage indisponible : utilise le ZIP ou Drive.');await navigator.share({files,text:promptFor(a),title:'Lucie — articles à traiter'})}
 // ---- Google session -------------------------------------------------------
 // The token stays in this window only (sessionStorage): it survives a reload,
@@ -351,8 +404,8 @@ function renderDrive(){
   q('driveConnect').textContent=connected?'Renouveler la connexion':known?'Reconnecter Google':'Connecter Google';
   q('driveSwitch').hidden=q('driveDisconnect').hidden=!connected&&!known;
   for(const id of ['driveSwitch','driveDisconnect','driveConnect','drivePick'])q(id).disabled=!!transfer;
-  q('driveQuick').hidden=connected;q('driveQuick').textContent=known?'Reconnecter Google':'Connecter Google';
-  q('driveFolder').textContent='Dossier d’envoi : '+(folderName||(cfg().parent?'dossier indiqué ci-dessous':'Mon Drive'))+'.';
+  q('driveFolder').textContent='Dossier d’envoi : '+(folderName||(cfg().parent?'dossier indiqué dans les réglages techniques':'Mon Drive'))+'.';
+  syncFilter();
 }
 function endSession(){token='';expires=0;keepSession();renderDrive()}
 async function connect(change=false){
@@ -573,19 +626,38 @@ async function inspectSent(j){
 }
 const photoBytes=j=>j.data.photos.reduce((sum,p)=>sum+(p.original||p.blob).size,0);
 function showProgress(stats,n){
-  const left=stats.articles-stats.done;
-  q('transferStatus').textContent='Article '+Math.min(stats.done+1,stats.articles)+'/'+stats.articles+' · n° '+n+'\n'
-    +stats.photos+'/'+stats.totalPhotos+' photos · '+fmt(stats.bytes)+' sur '+fmt(stats.totalBytes)+'\n'
-    +left+' article(s) restant(s)'+(pace.limit<MAX_PARALLEL?' · envoi ralenti (connexion ou Drive)':'');
+  q('transferCard').hidden=false;q('transferClose').hidden=true;
+  q('transferTitle').textContent='Article '+Math.min(stats.done+1,stats.articles)+' sur '+stats.articles;
+  q('transferCount').textContent=stats.photos+' photo'+(stats.photos>1?'s':'')+' sur '+stats.totalPhotos;
+  q('transferStatus').textContent=(transfer?.paused?'Pause demandée : fin des photos en cours, n° '+n+'.':'Envoi du n° '+n+' · '+fmt(stats.bytes)+' sur '+fmt(stats.totalBytes)+(pace.limit<MAX_PARALLEL?' · ralenti (connexion ou Drive)':''))
+    +'\nGarde Lucie ouverte. Si tu changes d’appli, l’iPhone suspend l’envoi et il reprend à ton retour.';
   const bar=q('transferBar');bar.hidden=false;bar.max=Math.max(1,stats.totalBytes);bar.value=stats.bytes;
+}
+// ---- Pause ----
+// The photos already leaving are finished and checked; nothing new starts until « Reprendre ».
+const paused=()=>recall('luciePause')==='1'&&pendingIds().some(id=>{const j=jobById(id);return j&&!j.link});
+const pauseError=()=>Object.assign(Error('Envoi en pause.'),{pause:true,stop:true});
+function checkPause(){if(transfer?.paused)throw pauseError()}
+function showPaused(){
+  q('transferCard').hidden=false;q('transferBar').hidden=true;q('transferClose').hidden=true;
+  const left=pendingIds().filter(id=>{const j=jobById(id);return j&&!j.link}).length;
+  q('transferTitle').textContent='Envoi en pause';q('transferCount').textContent=left+' article'+(left>1?'s':'')+' à envoyer';
+  q('transferStatus').textContent='Rien n’est perdu : ce qui est déjà dans Drive ne sera pas renvoyé.';q('pauseText').textContent='Reprendre l’envoi';
+}
+function togglePause(){
+  if(transfer){transfer.paused=true;remember('luciePause','1');q('transferPause').disabled=true;q('transferStatus').textContent='Pause demandée : fin des photos en cours.';return}
+  remember('luciePause','');q('pauseText').textContent='Mettre en pause';
+  if(sessionValid())resumeTransfer();else connect().catch(e=>{remember('luciePause','1');showPaused();syncFilter();toast(e.message,true)});
 }
 async function sendJob(id,parent,stats){
   let stage='Vérification du dépôt',counted=0,photosCounted=0;
   const entry=jobById(id),n=entry?.n;
-  const count=(bytes)=>{stats.photos++;photosCounted++;stats.bytes+=bytes;counted+=bytes;showProgress(stats,n)};
+  const live=done=>{if(transfer&&entry){transfer.live={id,done,total:entry.data.photos.length};paintLive(id)}};
+  const count=(bytes)=>{stats.photos++;photosCounted++;stats.bytes+=bytes;counted+=bytes;showProgress(stats,n);live(photosCounted)};
   try{
+    checkPause();
     if(!entry)throw Error('Cette demande a été retirée de la file.');
-    showProgress(stats,n);
+    showProgress(stats,n);live(0);
     sameAccount(entry);
     let missing=null;
     if(entry.link){
@@ -620,6 +692,7 @@ async function sendJob(id,parent,stats){
     const todo=new Set(missing);
     for(let i=0;i<photoCount;i++)if(!todo.has(i))count(files[i].blob.size);
     const send=async index=>{
+      checkPause();
       const file=files[index];
       try{
         const deliver=()=>retry(attempt=>{const j=jobById(id);if(!j)throw Error('Cette demande a été retirée de la file.');return createOnce(j,j.remote.fileIds[index],file.name,j.remote.folderId,file.blob,{fresh:!attempt})});
@@ -641,7 +714,7 @@ async function sendJob(id,parent,stats){
   }catch(e){
     // Do not leave uncertain photos counted as sent.
     stats.photos-=photosCounted;stats.bytes-=counted;
-    if(jobById(id))await update(id,j=>{j.error=(e.stage||stage)+' — '+e.message}).catch(()=>{});
+    if(!e.pause&&jobById(id))await update(id,j=>{j.error=(e.stage||stage)+' — '+e.message}).catch(()=>{});
     return e;
   }finally{stats.done++}
 }
@@ -651,10 +724,11 @@ const duration=ms=>{const s=Math.max(1,Math.round(ms/1000));return s<60?s+' s':M
 async function upload(only=null){
   const list=(only?jobs.filter(j=>only.includes(j.id)):selected()).filter(j=>!j.link||j.remote);
   if(!list.length){if(!only)toast('La sélection est déjà envoyée.');return}
-  if(transfer)transfer.ids=new Set(list.map(j=>j.id));
+  if(transfer){transfer.ids=new Set(list.map(j=>j.id));transfer.sending=true;transfer.keepCard=true}
+  remember('luciePause','');q('pauseText').textContent='Mettre en pause';q('transferPause').disabled=false;q('transferCard').hidden=false;q('transferClose').hidden=true;q('transferTitle').textContent='Envoi vers Drive';q('transferCount').textContent='';
   let pending=list.filter(j=>!j.link).map(j=>j.id);
   setPending(pending);
-  syncSelection();
+  if(transfer)render();else syncSelection();
   q('transferStatus').textContent='Préparation du transfert…';
   const parentInput=C.driveId(cfg().parent);
   configSave();
@@ -666,6 +740,7 @@ async function upload(only=null){
   const started=Date.now();let failures=0,networkFailures=0,stopped=null;
   for(const {id} of list){
     const error=await sendJob(id,parent.id,stats);
+    if(error?.pause){stopped=error;break}
     if(!error||!error.transient&&!error.session){pending=pending.filter(x=>x!==id);setPending(pending)}
     if(!error){networkFailures=0;continue}
     failures++;
@@ -673,9 +748,13 @@ async function upload(only=null){
     // No point failing every article one by one without a session, space or network.
     if(error.stop||networkFailures>=2||error.network&&navigator.onLine===false){stopped=error;break}
   }
+  if(stopped?.pause){if(!transfer?.ids.size||pending.length)showPaused();return}
   const waiting=list.length-stats.done,seconds=(Date.now()-started)/1000;
   const summary=stats.photos?stats.photos+' photo(s) dans Drive, '+fmt(stats.bytes)+' en '+duration(Date.now()-started)+(seconds>=1?' ('+fmt(stats.bytes/seconds)+'/s)':'')+'.':'';
-  q('transferStatus').textContent=failures?(failures+waiting)+' demande(s) à reprendre. Les envois terminés restent conservés.'+(stopped?'\n'+stopped.message:'')+(summary?'\n'+summary:'')
+  const late=list.map(j=>jobById(j.id)).filter(j=>j&&(j.error||!j.link)),sentCount=list.length-late.length;
+  q('transferTitle').textContent=failures?(sentCount?sentCount+' envoyé'+(sentCount>1?'s':'')+', '+late.length+' à reprendre':'Envoi à reprendre'):list.length>1?list.length+' articles envoyés':'Article envoyé';
+  q('transferCount').textContent='';q('transferClose').hidden=false;
+  q('transferStatus').textContent=failures?(failures+waiting)+' demande(s) à reprendre. Les envois terminés restent conservés.'+(late.length?'\nÀ reprendre : n° '+late.map(j=>j.n).join(', ')+'.':'')+(stopped?'\n'+stopped.message:'')+(summary?'\n'+summary:'')
     :'Envoi terminé et vérifié. Copie la demande pour Lucie dans ChatGPT.'+(summary?'\n'+summary:'');
   toast(failures?'Certains envois restent à reprendre.':'Sélection envoyée et vérifiée sur Drive.',!!failures);
 }
@@ -697,11 +776,16 @@ async function withTransfer(operation){
       keepAwake();
       return operation();
     });
-  }catch(error){q('transferStatus').textContent=error.message;toast(error.message,true)}
-  finally{transfer=null;wakeLock?.release().catch(()=>{});wakeLock=null;q('transferBar').hidden=true;renderDrive();if(working)syncSelection();else render()}
+  }catch(error){q('transferCard').hidden=false;q('transferTitle').textContent='Envoi impossible';q('transferCount').textContent='';q('transferClose').hidden=false;q('transferStatus').textContent=error.message;toast(error.message,true)}
+  finally{const again=transfer.returned&&!transfer.paused;transfer=null;q('transferPause').disabled=false;wakeLock?.release().catch(()=>{});wakeLock=null;q('transferBar').hidden=true;renderDrive();if(working)syncSelection();else render();
+    // Back from another app while a request was failing: take up the rest once.
+    if(again)setTimeout(resumeTransfer,1200)}
 }
+const sendThese=async ids=>{try{if(!sessionValid())await connect()}catch(e){toast(e.message,true);return}await withTransfer(()=>upload(ids))};
 function resumeTransfer(){
-  if(transfer||!store||!sessionValid()||navigator.onLine===false)return;
+  if(transfer){transfer.returned=true;return}
+  if(paused()){showPaused();syncFilter();return}
+  if(!store||!sessionValid()||navigator.onLine===false)return;
   const ids=pendingIds().filter(id=>{const j=jobById(id);return j&&!j.link});
   if(ids.length)withTransfer(()=>upload(ids));
 }
@@ -716,7 +800,7 @@ async function removeJobs(ids,sentOnly=false){
     else await withTransfer(async()=>{
       transfer.ids=new Set(sent.map(j=>j.id));syncSelection();
       for(const [i,j] of sent.entries()){
-        q('transferStatus').textContent='Vérification dans Drive avant suppression : '+(i+1)+'/'+sent.length;
+        q('transferCard').hidden=false;q('transferClose').hidden=true;q('transferTitle').textContent='Vérification dans Drive';q('transferCount').textContent='';q('transferStatus').textContent='Vérification avant suppression : '+(i+1)+'/'+sent.length;
         try{
           if(!j.remote)throw Error('ancien envoi sans détail des fichiers');
           const state=await inspectSent(j);
@@ -724,7 +808,7 @@ async function removeJobs(ids,sentOnly=false){
           verified.add(j.id);
         }catch(e){reason='N° '+j.n+' : '+e.message;if(e.stop||e.network)break}
       }
-      q('transferStatus').textContent=verified.size+' envoi(s) vérifié(s) dans Drive sur '+sent.length+'.';
+      q('transferClose').hidden=false;q('transferStatus').textContent=verified.size+' envoi(s) vérifié(s) dans Drive sur '+sent.length+'.';
     });
   }
   await run(()=>removeLocal(sentOnly?[...verified]:list.map(j=>j.id),verified,reason,sentOnly?sent.length-verified.size:0));
@@ -745,19 +829,25 @@ async function removeLocal(ids,verified,reason,kept){
 q('selectAll').onclick=()=>selectJobs(true);q('selectNone').onclick=()=>selectJobs(false);q('removeSelected').onclick=()=>removeJobs(jobs.filter(chosen).map(j=>j.id));q('removeSent').onclick=()=>removeJobs(jobs.filter(j=>j.link).map(j=>j.id),true);
 for(const el of q('queueFilters').querySelectorAll('[data-filter]'))el.onclick=()=>{filter=el.dataset.filter;syncFilter()};
 q('queueSearch').addEventListener('input',()=>{search=q('queueSearch').value.replace(/\D/g,'').replace(/^0+/,'');syncFilter()});
-q('queueAdd').onclick=()=>run(()=>enqueue(false));q('queueNext').onclick=()=>run(()=>enqueue(true));q('batchZip').onclick=()=>run(exportBatch);q('batchShare').onclick=()=>run(shareBatch);q('batchPrompt').onclick=()=>run(()=>copy(promptFor(selected())));q('driveUpload').onclick=()=>withTransfer(()=>upload());
+q('queueAdd').onclick=()=>run(()=>enqueue(false));q('queueNext').onclick=()=>run(()=>enqueue(true));q('batchZip').onclick=()=>run(exportBatch);q('batchShare').onclick=()=>run(shareBatch);q('batchPrompt').onclick=()=>run(()=>copy(promptFor(selected())));q('driveUpload').onclick=async()=>{try{if(!sessionValid())await connect()}catch(e){toast(e.message,true);return}withTransfer(()=>upload())};
+q('transferPause').onclick=togglePause;q('transferClose').onclick=()=>{q('transferCard').hidden=true};
+q('queueMore').onclick=()=>q('queueMenu').showModal();
+function setSelecting(on){selecting=on;document.body.classList.toggle('selecting',on);if(on)selectJobs(false);else syncFilter()}
+q('selectMode').onclick=()=>setSelecting(!selecting);q('selectDone').onclick=()=>setSelecting(false);
+q('searchToggle').onclick=()=>{const box=q('queueSearch'),on=box.hidden;box.hidden=!on;q('searchToggle').setAttribute('aria-expanded',String(on));if(on)box.focus();else if(search){box.value='';search='';syncFilter()}};
+window.connectGoogle=()=>connect().catch(e=>toast(e.message,true));
 const attempt=fn=>()=>Promise.resolve().then(fn).catch(e=>toast(e.message,true));
-q('driveConnect').onclick=q('driveQuick').onclick=attempt(()=>connect());q('driveSwitch').onclick=attempt(()=>connect(true));q('driveDisconnect').onclick=attempt(disconnect);q('drivePick').onclick=attempt(pickFolder);
-q('darkMode').onclick=()=>{document.documentElement.classList.toggle('dark');localStorage.setItem('lucieDark',document.documentElement.classList.contains('dark')?'1':'0')};
+q('driveConnect').onclick=attempt(()=>connect());q('driveSwitch').onclick=attempt(()=>connect(true));q('driveDisconnect').onclick=attempt(disconnect);q('drivePick').onclick=attempt(pickFolder);
 for(const id of ['oauthClient','driveParent','pickerKey'])q(id).addEventListener('change',()=>{if(id==='driveParent')folderName='';renderDrive();try{configSave()}catch{toast('Réglages non sauvegardés.',true)}});
-try{const c=JSON.parse(localStorage.getItem('lucieDriveConfig')||'{}');q('oauthClient').value=c.client||'';q('driveParent').value=c.parent||'';q('pickerKey').value=c.key||'';folderName=c.folder||'';document.documentElement.classList.toggle('dark',localStorage.getItem('lucieDark')==='1')}catch{}
+try{const c=JSON.parse(localStorage.getItem('lucieDriveConfig')||'{}');q('oauthClient').value=c.client||'';q('driveParent').value=c.parent||'';q('pickerKey').value=c.key||'';folderName=c.folder||'';}catch{}
+try{follow=JSON.parse(localStorage.getItem('lucieSuivi')||'{}')}catch{}
 restoreSession();renderDrive();
-const ready=openQueue().then(async d=>{store=d;await loadQueue();render()});ready.then(resumeTransfer,()=>{});ready.catch(()=>{q('queueEmpty').textContent='Stockage indisponible : conserve la capture et exporte-la.'});
+const ready=openQueue().then(async d=>{store=d;await loadQueue();render()});ready.then(resumeTransfer,()=>{});ready.catch(()=>{toast('Stockage indisponible : garde la capture ouverte et exporte-la.',true)});
 window.addEventListener('focus',()=>{if(!working&&store)withQueueLock(async()=>{if(!working&&await refreshState())render()}).catch(()=>{})});
 window.addEventListener('online',resumeTransfer);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState!=='visible')return;renderDrive();keepAwake();resumeTransfer()});
 let registration;
-function updateMessage(){q('updateStatus').textContent=registration?.waiting?'Mise à jour prête. Ferme toutes les fenêtres Lucie puis rouvre l’application. Les données restent conservées.':'Version installée : v0.7.0. Aucune mise à jour en attente.';}
+function updateMessage(){q('updateStatus').textContent=registration?.waiting?'Mise à jour prête. Ferme toutes les fenêtres Lucie puis rouvre l’application. Les données restent conservées.':'Tu as la dernière version connue ('+document.querySelector('.pill').textContent+').';}
 q('checkUpdate').onclick=async()=>{try{if(busy||working||transfer)throw Error('Attends la fin du traitement.');await persist();if(!registration)throw Error('Mise à jour indisponible hors HTTPS.');await registration.update();updateMessage()}catch(e){q('updateStatus').textContent=e.message}};
 if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>{registration=r;updateMessage();r.addEventListener('updatefound',()=>{const w=r.installing;w?.addEventListener('statechange',()=>{if(w.state==='installed')updateMessage()})});r.update().catch(()=>{})}).catch(()=>{q('updateStatus').textContent='Mode hors ligne indisponible. Réessaie avec Internet.'});
 })();

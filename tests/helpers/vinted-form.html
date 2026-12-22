@@ -1,0 +1,27 @@
+<!doctype html><meta charset="utf-8"><title>Nouvelle annonce</title><link rel="icon" href="data:,">
+<!-- Faux formulaire Vinted : mêmes repères que ceux lus par dom.js. La couleur est un choix multiple :
+     son menu reste ouvert après un choix, et ne se ferme que par un appui en dehors. -->
+<div role="dialog" id="cookies">Cookies <button type="button" onclick="cookieClicks++">Bleu</button></div>
+<input type="file" name="photos" multiple><div id="previews"></div>
+<input id="title"><textarea id="description"></textarea><input id="price">
+<div id="fields"></div><div id="portal"></div>
+<input type="radio" name="pack" id="package_type_selector_1"><label for="package_type_selector_1">Petit</label>
+<button type="button" onclick="published++">Ajouter</button>
+<script>
+window.cookieClicks=0;window.published=0;
+const CHOICES={category:null,brand:['Schott','Levis'],size:['M','L'],condition:['Très bon état','Bon état'],color:['Bleu','Noir'],material:['Coton','Cuir']},TREE={Hommes:{'Vêtements':{Manteaux:{}}}};
+const byOutside=new Set(['color','material']);let open=null;
+const close=()=>{if(!open)return;document.getElementById(open).setAttribute('aria-expanded','false');open=null;portal.replaceChildren();};
+function pick(id,text){const v=document.querySelector(`#${id} [data-testid]`);v.textContent=text;}
+function show(id,list,choose){portal.innerHTML='<div role="listbox"></div>';for(const text of list){const o=document.createElement('div');o.setAttribute('role','option');o.textContent=text;o.onclick=e=>{e.stopPropagation();choose(text);};portal.firstChild.append(o);}}
+for(const id of Object.keys(CHOICES)){
+  const c=document.createElement('div');c.id=id;c.setAttribute('aria-expanded','false');c.innerHTML=`${id} <span data-testid="${id}--value"></span>`;
+  c.onclick=e=>{e.stopPropagation();if(open===id)return close();close();open=id;c.setAttribute('aria-expanded','true');
+    if(id==='category'){const level=node=>show(id,Object.keys(node),t=>{const next=node[t];if(Object.keys(next).length)level(next);else{pick(id,t);close();}});return level(TREE);}
+    show(id,CHOICES[id],t=>{pick(id,t);if(!byOutside.has(id))close();});};
+  fields.append(c);
+}
+addEventListener('keydown',e=>{if(e.key==='Escape'&&open&&!byOutside.has(open))close();});
+document.addEventListener('click',e=>{if(!portal.contains(e.target))close();});
+document.querySelector('[name=photos]').onchange=e=>{for(const f of e.target.files){const box=document.createElement('div');box.dataset.testid='media-select-photo-'+f.name;const img=new Image();img.src=URL.createObjectURL(f);box.append(img);previews.append(box);}};
+</script>
