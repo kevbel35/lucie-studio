@@ -17,7 +17,7 @@ const ID=n=>'ordre-0123456789-'+n;
 
 test('favoris : une offre par acheteur et article, au prix des règles',async()=>{
  const log=memoryLog(),r=await prepare(log,[fav('a','1'),fav('b','1'),fav('c','9'),fav('d','2',.2),fav('e','2',99)]);
- assert.equal(r.prepared,2);assert.deepEqual(r.unlinked,[{item:'9',title:'Parka Schott bleue',who:'pseudo_c'}]);assert.equal(r.waiting,1);assert.deepEqual(r.skipped,[]);assert.equal(r.old,1);assert.deepEqual(r.others.map(o=>o.who),['pseudo_c','pseudo_d']);
+ assert.equal(r.prepared,2);assert.deepEqual(r.unlinked,[{item:'9',title:'Parka Schott bleue',who:'pseudo_c'}]);assert.equal(r.waiting,1);assert.deepEqual(r.skipped,[]);assert.equal(r.old,1);assert.deepEqual(r.others[0].best,['69','70']);assert.deepEqual(r.others.map(o=>o.who),['pseudo_c','pseudo_d']);
  const [e]=await log.list();assert.equal(e.price,36);assert.equal(e.profit,21);assert.match(e.text,/36/);assert.doesNotMatch(e.text,/Parka/);assert.match(e.ref,/^[0-9a-f]{32}$/);
  assert.equal((await prepare(log,[fav('a','1')])).prepared,0);assert.equal((await log.list()).length,2);
 });
@@ -46,6 +46,14 @@ test('liaison : « Tout arrêter » passe avant les accords, un ordre ancien est
  relay.tree.ordres={[ID(2)]:{action:'envoyer',offer:ref,price:36,createdAt:NOW},[ID(3)]:{action:'arreter',createdAt:NOW+1}};await syncRelay({relay,log,now:NOW});
  assert.match(relay.tree.resultats[ID(2)].reason,/arrêtée/);assert.equal(relay.tree.etat.state,'arrete');assert.equal((await log.list())[0].state,'prepared');
 });
+test('liaison : « Envoyer » valide et demande l’envoi, une offre déjà partie est refusée',async()=>{
+ const log=memoryLog();await prepare(log,[fav('a','1')]);const relay=fakeRelay({});await syncRelay({relay,log,now:NOW});const [ref]=Object.keys(relay.tree.offres),asked=[],askSend=key=>asked.push(key);
+ const go=async(n,extra={},now=NOW)=>{relay.tree.ordres={[ID(n)]:{action:'partir',offer:ref,price:36,createdAt:NOW,...extra}};await syncRelay({relay,log,now,askSend});return relay.tree.resultats[ID(n)];};
+ assert.match((await go(1,{price:1})).reason,/prix a changé/);assert.match((await go(2,{},NOW+16*6e4)).reason,/trop ancienne/);assert.deepEqual(asked,[]);assert.equal((await log.list())[0].state,'prepared');
+ assert.equal((await go(3,{message:'simple'})).state,'ok');const [e]=await log.list();assert.equal(e.state,'approved');assert.equal(e.message.type,'simple');assert.deepEqual(asked,[e.key]);
+ assert.equal((await go(4)).state,'ok');assert.equal(asked.length,2);assert.equal((await log.claim(e.key,NOW)).ok,true);assert.match((await go(5)).reason,/déjà traitée/);assert.equal(asked.length,2);
+ await log.stop('x',NOW);assert.equal((await go(6)).state,'refuse');
+});
 test('liaison : l’iPhone choisit un type et un jour, sinon le réglage du PC s’applique',async()=>{
  const run=async(extra,message)=>{const log=memoryLog();await prepare(log,[fav('a','1')]);const relay=fakeRelay({});await syncRelay({relay,log,now:NOW});const [ref]=Object.keys(relay.tree.offres);
   relay.tree.ordres={[ID(1)]:{action:'envoyer',offer:ref,price:36,createdAt:NOW,...extra}};await syncRelay({relay,log,message,now:NOW});assert.doesNotMatch(JSON.stringify(relay.tree),/Merci/);return {answer:relay.tree.resultats[ID(1)],entry:(await log.list())[0]};};
@@ -56,7 +64,8 @@ test('liaison : l’iPhone choisit un type et un jour, sinon le réglage du PC s
 });
 test('liaison : la lecture demandée est transmise une fois, un refus est expliqué',async()=>{
  const log=memoryLog(),relay=fakeRelay({ordres:{[ID(1)]:{action:'lire',createdAt:NOW}}}),asked=[];await syncRelay({relay,log,now:NOW,askRead:async id=>{asked.push(id);return {ok:true};}});
- await syncRelay({relay,log,now:NOW,askRead:async id=>{asked.push(id);return {ok:true};}});assert.deepEqual(asked,[ID(1)]);assert.equal(relay.tree.resultats[ID(1)].state,'ok');
+ await syncRelay({relay,log,now:NOW,askRead:async id=>{asked.push(id);return {ok:true};}});assert.deepEqual(asked,[ID(1)]);
+ relay.tree.ordres={[ID(3)]:{action:'relier',offer:'annonce-000000000009',number:'70',createdAt:NOW}};const linked=[];await syncRelay({relay,log,now:NOW,askLink:async o=>{linked.push([o.item,o.number]);return {ok:true};}});assert.deepEqual(linked,[['9','70']]);assert.equal(relay.tree.resultats[ID(1)].state,'ok');
  relay.tree.ordres={[ID(2)]:{action:'lire',createdAt:NOW}};await syncRelay({relay,log,now:NOW});assert.match(relay.tree.resultats[ID(2)].reason,/indisponible/);
 });
 test('liaison : d’anciennes règles Firebase ne bloquent pas les offres',async()=>{

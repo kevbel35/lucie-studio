@@ -17,7 +17,7 @@ let context;
   await page.waitForFunction(()=>document.getElementById('googleRedirect').value.includes('chromiumapp.org'));
   assert.equal(await page.locator('#googleRedirect').inputValue(),'https://'+id+'.chromiumapp.org/');
   const manifest=await worker.evaluate(()=>chrome.runtime.getManifest());
-  assert.equal(manifest.version,'1.1.0');assert.equal(manifest.side_panel.default_path,'atelier.html');
+  assert.equal(manifest.version,'1.2.0');assert.equal(manifest.side_panel.default_path,'atelier.html');
   assert.deepEqual(errors,[]);
   console.log('PASS real isolated MV3 installation, service worker, extension page and identity redirect');
 })().catch(error=>{console.error(error);process.exitCode=1;}).finally(async()=>{await context?.close();});

@@ -6,7 +6,7 @@ const DB='https://lucie-test-default-rtdb.europe-west1.firebasedatabase.app',KEY
 let browser;const servers=[];
 (async()=>{
   const phoneHost=await serve('/lucie-studio/',path.join(root,'dist/pages')),pcHost=await serve('/',path.join(root,'dist/publication'));servers.push(phoneHost.server,pcHost.server);
-  const tree={},requests=[],errors=[];let offline=false,refuseFollow=true,oldRules=true;
+  const tree={},requests=[],errors=[];let offline=false,refuseFollow=true,oldRules=true,rules11=true,hold=false;
   const relay=async route=>{
     const request=route.request(),url=new URL(request.url()),method=request.method(),headers={'access-control-allow-origin':'*','access-control-allow-methods':'GET, PUT, DELETE, POST','access-control-allow-headers':'*'};
     const reply=(status,value)=>route.fulfill({status,headers,contentType:'application/json',body:JSON.stringify(value)});
@@ -19,16 +19,18 @@ let browser;const servers=[];
     if(url.origin!==DB)return route.abort();
     if(url.searchParams.get('auth')!=='jeton')return reply(401,{});
     const [,top,a,b]=url.pathname.replace(/\.json$/,'').split('/');assert.equal(top,'lucie');requests.push(method+' '+a);
-    if(method==='GET')return reply(200,tree[a]??null);
+    // Only the PC reads the orders. Held back, the phone stays in its waiting state long enough to be checked.
+    if(method==='GET')return reply(200,a==='ordres'&&hold?null:tree[a]??null);
     const value=method==='DELETE'?null:request.postDataJSON();
     if(a==='suivi'&&refuseFollow)return reply(401,{});
+    if(rules11&&(value?.action==='relier'||a==='lecture'&&/"ref"/.test(JSON.stringify(value))))return reply(401,{});
     if(oldRules&&(a==='lecture'||value?.action==='lire'||a==='offres'&&/"(who|title|favAt)"/.test(JSON.stringify(value))))return reply(401,{});
     if(b){tree[a]??={};if(value===null)delete tree[a][b];else tree[a][b]=value;}else tree[a]=value;
     return reply(200,value);
   };
   browser=await launch();
   // Offers only leave between 8:00 and 22:00: give the PC a time zone where it is around noon.
-  const shift=new Date().getUTCHours()-12,pcContext=await browser.newContext({timezoneId:shift?`Etc/GMT${shift>0?'+':''}${shift}`:'UTC'}),phoneContext=await browser.newContext({viewport:{width:390,height:844},deviceScaleFactor:2,isMobile:true,hasTouch:true});
+  const shift=new Date().getUTCHours()-12,pcContext=await browser.newContext({timezoneId:shift?`Etc/GMT${shift>0?'+':''}${shift}`:'UTC'}),phoneContext=await browser.newContext({timezoneId:shift?`Etc/GMT${shift>0?'+':''}${shift}`:'UTC',viewport:{width:390,height:844},deviceScaleFactor:2,isMobile:true,hasTouch:true});
   for(const context of [pcContext,phoneContext])await context.route('**/*',relay);
   const pc=await pcContext.newPage(),phone=await phoneContext.newPage();for(const page of [pc,phone])page.on('pageerror',e=>errors.push(e.message));
 
@@ -54,7 +56,7 @@ let browser;const servers=[];
     window.fetch=async(url,o)=>{
       if(!String(url).includes('googleapis.com')||/identitytoolkit|securetoken/.test(url))return real(url,o);
       const q=new URL(url).searchParams.get('q');if(q)return new Response(JSON.stringify({files:q.startsWith('name =')?[{id:'a',parents:['d72']}]:[{id:'d72',name:'Article 72'},{id:'d73',name:'Article 73'}]}));
-      return new Response(JSON.stringify(String(url).includes('sheets')?{valueRanges:new URL(url).searchParams.getAll('ranges').length===1?[{values:[['Vinted',14]]}]:[{values:[H,line(69,'Schott','parka bleue'),line(70,'Levis','jean brut'),line(71,'Lee','chemise')]},{values:[['Numéro','Finalisée']]}]}:{user:{emailAddress:'test@example.com'}}));
+      return new Response(JSON.stringify(String(url).includes('sheets')?{valueRanges:new URL(url).searchParams.getAll('ranges').length===1?[{values:[['Vinted',14]]}]:[{values:[H,line(69,'Schott','parka bleue'),line(70,'Levis','jean brut'),line(71,'Lee','chemise'),line(74,'Zara','pull rouge')]},{values:[['Numéro','Finalisée']]}]}:{user:{emailAddress:'test@example.com'}}));
     };
   });
   const status=re=>pc.waitForFunction(s=>new RegExp(s).test(document.getElementById('status').textContent),re.source),free=()=>pc.waitForFunction(()=>!document.getElementById('messageRead').disabled);
@@ -81,7 +83,7 @@ let browser;const servers=[];
 
   await pc.locator('#relayDisconnect').click();await pc.waitForFunction(()=>document.getElementById('relayForm').hidden===false);await free();oldRules=false;await join('bon');
   await pc.waitForFunction(()=>/à jour sur l’iPhone/.test(document.getElementById('followState').textContent));
-  assert.deepEqual(Object.fromEntries(Object.entries(tree.suivi).map(([n,f])=>[n,Object.keys(f).sort().join()+':'+f.state])),{69:'at,state:ligne',70:'at,state:ligne',71:'at,state:ligne',72:'at,state:pret'});
+  assert.deepEqual(Object.fromEntries(Object.entries(tree.suivi).map(([n,f])=>[n,Object.keys(f).sort().join()+':'+f.state])),{69:'at,state:ligne',70:'at,state:ligne',71:'at,state:ligne',74:'at,state:ligne',72:'at,state:pret'});
   await pc.locator('[data-go="offers"]').click();
   await phone.goto(phoneHost.origin+'/lucie-studio/');await phone.evaluate(()=>window.draftReady);
   assert.equal(requests.filter(r=>r==='GET offres').length,0);await phone.locator('.studio-nav button',{hasText:'Offres'}).click();
@@ -95,36 +97,47 @@ let browser;const servers=[];
   assert.equal(await phone.locator('.offer').count(),2);assert.doesNotMatch(await phone.evaluate(()=>JSON.stringify(localStorage)),/"bon"/);
   // Lecture demandée depuis l’iPhone : le PC ouvre Vinted, répond, et l’iPhone voit qui a mis l’article en favori.
   const readSays=re=>phone.waitForFunction(s=>new RegExp(s).test(document.getElementById('offersReadState').textContent),re.source,{timeout:40000}),ask=()=>phone.locator('#offersRead').click();
-  await pc.evaluate(()=>{favs.push(['4545','504','Pull Zara rouge']);});await ask();await readSays(/Lecture demandée/);assert.equal(await phone.locator('#offersRead').isDisabled(),true);
+  await pc.evaluate(()=>{favs.push(['4545','504','Pull Zara rouge']);});hold=true;await ask();await readSays(/Lecture demandée/);assert.equal(await phone.locator('#offersRead').isDisabled(),true);hold=false;
   await readSays(/moins de 2 minutes/);await pc.evaluate(()=>{const real=Date.now;Date.now=()=>real()+121e3;});
-  await ask();await readSays(/2 à valider, 1 à relier sur le PC/);assert.equal(tree.lecture.state,'ok');assert.equal(await phone.locator('#offersRead').isDisabled(),false);
+  await ask();await readSays(/2 à valider, 1 à relier/);assert.equal(tree.lecture.state,'ok');assert.equal(await phone.locator('#offersRead').isDisabled(),false);
   await phone.locator('.offer',{hasText:'camille · favori du'}).getByText('Annonce : Parka Schott bleue').waitFor();
   await phone.locator('#offersOthers summary').click();assert.match(await phone.locator('#offersOthers').textContent(),/1 favori sans offrePull Zara rougelou_45 · À relier/);
-  assert.doesNotMatch(JSON.stringify(tree),/4242|4343|4545|Bonjour|"50[1-4]"/);assert.ok(await phone.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  // Règles republiées : l’annonce se relie depuis l’iPhone, le PC garde le lien et prépare l’offre.
+  rules11=false;assert.equal(await phone.locator('#offersLinks').isHidden(),true);await pc.evaluate(()=>{const real=Date.now;Date.now=()=>real()+121e3;});await ask();
+  const link=phone.locator('#offersLinks .offer',{hasText:'Pull Zara rouge'});await link.waitFor({timeout:40000});assert.deepEqual(await link.locator('option').allTextContents(),['Choisis l’article…','74 · Zara — pull rouge','69 · Schott — parka bleue','70 · Levis — jean brut','71 · Lee — chemise']);
+  if(process.env.SHOTS)await phone.screenshot({path:process.env.SHOTS+'/offers-phone-links.png',fullPage:true});
+  assert.equal(await link.getByRole('button').isDisabled(),true);await link.locator('select').selectOption('74');await phone.evaluate(()=>document.getElementById('offersRefresh').click());await phone.waitForTimeout(500);assert.equal(await link.locator('select').inputValue(),'74','a refresh keeps the choice');
+  await link.getByRole('button').click();await phone.locator('.offer',{hasText:'lou_45 · favori du'}).waitFor({timeout:40000});await phone.locator('#offersLinks').waitFor({state:'hidden'});
+  assert.equal(await pc.evaluate(()=>store.lucieVintedLinks['504']),'74');assert.equal(await pc.locator('#messageLinks li').count(),0);
+  assert.doesNotMatch(JSON.stringify(tree),/4242|4343|4545|Bonjour/);assert.ok(await phone.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await pc.evaluate(()=>{favs.pop();opened.splice(1);closings=1;});
   if(process.env.SHOTS)await phone.screenshot({path:process.env.SHOTS+'/offers-phone-read.png',fullPage:true});
+  const accept=d=>d.accept();
   // Type de message et jour de dépôt : jamais le texte dans le relais.
   await phone.locator('#offersMessage summary').click();await phone.locator('#offersType').selectOption('rapide');await phone.locator('#offersPreview').getByText('Je dépose des colis').waitFor();
   const offer=n=>phone.locator('.offer',{hasText:'Article '+n});
   await phone.locator('#offersDay').selectOption({index:2});await phone.locator('#offersPreview').getByText('colis demain').waitFor();
   if(process.env.SHOTS)await phone.screenshot({path:process.env.SHOTS+'/offers-phone.png'});
-  await offer(69).getByRole('button',{name:/^Valider/}).click();assert.equal(await phone.evaluate(()=>JSON.parse(localStorage.getItem('lucieSuivi'))[72].state),'pret');await offer(69).getByText('En attente du PC').waitFor();
+  hold=true;phone.once('dialog',d=>d.dismiss());await offer(69).getByRole('button',{name:/^Envoyer/}).click();assert.deepEqual(tree.ordres??{},{});phone.once('dialog',d=>{assert.match(d.message(),/36,00\s€ à camille sur Vinted/);d.accept();});await offer(69).getByRole('button',{name:/^Envoyer/}).click();assert.equal(await phone.evaluate(()=>JSON.parse(localStorage.getItem('lucieSuivi'))[72].state),'pret');await offer(69).getByText('En attente du PC').waitFor();
   await offer(70).getByRole('button',{name:/^Ignorer/}).click();await offer(70).getByText('En attente du PC').waitFor();
-  assert.deepEqual(Object.values(tree.ordres).map(o=>o.action).sort(),['envoyer','ignorer']);assert.equal(Object.values(tree.ordres).find(o=>o.action==='envoyer').message,'rapide');
+  assert.deepEqual(Object.values(tree.ordres).map(o=>o.action).sort(),['ignorer','partir']);assert.equal(Object.values(tree.ordres).find(o=>o.action==='partir').message,'rapide');
   // La demande survit à une fermeture de l’appli avant la réponse du PC.
-  await phone.reload();await phone.evaluate(()=>window.draftReady);await phone.locator('.studio-nav button',{hasText:'Offres'}).click();await offer(69).getByText('En attente du PC').waitFor();
-  await pc.locator('#messageList li').filter({hasText:'Validée'}).waitFor({timeout:30000});await menu('offersRefresh');
-  await offer(69).getByText('Validée. Pas encore envoyée sur Vinted.').waitFor();await offer(70).getByText('Ignorée.').waitFor();assert.deepEqual(tree.ordres,{});
-  // Validée ne veut pas dire envoyée : l’envoi automatique est désactivé au départ.
-  assert.equal(await pc.locator('#messageAuto').isChecked(),false);assert.equal(vinted,null);
-  await free();await pc.getByRole('button',{name:/^Envoyer sur Vinted/}).click();await status(/Offre envoyée sur Vinted : article #69/);await pc.bringToFront();
+  await phone.reload();await phone.evaluate(()=>window.draftReady);await phone.locator('.studio-nav button',{hasText:'Offres'}).click();await offer(69).getByText('En attente du PC').waitFor();hold=false;
+  // Un seul geste sur l’iPhone : le PC valide et envoie, sans clic ici et sans l’envoi automatique.
+  assert.equal(await pc.locator('#messageAuto').isChecked(),false);
+  await status(/Offre envoyée sur Vinted : article #69/);await pc.bringToFront();
   assert.deepEqual(await vinted.evaluate(()=>sentOffers),[36]);assert.deepEqual(vintedErrors,[]);const texts=await vinted.evaluate(()=>sentTexts);assert.equal(texts.length,1);assert.match(texts[0],/^Bon(jour|soir) 😊 Merci pour votre favori ! Je dépose des colis demain, /);assert.doesNotMatch(texts[0],/Parka|camille/);assert.doesNotMatch(JSON.stringify(tree),/Merci/);assert.match(await pc.evaluate(()=>opened[1]),/want_it\?receiver_id=4242&item_id=501$/);
-  await pc.locator('#messageList li').filter({hasText:'Envoyée'}).waitFor();await menu('offersRefresh');await offer(69).getByText('Envoyée sur Vinted.').waitFor();
-  // Envoi automatique : l’accord donné ensuite sur l’iPhone suffit.
+  await pc.locator('#messageList li').filter({hasText:'Envoyée'}).waitFor();await menu('offersRefresh');await offer(69).getByText('Envoyée sur Vinted.').waitFor();await offer(70).getByText('Ignorée.').waitFor();assert.deepEqual(tree.ordres,{});
+  // Validée sur le PC, elle n’est pas envoyée ; l’iPhone peut la faire partir. Une panne avant le clic est expliquée.
+  await free();await pc.getByRole('button',{name:'Valider : article 74'}).click();await status(/Rien n’est parti/);await offer(74).getByText('Validée. Pas encore envoyée').waitFor({timeout:40000});assert.equal(await pc.evaluate(()=>opened.length),2);
+  await pc.evaluate(()=>{window.keep=chrome.tabs.create;chrome.tabs.create=async()=>{throw Error('Onglet refusé.');};});phone.on('dialog',accept);await offer(74).getByRole('button',{name:/^Envoyer/}).click();await offer(74).getByText('Pas envoyée : Onglet refusé.').waitFor({timeout:40000});
+  await pc.evaluate(()=>{chrome.tabs.create=keep;});await free();await offer(74).getByRole('button',{name:/^Envoyer/}).click();await offer(74).getByText('Envoyée sur Vinted.').waitFor({timeout:40000});phone.off('dialog',accept);
+  assert.deepEqual(await vinted.evaluate(()=>sentOffers),[36]);await pc.bringToFront();await pc.evaluate(()=>{opened.pop();closings--;});
+  // Envoi automatique : l’accord donné ensuite suffit.
   await free();await pc.evaluate(()=>{favs.push(['4444','503','Chemise Lee']);});await pc.locator('#messageRead').click();await status(/3 favori\(s\) lu/);await free();
   await pc.locator('#messageLinks select').selectOption('71');await pc.locator('#messageLinks button').click();await status(/reliée à l’article #71/);await free();
   await phone.locator('#offersMessage summary').click();await phone.locator('#offersType').selectOption('');await pc.locator('#messageOptions summary').click();await pc.locator('#messageType').selectOption('simple');
-  await pc.locator('#messageAuto').check();await pc.waitForFunction(()=>/3 offre\(s\) visibles/.test(document.getElementById('relayState').textContent));await menu('offersRefresh');await offer(71).getByRole('button',{name:/^Valider/}).click();
+  await pc.locator('#messageAuto').check();await pc.waitForFunction(()=>/4 offre\(s\) visibles/.test(document.getElementById('relayState').textContent));await menu('offersRefresh');await pc.getByRole('button',{name:'Valider : article 71'}).click();
   await status(/Offre envoyée sur Vinted : article #71/);await pc.bringToFront();assert.deepEqual(await vinted.evaluate(()=>sentOffers),[36]);assert.match(await pc.evaluate(()=>opened.at(-1)),/receiver_id=4444&item_id=503$/);
   assert.match((await vinted.evaluate(()=>sentTexts))[0],/petite offre/);
   await pc.locator('#messageAuto').uncheck();

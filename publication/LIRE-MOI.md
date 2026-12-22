@@ -40,9 +40,11 @@ La base des fiches n’a pas changé de forme : revenir aux fichiers précédent
 « Lire mes favoris » prépare une offre par favori. Rien ne part sans ta validation, sur le PC ou l’iPhone.
 
 - Depuis l’iPhone, onglet Offres, le même bouton demande la lecture au PC. Lucie doit y être ouverte dans Chrome, connectée à Google et à Vinted. Le PC attend 2 minutes entre deux lectures et refuse une demande de plus de 15 minutes. Il faut avoir republié les règles Firebase.
-- « Favoris sans offre » donne la raison de chacun : à relier sur le PC, trop récent, vendu, même acheteur. Les favoris de plus de 3 jours ne sont pas repris.
+- « Favoris sans offre » donne la raison de chacun : trop récent, vendu, même acheteur. Les favoris de plus de 3 jours ne sont pas repris.
+- « Annonces à relier », sur l’iPhone ou le PC : choisis l’article du suivi qui correspond à l’annonce. Le lien est gardé sur le PC et l’offre est préparée aussitôt. Pour cela, l’iPhone reçoit le numéro, le nom et le prix des articles en vente.
 
 - « Envoyer sur Vinted » ouvre la conversation, vérifie la personne, l’annonce et le prix, puis envoie l’offre une seule fois. Le message choisi dans le menu part juste après.
+- Sur l’iPhone, « Envoyer » demande une confirmation, puis le PC envoie l’offre tout de suite. Lucie doit être ouverte dans Chrome. La demande ne vaut que 15 minutes ; si l’envoi est bloqué, la raison s’affiche sur l’offre.
 - La case « Envoyer sans autre clic » (désactivée au départ) fait partir seules les offres validées ensuite. Lucie doit être ouverte dans Chrome sur le PC.
 - Limites : 4 personnes par jour, entre 8 h et 22 h, accord valable 2 heures. Une offre « à vérifier » n’est jamais renvoyée.
 - Les conditions de Vinted interdisent les robots externes : cet envoi comporte un risque pour ton compte.

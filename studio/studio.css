@@ -145,3 +145,4 @@ details summary{cursor:pointer;font-weight:650}.driveState{padding-left:12px;bor
 /* Lecture des favoris demandée depuis l’iPhone. */
 #offersReading{margin-bottom:14px}#offersPanel #offersReadState{margin:8px 0 0}#offersPanel .offer .mini{margin:2px 0 0}.offer .who{margin-top:8px;font-size:15px;font-weight:620}
 #offersOthers{padding:4px 14px;background:var(--panel);border:1px solid var(--line);border-radius:14px}#offersOthers ul{margin:0;padding:0;list-style:none}#offersOthers li{padding:10px 0;border-top:1px solid var(--line);font-size:14px;overflow-wrap:anywhere}#offersOthers li p{margin:3px 0 0;color:var(--muted)}
+#offersLinks{margin-bottom:14px}#offersLinks h2{margin:0 0 2px;font-size:17px}#offersLinks .row select{flex:2;min-width:0}#offersLinks strong{overflow-wrap:anywhere}

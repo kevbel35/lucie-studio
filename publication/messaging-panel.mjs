@@ -1,7 +1,7 @@
 // Section « Favoris » du panneau : lecture, correspondance des articles, validation et liaison avec l’iPhone.
 import {favourites} from './inbox.mjs';
 import {createSendLog,openSendStore} from './send-log.mjs';
-import {createRelay,relayConfig,pairingCode,publicReading,READ_LIFE} from './relay.mjs';
+import {createRelay,relayConfig,pairingCode,publicArticles,publicReading,READ_LIFE} from './relay.mjs';
 import {prepareFavourites,suggestNumbers,syncRelay,expired,DEFAULT_MESSAGE} from './messaging.mjs';
 import {HOURS_NOTE,SEND_HOURS,sendingNow,MESSAGE_TYPES,chosenDay,dateOf,depositDays,messageText,messageType} from './offer-messages.mjs';
 import {checkArticle,deliver,offerURL,vintedPage} from './delivery.mjs';
@@ -36,8 +36,8 @@ export async function mountMessaging({api,$,el,run,runVinted,status,sheet,pictur
  const links=saved.lucieVintedLinks||{};let found=[],last=null,relay=null,timer=null,syncing=false,auto=saved.lucieAutoSend||0,message=saved.lucieMessage||{type:'rapide',day:null,on:null};
  const blocked=new Map();
  // Lecture demandée par l’iPhone, dernière lecture, et heure avant laquelle les détails ne sont pas renvoyés (anciennes règles).
- let asked=null,readAt=0,plainUntil=0;
- const enrich=e=>{if(e.who)return e;const f=found.find(f=>f.buyer===e.buyer&&f.item===e.item);return f?{...e,who:f.who,title:f.title,favAt:f.at}:e;};
+ let asked=null,readAt=0,plainUntil=0,shared={},linked=false;const toSend=new Map();
+ const enrich=e=>{if(blocked.has(e.key)&&e.state==='approved')e={...e,note:blocked.get(e.key)};if(e.who)return e;const f=found.find(f=>f.buyer===e.buyer&&f.item===e.item);return f?{...e,who:f.who,title:f.title,favAt:f.at}:e;};
  const memory={get:async()=>(await api.storage.local.get('lucieRelayToken')).lucieRelayToken||null,set:value=>value?api.storage.local.set({lucieRelayToken:value}):api.storage.local.remove('lucieRelayToken')};
  const button=(text,label,action,main=false)=>{const b=el('button',text,'btn'+(main?' primary':''));b.type='button';b.setAttribute('aria-label',label);b.onclick=()=>run(action);return b;};
  // Envoyer ouvre un onglet Vinted : jamais pendant qu’un formulaire se remplit.
@@ -63,9 +63,9 @@ export async function mountMessaging({api,$,el,run,runVinted,status,sheet,pictur
    const head=el('div',undefined,'offer'),what=el('div',undefined,'what'),price=el('div',undefined,'price');
    price.append(el('strong',euros(e.price)),el('s',euros(e.shown)));what.append(LucieUI.numberTag(e.number),el('span',e.name,'name'),price,el('p','Il te reste '+euros(e.profit),'left'));head.append(picture(e.number),what);item.append(head);
    if(e.who||e.favAt)item.append(el('p',(e.who||'Pseudo non lu')+(e.favAt?' · favori du '+moment(e.favAt):''),'who'));if(e.title)item.append(el('p','Annonce : '+e.title));
-   if(state!=='prepared')item.append(el('p',(STATES[state]||state)+(state==='approved'?' (accord valable jusqu’à '+hour(e.approvedAt+SEND_HOURS.approval*36e5)+')':'')+(e.note?' · '+e.note:'')));else if(e.note)item.append(el('p',e.note));
+   if(state!=='prepared')item.append(el('p',(STATES[state]||state)+(state==='approved'?' (accord valable jusqu’à '+hour(e.approvedAt+SEND_HOURS.approval*36e5)+')':'')+(e.note&&state!=='approved'?' · '+e.note:'')));else if(e.note)item.append(el('p',e.note));
    if(state==='approved'){const said=messageText(e.message||DEFAULT_MESSAGE);item.append(el('p',!said.ok?said.reason:said.text?'« '+said.text+' »':'Sans message.'));}
-   if(state==='approved'&&blocked.has(e.key))item.append(el('p','Pas envoyée : '+blocked.get(e.key)));
+   if(state==='approved'&&e.note)item.append(el('p','Pas envoyée : '+e.note));
    if(state==='prepared'){
     const row=el('div',undefined,'row');
     row.append(button('Ignorer','Ignorer : article '+e.number,async()=>{await log.cancel(e.key);await render();status('Offre ignorée.');sync();}),
@@ -87,7 +87,7 @@ export async function mountMessaging({api,$,el,run,runVinted,status,sheet,pictur
    select.append(none,...suggestNumbers(title,sheet().rows).map(r=>{const o=el('option',`#${r.number} · ${r.name}`);o.value=r.number;return o;}));
    li.append(el('strong',title||'Annonce '+item),...(who?[el('p','Favori de '+who)]:[]),select,button('Confirmer','Confirmer l’article : '+title,async()=>{
     if(!select.value)throw Error('Choisis d’abord l’article correspondant.');
-    links[item]=select.value;await api.storage.local.set({lucieVintedLinks:links});await prepare();status(`Annonce reliée à l’article #${select.value}.`);
+    const number=select.value;links[item]=number;await api.storage.local.set({lucieVintedLinks:links});const ready=await prepare();status(`Annonce reliée à l’article #${number}.`);share(ready);
    }));return li;
   }));
   $('messageLinksTitle').hidden=!last?.unlinked.length;
@@ -115,21 +115,54 @@ export async function mountMessaging({api,$,el,run,runVinted,status,sheet,pictur
   const next=(await log.list()).filter(e=>e.kind==='favori'&&e.state==='approved'&&e.approvedAt>=auto&&!expired(e)&&!blocked.has(e.key)).sort((a,b)=>a.approvedAt-b.approvedAt)[0];
   if(next)await runVinted(()=>send(next),true);
  }
+ // Envoi demandé sur l’iPhone, un par tour de liaison, comme un clic sur « Envoyer sur Vinted ».
+ const askSend=(key,now)=>{blocked.delete(key);toSend.set(key,now);};
+ async function sendAsked(){
+  for(const [key,at] of toSend){
+   const entry=(await log.list()).find(e=>e.key===key);
+   if(entry?.state!=='approved'){toSend.delete(key);continue;}
+   if(Date.now()-at>READ_LIFE){toSend.delete(key);blocked.set(key,'Le PC était occupé. Touche Envoyer à nouveau.');continue;}
+   await runVinted(()=>{toSend.delete(key);return send(entry);},true);return;
+  }
+ }
  async function prepare(){
   const {rows,at}=sheet();last=await prepareFavourites({favourites:found,links,rows,sheetAt:at,log});
   const pending=(await log.list()).filter(e=>e.kind==='favori'&&e.state==='prepared'&&!expired(e)).length;
   $('messageSummary').textContent=`${pending} offre(s) à valider`+(last.unlinked.length?` · ${last.unlinked.length} annonce(s) à relier`:'')+(last.waiting?` · ${last.waiting} favori(s) trop récent(s), réessaie dans 30 minutes`:'');
   $('messageSkipped').replaceChildren(...last.skipped.map(s=>el('li',`#${s.number}${s.who?' · '+s.who:''} · ${s.reason}`)));await render();return pending;
  }
+ // Des règles Firebase plus anciennes refusent les annonces à relier : le reste du compte rendu part quand même.
+ async function report(value){
+  for(const links of [true,false])try{return await relay?.write('lecture',publicReading(value,links));}catch(e){if(!/refusé/.test(e.message))return;}
+ }
+ async function share(ready){
+  await sync();if(!relay||!shared.at)return;
+  if(last.unlinked.length)await relay.write('articles',publicArticles(suggestNumbers('',sheet().rows))).catch(()=>{});
+  await report({...shared,ready,unlinked:last.unlinked.length,waiting:last.waiting,old:last.old,others:last.others});
+ }
+ // L’iPhone choisit l’article d’une annonce lue ici. Le lien est gardé tout de suite, l’offre suit au tour de liaison.
+ async function askLink({item,number}){
+  if(links[item])return links[item]===number?{ok:true}:{ok:false,reason:`Annonce déjà reliée à l’article ${links[item]}.`};
+  if(!last?.unlinked.some(x=>x.item===item))return {ok:false,reason:'Relance d’abord « Lire mes favoris ».'};
+  if(!suggestNumbers('',sheet().rows).some(r=>r.number===number))return {ok:false,reason:`L’article ${number} n’est plus en vente dans ton suivi.`};
+  links[item]=number;await api.storage.local.set({lucieVintedLinks:links});linked=true;return {ok:true};
+ }
+ async function prepareLinked(){
+  if(!linked)return;
+  await runVinted(async()=>{
+   linked=false;
+   // Prix relus avant de proposer. Sans Google, le contrôle « suivi trop ancien » bloque l’offre et le dit.
+   await sheet().refresh().catch(()=>{});await share(await prepare());
+  },true);
+ }
  async function readFavourites(order=null){
-  const report=value=>relay?.write('lecture',publicReading({order,at:Date.now(),...value})).catch(()=>{});
   try{
    // Un suivi trop ancien ferait proposer un article déjà vendu.
    await sheet().refresh();status('Lecture de tes notifications Vinted…');
    const read=favourites(await readNotifications(api));found=read.items;readAt=Date.now();const ready=await prepare();
-   plainUntil=0;await sync();await report({ready,unlinked:last.unlinked.length,waiting:last.waiting,old:last.old,unreadable:read.unreadable,others:last.others});
+   plainUntil=0;shared={order,at:readAt,unreadable:read.unreadable};await share(ready);
    status(`${found.length} favori(s) lu(s)${read.unreadable?`, ${read.unreadable} à regarder toi-même`:''}${last.old?`, dont ${last.old} de plus de 3 jours non repris`:''}. Rien n’a été envoyé.`);
-  }catch(e){await report({error:e.message||String(e)});throw e;}
+  }catch(e){await report({order,at:Date.now(),error:e.message||String(e)});throw e;}
  }
  $('messageRead').onclick=()=>runVinted(()=>readFavourites());
  // L’iPhone demande, ce PC lit : une seule lecture à la fois, et jamais en rafale.
@@ -160,10 +193,10 @@ export async function mountMessaging({api,$,el,run,runVinted,status,sheet,pictur
   clearTimeout(timer);if(syncing)return;
   if(!relay){if(auto){timer=setTimeout(sync,EVERY);await sendNext();}return;}
   syncing=true;const current=relay;
-  try{const r=await syncRelay({relay:current,log,message,askRead,enrich,details:Date.now()>=plainUntil});if(!r.details&&Date.now()>=plainUntil)plainUntil=Date.now()+36e5;if(current===relay){tell(`iPhone relié · ${r.offers} offre(s) visibles${r.details?'':' sans le pseudo, republie les règles Firebase'} · ${new Date().toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'})}`);if(r.orders)await render();await sendFollow(current);}}
+  try{const r=await syncRelay({relay:current,log,message,askRead,askLink,askSend,enrich,details:Date.now()>=plainUntil});if(!r.details&&Date.now()>=plainUntil)plainUntil=Date.now()+36e5;if(current===relay){tell(`iPhone relié · ${r.offers} offre(s) visibles${r.details?'':' sans le pseudo, republie les règles Firebase'} · ${new Date().toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'})}`);if(r.orders)await render();await sendFollow(current);}}
   catch(e){if(current===relay){tell(e.message);if(!await memory.get()){relay=null;show();tell(e.message);}}}
   finally{syncing=false;if(relay||auto)timer=setTimeout(sync,EVERY);}
-  await readAsked();await sendNext();
+  await sendAsked();await readAsked();await prepareLinked();await sendNext();
  }
  $('messageAuto').checked=Boolean(auto);
  $('messageAuto').onchange=async()=>{auto=$('messageAuto').checked?Date.now():0;await api.storage.local.set({lucieAutoSend:auto});status(auto?'Envoi automatique activé pour les prochaines offres validées.':'Envoi automatique désactivé.');sync();};
