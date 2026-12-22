@@ -1,0 +1,93 @@
+// Offers from end to end: packaged extension and packaged phone app share one in-memory relay.
+// Chrome APIs, Google, Vinted and Firebase are mocked; nothing leaves this machine.
+const path=require('node:path'),assert=require('node:assert/strict');
+const {root,serve,launch}=require('./helpers/browser.cjs');
+const DB='https://lucie-test-default-rtdb.europe-west1.firebasedatabase.app',KEY='k'.repeat(39);
+let browser;const servers=[];
+(async()=>{
+  const phoneHost=await serve('/lucie-studio/',path.join(root,'dist/pages')),pcHost=await serve('/',path.join(root,'dist/publication'));servers.push(phoneHost.server,pcHost.server);
+  const tree={},requests=[],errors=[];let offline=false;
+  const relay=async route=>{
+    const request=route.request(),url=new URL(request.url()),method=request.method(),headers={'access-control-allow-origin':'*','access-control-allow-methods':'GET, PUT, DELETE, POST','access-control-allow-headers':'*'};
+    const reply=(status,value)=>route.fulfill({status,headers,contentType:'application/json',body:JSON.stringify(value)});
+    if([phoneHost.origin,pcHost.origin].includes(url.origin))return route.continue();
+    if(method==='OPTIONS')return route.fulfill({status:204,headers});
+    if(offline)return route.abort();
+    if(url.host==='identitytoolkit.googleapis.com'){const d=request.postDataJSON();return d.password==='bon'?reply(200,{idToken:'jeton',refreshToken:'suite',expiresIn:'3600',localId:'kevin'}):reply(400,{});}
+    if(url.host==='securetoken.googleapis.com')return reply(200,{id_token:'jeton',refresh_token:'suite',expires_in:'3600',user_id:'kevin'});
+    if(url.origin!==DB)return route.abort();
+    if(url.searchParams.get('auth')!=='jeton')return reply(401,{});
+    const [,top,a,b]=url.pathname.replace(/\.json$/,'').split('/');assert.equal(top,'lucie');requests.push(method+' '+a);
+    if(method==='GET')return reply(200,tree[a]??null);
+    const value=method==='DELETE'?null:request.postDataJSON();
+    if(b){tree[a]??={};if(value===null)delete tree[a][b];else tree[a][b]=value;}else tree[a]=value;
+    return reply(200,value);
+  };
+  browser=await launch();
+  const pcContext=await browser.newContext(),phoneContext=await browser.newContext({viewport:{width:390,height:844},deviceScaleFactor:2,isMobile:true,hasTouch:true});
+  for(const context of [pcContext,phoneContext])await context.route('**/*',relay);
+  const pc=await pcContext.newPage(),phone=await phoneContext.newPage();for(const page of [pc,phone])page.on('pageerror',e=>errors.push(e.message));
+
+  await pc.addInitScript(()=>{
+    const store=JSON.parse(sessionStorage.getItem('store')||'{}'),keep=()=>sessionStorage.setItem('store',JSON.stringify(store));
+    window.store=store;window.opened=[];window.closings=0;
+    const stamp=ms=>{const d=new Date(ms),p=n=>String(n).padStart(2,'0');return `${p(d.getDate())}/${p(d.getMonth()+1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;};
+    const fav=(buyer,item,title)=>({href:`/inbox/want_it?receiver_id=${buyer}&item_id=${item}`,text:`camille a ajouté ton article ${title} à ses favoris.`,time:stamp(Date.now()-2*36e5)});
+    window.chrome={
+      storage:{local:{get:async keys=>Object.fromEntries((typeof keys==='string'?[keys]:keys).map(k=>[k,store[k]])),set:async values=>{Object.assign(store,values);keep();},remove:async keys=>{for(const k of [].concat(keys))delete store[k];keep();}}},
+      identity:{getRedirectURL:()=>'https://test.chromiumapp.org/',launchWebAuthFlow:async({url})=>{const u=new URL(url);return 'https://test.chromiumapp.org/#access_token=test&expires_in=3600&token_type=Bearer&state='+u.searchParams.get('state')+'&scope='+encodeURIComponent(u.searchParams.get('scope'));}},
+      tabs:{query:async()=>[],onActivated:{addListener(){}},onUpdated:{addListener(){}},onRemoved:{addListener(){}},create:async o=>{opened.push(o.url);return {id:9};},remove:async()=>{closings++;}},
+      scripting:{executeScript:async o=>o.files?[{}]:[{result:{ok:true,data:[fav('4242','501','Parka Schott bleue'),fav('4343','502','Jean Levis brut')]}}]}
+    };
+    const real=window.fetch,H=['Numéro','Marque','Article / lot','Coût d’achat (€)','Brouillon prêt','Prix annoncé (€)','Date de mise en ligne','En ligne sur Vinted','En ligne sur eBay','Vendu','Date de vente','Prix de vente (€)','Date d’encaissement','Retour / annulation','Montant remboursé (€)','Date de remboursement','Contrôle','Date publication Vinted'];
+    const line=(n,brand,name)=>[n,brand,name,15,true,40,46300,true,false,false,'','','','','','','',46300];
+    window.fetch=async(url,o)=>{
+      if(!String(url).includes('googleapis.com')||/identitytoolkit|securetoken/.test(url))return real(url,o);
+      return new Response(JSON.stringify(String(url).includes('sheets')?{valueRanges:new URL(url).searchParams.getAll('ranges').length===1?[{values:[['Vinted',14]]}]:[{values:[H,line(69,'Schott','parka bleue'),line(70,'Levis','jean brut')]},{values:[['Numéro','Finalisée']]}]}:{user:{emailAddress:'test@example.com'}}));
+    };
+  });
+  const status=re=>pc.waitForFunction(s=>new RegExp(s).test(document.getElementById('status').textContent),re.source),free=()=>pc.waitForFunction(()=>!document.getElementById('messageRead').disabled);
+  await pc.goto(pcHost.origin+'/atelier.html');await pc.waitForFunction(()=>document.getElementById('messageRead').onclick);
+  await pc.locator('#messageRead').click();await status(/Session Google absente/);assert.deepEqual(await pc.evaluate(()=>opened),[]);
+  await pc.evaluate(()=>{document.getElementById('googleClient').value='test.apps.googleusercontent.com';document.getElementById('googleConnect').click();});await pc.waitForFunction(()=>/Connecté à Google/.test(document.getElementById('googleState').textContent));await free();
+  await pc.locator('#messageRead').click();await status(/2 favori\(s\) lu/);await free();
+  assert.deepEqual(await pc.evaluate(()=>[opened,closings]),[['https://www.vinted.fr/member/notifications'],1]);assert.equal(await pc.locator('#messageLinks li').count(),2);assert.equal(await pc.locator('#messageList li').count(),0);
+  for(const [title,number] of [['Parka Schott bleue','69'],['Jean Levis brut','70']]){
+    const row=pc.locator('#messageLinks li',{hasText:title});assert.match(await row.locator('option').nth(1).textContent(),new RegExp('^#'+number));
+    await row.locator('select').selectOption(number);await row.locator('button').click();await status(new RegExp('reliée à l’article #'+number));await free();
+  }
+  assert.equal(await pc.locator('#messageList li').count(),2);assert.match(await pc.locator('#messageList').textContent(),/36\s€ au lieu de 40\s€/);
+  // Liaison du PC : mauvais mot de passe, puis le bon ; il n’est jamais gardé.
+  await pc.locator('#relayPanel summary').click();
+  const join=async password=>{await pc.locator('#relayURL').fill(DB+'/');await pc.locator('#relayKey').fill(KEY);await pc.locator('#relayMail').fill('test@example.com');await pc.locator('#relayPassword').fill(password);await pc.locator('#relayConnect').click();};
+  await join('faux');await status(/mot de passe refusé/);await free();await join('bon');await pc.waitForFunction(()=>/2 offre\(s\) visibles/.test(document.getElementById('relayState').textContent));
+  assert.doesNotMatch(await pc.evaluate(()=>JSON.stringify(store)),/"bon"|faux/);assert.doesNotMatch(JSON.stringify(tree),/4242|4343|Bonjour|camille/);
+  if(process.env.SHOTS){await pc.setViewportSize({width:360,height:1000});await pc.locator('#messagePanel').screenshot({path:process.env.SHOTS+'/offers-pc.png'});assert.ok(await pc.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'horizontal overflow');}
+
+  await phone.goto(phoneHost.origin+'/lucie-studio/');await phone.evaluate(()=>window.draftReady);
+  assert.equal(requests.filter(r=>r==='GET offres').length,0);await phone.locator('.studio-nav button',{hasText:'Offres'}).click();
+  assert.equal(await phone.locator('#queuePanel').isHidden(),true);
+  if(process.env.SHOTS)await phone.screenshot({path:process.env.SHOTS+'/offers-phone-link.png'});
+  const code=await pc.evaluate(async([databaseURL,apiKey])=>(await import('./relay.mjs')).pairingCode({databaseURL,apiKey}),[DB,KEY]);
+  const pair=async(text,password)=>{await phone.locator('#offersCode').fill(text);await phone.locator('#offersMail').fill('test@example.com');await phone.locator('#offersPassword').fill(password);await phone.locator('#offersForm button').click();};
+  const says=re=>phone.waitForFunction(s=>new RegExp(s).test(document.getElementById('offersState').textContent),re.source);
+  await pair('LUCIE1.abc','bon');await says(/Code de liaison incorrect/);await pair(code,'bon');await says(/PC joignable/);
+  assert.equal(await phone.locator('.offer').count(),2);assert.doesNotMatch(await phone.evaluate(()=>JSON.stringify(localStorage)),/"bon"/);
+  if(process.env.SHOTS)await phone.screenshot({path:process.env.SHOTS+'/offers-phone.png'});
+  const offer=n=>phone.locator('.offer',{hasText:'#'+n});
+  await offer(69).getByRole('button',{name:/^Valider/}).click();await offer(69).getByText('En attente du PC').waitFor();
+  await offer(70).getByRole('button',{name:/^Ignorer/}).click();await offer(70).getByText('En attente du PC').waitFor();
+  assert.deepEqual(Object.values(tree.ordres).map(o=>o.action).sort(),['envoyer','ignorer']);
+  // La demande survit à une fermeture de l’appli avant la réponse du PC.
+  await phone.reload();await phone.evaluate(()=>window.draftReady);await phone.locator('.studio-nav button',{hasText:'Offres'}).click();await offer(69).getByText('En attente du PC').waitFor();
+  await pc.locator('#messageList li').filter({hasText:'Validée'}).waitFor({timeout:30000});await phone.locator('#offersRefresh').click();
+  await offer(69).getByText('Validée. Pas encore envoyée sur Vinted.').waitFor();await offer(70).getByText('Ignorée.').waitFor();assert.deepEqual(tree.ordres,{});
+  // Panne : la demande n’est pas affichée comme partie, et la liaison est gardée.
+  offline=true;phone.once('dialog',d=>d.accept());await phone.locator('#offersStop').click();await says(/Demande non envoyée/);offline=false;
+  phone.once('dialog',d=>d.accept());await phone.locator('#offersStop').click();await says(/arrêt demandé/);
+  await pc.locator('#messageStopped').waitFor({timeout:30000});await phone.locator('#offersRefresh').click();await says(/messagerie arrêtée/);
+  tree.etat.seenAt-=36e5;
+  phone.once('dialog',d=>d.accept());await phone.locator('#offersLeave').click();await phone.locator('#offersForm').waitFor();assert.equal(await phone.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith('lucieRelay')).length),0);
+  assert.deepEqual(await pc.evaluate(()=>[opened.length,closings]),[1,1]);assert.deepEqual(errors,[]);
+  console.log('PASS favourites read, linked, priced and approved from the phone through the relay; no buyer data, no password kept, nothing sent (all services mocked)');
+})().catch(error=>{console.error(error);process.exitCode=1;}).finally(async()=>{await browser?.close();for(const s of servers)s.close();});

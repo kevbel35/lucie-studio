@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Lucie — Republication",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "Lucie : connexion Google Drive en lecture, récupération des dossiers d’articles et préremplissage Vinted sans IA.",
   "permissions": [
     "scripting",
@@ -20,7 +20,7 @@
     "default_title": "Lucie — Ouvrir la barre latérale"
   },
   "content_security_policy": {
-    "extension_pages": "script-src 'self'; object-src 'none'; connect-src https://sheets.googleapis.com https://*.vinted.net https://www.googleapis.com https://oauth2.googleapis.com; img-src 'self' data:; style-src 'self'; base-uri 'none'"
+    "extension_pages": "script-src 'self'; object-src 'none'; connect-src https://sheets.googleapis.com https://*.vinted.net https://www.googleapis.com https://oauth2.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://*.firebasedatabase.app; img-src 'self' data:; style-src 'self'; base-uri 'none'"
   },
   "background": {
     "service_worker": "background.js"

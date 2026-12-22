@@ -1,0 +1,51 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {prepareFavourites,suggestNumbers,syncRelay,offerText} from '../messaging.mjs';
+import {createSendLog} from '../send-log.mjs';
+import {pairingCode,readPairing} from '../relay-client.mjs';
+const NOW=new Date(2026,11,22,14).getTime(),H=36e5;
+const memoryLog=()=>{const map=new Map();return createSendLog({transact:async fn=>fn({get:k=>map.get(k),all:()=>[...map.values()],put:e=>map.set(e.key,e),remove:k=>map.delete(k)})});};
+const row=(number,extra={})=>({number,name:'Schott — parka bleue',price:40,cost:15,vinted:true,ebay:false,sold:false,reason:'',check:'',...extra});
+const fav=(buyer,item,hours=2)=>({buyer,item,title:'Parka Schott bleue',at:NOW-hours*H});
+const prepare=(log,favourites,extra={})=>prepareFavourites({favourites,links:{1:'69',2:'70'},rows:[row('69'),row('70')],sheetAt:NOW,log,now:NOW,...extra});
+function fakeRelay(tree){
+ return {tree,read:async path=>structuredClone(tree[path]??null),write:async(path,value)=>{const [a,b]=path.split('/');if(b)(tree[a]??={})[b]=value;else tree[a]=value;},remove:async path=>{const [a,b]=path.split('/');delete tree[a]?.[b];}};
+}
+const ID=n=>'ordre-0123456789-'+n;
+
+test('favoris : une offre par acheteur et article, au prix des règles',async()=>{
+ const log=memoryLog(),r=await prepare(log,[fav('a','1'),fav('b','1'),fav('c','9'),fav('d','2',.2),fav('e','2',99)]);
+ assert.equal(r.prepared,2);assert.deepEqual(r.unlinked,[{item:'9',title:'Parka Schott bleue'}]);assert.equal(r.waiting,1);assert.deepEqual(r.skipped,[]);
+ const [e]=await log.list();assert.equal(e.price,36);assert.equal(e.profit,21);assert.match(e.text,/Parka Schott bleue.*36/);assert.match(e.ref,/^[0-9a-f]{32}$/);
+ assert.equal((await prepare(log,[fav('a','1')])).prepared,0);assert.equal((await log.list()).length,2);
+});
+test('favoris : vendu, suivi ancien, eBay ou deuxième article du même acheteur restent à Kevin',async()=>{
+ for(const [extra,re] of [[{rows:[row('69',{sold:true})]},/vendu/],[{rows:[]},/absent/],[{sheetAt:NOW-2*H},/trop ancien/],[{sheetAt:NaN},/trop ancien/],[{rows:[row('69',{ebay:true})]},/eBay/],[{rows:[row('69',{cost:null})]},/Coût/]]){
+  const log=memoryLog(),r=await prepare(log,[fav('a','1')],extra);assert.equal(r.prepared,0);assert.match(r.skipped[0].reason,re);assert.equal((await log.list()).length,0);
+ }
+ const r=await prepare(memoryLog(),[fav('a','1'),fav('a','2')]);assert.equal(r.prepared,1);assert.match(r.skipped[0].reason,/Même acheteur/);
+});
+test('correspondance : les plus ressemblants d’abord, jamais un article vendu',()=>{
+ const s=suggestNumbers('Parka Schott bleue taille L',[row('1',{name:'Levis — jean'}),row('2'),row('3',{sold:true}),row('4',{reason:'vendu'})]);assert.deepEqual(s.map(x=>x.number),['2','1']);
+});
+test('liaison : l’accord de l’iPhone passe une seule fois, sans donnée sur l’acheteur',async()=>{
+ const log=memoryLog();await prepare(log,[fav('acheteur-42','1'),fav('acheteur-43','2')]);const relay=fakeRelay({});await syncRelay({relay,log,now:NOW});
+ assert.doesNotMatch(JSON.stringify(relay.tree),/acheteur|Bonjour/);const [[ref,offer],[other]]=Object.entries(relay.tree.offres);assert.equal(offer.price,36);assert.equal(relay.tree.etat.state,'actif');
+ relay.tree.ordres={[ID(1)]:{action:'envoyer',offer:ref,price:36,createdAt:NOW},[ID(2)]:{action:'envoyer',offer:other,price:1,createdAt:NOW},[ID(3)]:{action:'brouillon',number:'69',createdAt:NOW}};
+ const replay=structuredClone(relay.tree.ordres[ID(1)]);await syncRelay({relay,log,now:NOW+1000});
+ assert.deepEqual(relay.tree.ordres,{});assert.equal(relay.tree.resultats[ID(1)].state,'ok');assert.match(relay.tree.resultats[ID(2)].reason,/prix a changé/);assert.match(relay.tree.resultats[ID(3)].reason,/pas encore/);assert.equal(relay.tree.offres[ref].state,'approved');
+ // PC coupé avant d’avoir répondu : le même ordre relu reste accepté.
+ relay.tree.ordres={[ID(1)]:replay};delete relay.tree.resultats[ID(1)];await syncRelay({relay,log,now:NOW+2000});assert.equal(relay.tree.resultats[ID(1)].state,'ok');
+ await syncRelay({relay,log,now:NOW+25*H});assert.deepEqual(relay.tree.resultats,{});assert.deepEqual(relay.tree.offres,{});
+});
+test('liaison : « Tout arrêter » passe avant les accords, un ordre ancien est refusé',async()=>{
+ const log=memoryLog();await prepare(log,[fav('a','1')]);const relay=fakeRelay({});await syncRelay({relay,log,now:NOW});const [ref]=Object.keys(relay.tree.offres);
+ relay.tree.ordres={[ID(1)]:{action:'envoyer',offer:ref,price:36,createdAt:NOW-3*H}};await syncRelay({relay,log,now:NOW});assert.match(relay.tree.resultats[ID(1)].reason,/expiré/);
+ relay.tree.ordres={[ID(2)]:{action:'envoyer',offer:ref,price:36,createdAt:NOW},[ID(3)]:{action:'arreter',createdAt:NOW+1}};await syncRelay({relay,log,now:NOW});
+ assert.match(relay.tree.resultats[ID(2)].reason,/arrêtée/);assert.equal(relay.tree.etat.state,'arrete');assert.equal((await log.list())[0].state,'prepared');
+});
+test('code de liaison : sans mot de passe, refusé s’il est modifié',()=>{
+ const config={databaseURL:'https://lucie-test.europe-west1.firebasedatabase.app',apiKey:'k'.repeat(39)};assert.deepEqual(readPairing(' '+pairingCode(config)+'\n'),config);
+ for(const text of ['','LUCIE1.@@','LUCIE1.'+btoa('["https://exemple.test","'+'k'.repeat(39)+'"]'),'LUCIE1.'+btoa('null')])assert.throws(()=>readPairing(text));
+ assert.match(offerText('Jean',12.5),/« Jean ».*12,50/);
+});

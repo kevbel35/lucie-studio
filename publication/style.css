@@ -10,3 +10,6 @@
 
 /* v0.8 : à faire aujourd'hui */
 .steps{grid-template-columns:repeat(5,minmax(0,1fr))}#todayPanel:target{outline:2px solid #73b5ab;outline-offset:3px}#todayRefresh{width:100%}#todaySummary{font-weight:650}#todayList h3{margin:16px 0 6px;font-size:13px}.today-items{list-style:none;padding:0;margin:0}.today-items li{border-top:1px solid var(--border);padding:10px 0;font-size:12px}.today-items strong,.today-items p{display:block;overflow-wrap:anywhere;margin:0}.today-items p{margin-top:3px}.today-items .row{margin:8px 0 0;gap:6px;flex-wrap:nowrap}#todaySettings{margin:14px 0 0}.today-items .row>button{flex:1 1 0;padding:7px 4px}#todayHidden{margin-top:14px}
+
+/* v0.9 : offres aux favoris */
+.steps{grid-template-columns:repeat(3,minmax(0,1fr))}#messagePanel:target{outline:2px solid #73b5ab;outline-offset:3px}#messageRead,#relayConnect{width:100%}#messageSummary{font-weight:650}#messageLinks select{margin:6px 0}#messageSkipped{padding-left:18px;font-size:12px}#messageSkipped:empty{display:none}#messageStop{margin-top:10px}#relayPanel{margin-top:14px}

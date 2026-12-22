@@ -4,6 +4,7 @@ import {readArchive} from './legacy.mjs';
 import {searchArticle} from './drive-search.mjs';
 import {oauthRedirect,connectDrive,revokeDrive,importOnlineFolder} from './drive-online.mjs';
 import {renewDrive,driveAccount,keepAlive} from './google-session.mjs';
+import {mountMessaging} from './messaging-panel.mjs';
 import {importArticleFolder} from './drive-import.mjs';
 import * as db from './db.mjs';
 import {MAX_PHOTOS,MAX_PHOTO_BYTES,vintedURL,imageURL,driveURL,priceNumber,cleanText,fromCSV,validateRecord} from './core.mjs';
@@ -314,4 +315,5 @@ const appearance=await api.storage.local.get(['lucieDark','lucieCompact','lucieH
 function setAppearance(){document.body.classList.toggle('dark',Boolean(appearance.lucieDark));document.body.classList.toggle('compact',Boolean(appearance.lucieCompact));$('themeToggle').textContent=appearance.lucieDark?'Mode clair':'Mode sombre';$('compactToggle').textContent=appearance.lucieCompact?'Mode normal':'Mode compact';}
 setAppearance();$('themeToggle').onclick=async()=>{appearance.lucieDark=!appearance.lucieDark;setAppearance();await api.storage.local.set({lucieDark:appearance.lucieDark});};$('compactToggle').onclick=async()=>{appearance.lucieCompact=!appearance.lucieCompact;setAppearance();await api.storage.local.set({lucieCompact:appearance.lucieCompact});};
 $('editor').addEventListener('input',e=>{if(['article','title','description','price','drive'].includes(e.target.id))$('draftHint').textContent='Modifications en cours · pense à enregistrer la fiche.';});
+await mountMessaging({api,$,el,run,status,sheet:()=>({rows:todayData?.rows||[],at:todayFresh?new Date(todayData.at).getTime():NaN,refresh:refreshToday})}).catch(e=>{$('messageSummary').textContent='Offres indisponibles : '+e.message;});
 if(googleSettings.googleKeep&&googleSettings.googleClient&&await googleKeeper.restore())await refreshToday().catch(e=>{$('todaySummary').textContent='Liste non actualisée : '+e.message;});

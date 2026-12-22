@@ -1,0 +1,64 @@
+// Offres aux favoris : préparation et validation. Rien ici n’envoie quoi que ce soit sur Vinted.
+import {articleGate,favouriteOffer} from './negotiation.mjs';
+import {euros} from './today.mjs';
+import {LOG_DEFAULTS} from './send-log.mjs';
+import {publicOffer,readOrder,validID,newID} from './relay.mjs';
+export const PREPARE_DEFAULTS={waitMinutes:30,maxDays:3};
+const MINUTE=6e4,DAY=864e5,SHOWN=DAY;
+const words=text=>new Set(String(text??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().match(/[a-z0-9]{2,}/g)||[]);
+
+// Articles du suivi encore vendables, les plus ressemblants d’abord. C’est une aide au choix : Kevin confirme toujours.
+export function suggestNumbers(title,rows){
+ const wanted=words(title);
+ return rows.filter(r=>!r.sold&&!r.reason).map(r=>({number:r.number,name:r.name,score:[...words(r.name)].filter(w=>wanted.has(w)).length+(r.vinted?.5:0)})).sort((a,b)=>b.score-a.score||Number(a.number)-Number(b.number));
+}
+export const offerText=(title,price)=>`Bonjour, merci pour votre intérêt pour « ${title} ». Je peux vous le proposer à ${euros(price)}.`;
+// Une proposition que personne n’a validée à temps n’est plus valable.
+export const expired=(entry,now=Date.now())=>entry.state==='prepared'&&now-entry.createdAt>LOG_DEFAULTS.prepareHours*36e5;
+
+// `links` : numéro d’annonce Vinted → numéro d’article, confirmé par Kevin.
+export async function prepareFavourites({favourites,links,rows,sheetAt,log,now=Date.now()},settings=PREPARE_DEFAULTS){
+ const result={prepared:0,waiting:0,unlinked:[],skipped:[]},byNumber=new Map(rows.map(r=>[r.number,r])),known=await log.list();
+ const busy=new Set(known.filter(e=>e.kind==='favori'&&['prepared','approved','sending','uncertain'].includes(e.state)&&!expired(e,now)).map(e=>e.buyer));
+ for(const f of favourites){
+  const age=now-f.at;if(age>settings.maxDays*DAY)continue;
+  const number=links[f.item];
+  if(!number){if(!result.unlinked.some(x=>x.item===f.item))result.unlinked.push({item:f.item,title:f.title});continue;}
+  if(known.some(e=>e.kind==='favori'&&e.buyer===f.buyer&&e.number===number))continue;
+  if(age<settings.waitMinutes*MINUTE){result.waiting++;continue;}
+  const skip=reason=>result.skipped.push({number,title:f.title,reason}),row=byNumber.get(number),gate=articleGate(row,{sheetAt,now});
+  if(gate.state!=='ok'){skip(gate.reason);continue;}
+  if(busy.has(f.buyer)){skip('Même acheteur que pour une autre offre : à regrouper en lot, à voir toi-même.');continue;}
+  const offer=favouriteOffer(row);if(offer.action!=='propose'){skip(offer.reason);continue;}
+  const title=f.title||row.name;
+  const {ok}=await log.prepare({kind:'favori',buyer:f.buyer,number,item:f.item,name:row.name,shown:row.price,price:offer.price,profit:offer.profit,text:offerText(title,offer.price),ref:newID()},now);
+  if(ok){result.prepared++;busy.add(f.buyer);}
+ }
+ return result;
+}
+
+async function applyOrder(id,value,entries,log,now){
+ // Le PC a pu être coupé entre l’accord et sa réponse : le même ordre ne doit pas paraître refusé.
+ const same=entries.find(e=>e.ref===value?.offer);
+ if(same&&(value.action==='envoyer'&&same.state==='approved'&&value.price===same.price||value.action==='ignorer'&&same.state==='cancelled'))return {ok:true};
+ const read=readOrder(id,value,entries,now);if(!read.ok)return read;
+ const {action,key,price,text}=read.order;
+ if(action==='arreter')return log.stop('demandé depuis l’iPhone.',now);
+ if(action==='ignorer')return log.cancel(key,now);
+ if(action==='envoyer')return await log.stopped()?{ok:false,reason:'La messagerie est arrêtée.'}:log.approve(key,{price,text,by:'kevin'},now);
+ return {ok:false,reason:'Les brouillons à distance ne sont pas encore disponibles.'};
+}
+// Un tour de liaison : lire les ordres de l’iPhone, répondre, puis publier les offres à jour.
+export async function syncRelay({relay,log,now=Date.now()}){
+ const mine=async()=>(await log.list()).filter(e=>e.kind==='favori'&&validID(e.ref)),results=await relay.read('resultats')||{};
+ const orders=Object.entries(await relay.read('ordres')||{}).filter(([id])=>validID(id)).sort(([,a],[,b])=>(b?.action==='arreter')-(a?.action==='arreter')||a?.createdAt-b?.createdAt);
+ for(const [id,value] of orders){
+  if(!results[id]){const r=await applyOrder(id,value,await mine(),log,now);await relay.write('resultats/'+id,{state:r.ok?'ok':'refuse',...(r.ok?{}:{reason:String(r.reason).slice(0,200)}),at:now});}
+  await relay.remove('ordres/'+id);
+ }
+ for(const [id,r] of Object.entries(results))if(validID(id)&&!(now-r?.at<DAY))await relay.remove('resultats/'+id);
+ const offers=(await mine()).filter(e=>!expired(e,now)&&now-(e.finishedAt??e.createdAt)<SHOWN);
+ await relay.write('offres',Object.fromEntries(offers.map(e=>[e.ref,publicOffer(e,{name:e.name,price:e.shown})])));
+ await relay.write('etat',{seenAt:now,state:await log.stopped()?'arrete':'actif'});
+ return {orders:orders.length,offers:offers.length};
+}

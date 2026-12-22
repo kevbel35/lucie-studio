@@ -59,3 +59,8 @@
 #captureOptions{margin-top:14px;border-top:1px solid var(--line);padding-top:8px}#captureOptions>summary{min-height:44px;display:flex;align-items:center;color:var(--muted)}
 #captureOptions>summary::before{content:'▸';margin-right:8px}#captureOptions[open]>summary::before{content:'▾'}
 #checklistStatus{margin:8px 0 0}
+
+.offer{border-top:1px solid var(--line);padding:14px 0}.offer strong,.offer p{display:block;overflow-wrap:anywhere;margin:0 0 4px}.offer .price{font-size:22px;font-weight:750}
+.offer .row{flex-wrap:nowrap;margin-top:10px}.offer .row .btn{flex:1;min-height:52px}
+#offersForm{display:grid;gap:12px;margin-top:12px}#offersForm label{display:grid;gap:4px;font-weight:650}#offersForm input{width:100%;min-height:48px;font-size:16px;padding:8px 10px;border:1px solid var(--line);border-radius:10px}
+#offersTools{display:grid;gap:8px;margin-top:16px}
