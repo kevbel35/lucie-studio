@@ -1,0 +1,63 @@
+// Envoi d’une offre déjà validée. Tout est vérifié avant l’unique clic ; après lui, aucun doute n’est jugé favorablement.
+import {amount,readConversation} from './inbox.mjs';
+import {articleGate,floorPrice} from './negotiation.mjs';
+const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+export const offerURL=({buyer,item})=>'https://www.vinted.fr/inbox/want_it?'+new URLSearchParams({receiver_id:buyer,item_id:item});
+
+// Le suivi a pu changer depuis la validation.
+export function checkArticle(entry,row,{sheetAt,now=Date.now()}){
+ const gate=articleGate(row,{sheetAt,now});if(gate.state!=='ok')return gate.reason;
+ if(row.price!==entry.shown)return 'Le prix a changé dans ton suivi depuis cette offre.';
+ const minimum=floorPrice(row);if(!minimum.ok)return minimum.reason;
+ return entry.price<minimum.floor?'L’offre est passée sous ton minimum.':'';
+}
+// Une offre à un favori ouvre la discussion : au moindre échange déjà présent, Kevin reprend la main.
+export function checkConversation(entry,raw){
+ const c=readConversation(raw);
+ if(c.buyer!==entry.buyer)return 'Vinted a ouvert la conversation d’une autre personne.';
+ if(c.item!==entry.item)return 'Vinted a ouvert la conversation d’une autre annonce.';
+ if(raw.events.length)return 'Une discussion existe déjà avec cette personne : à voir toi-même.';
+ const price=amount(raw.price);
+ return price===entry.shown?'':`Le prix affiché sur Vinted (${raw.price||'illisible'}) n’est pas celui de ton suivi.`;
+}
+const delivered=(entry,raw)=>raw.events.some(e=>e.type==='offer'&&e.from==='kevin'&&amount(e.price)===entry.price);
+
+async function until(read,{tries,pause}){
+ let error;for(let i=0;i<tries;i++){await pause(1000);try{const value=await read();if(value)return value;}catch(e){error=e;}}
+ throw error||Error('Vinted n’a pas répondu à temps.');
+}
+// `page` : {read(), offer(action,value)} sur l’onglet ouvert. Une erreur levée ici signifie toujours : rien n’est parti.
+export async function deliver({entry,log,page,pause=wait,now=()=>Date.now()}){
+ let last='';
+ // Deux lectures identiques de suite : l’historique a fini de s’afficher.
+ const raw=await until(async()=>{const r=await page.read(),text=JSON.stringify(r),same=text===last;last=text;return same&&r;},{tries:20,pause});
+ const problem=checkConversation(entry,raw);if(problem)throw Error(problem);
+ await page.offer('open');
+ await until(()=>page.offer('fill',entry.price),{tries:8,pause});
+ await until(()=>page.offer('filled',entry.price),{tries:5,pause});
+ const again=checkConversation(entry,await page.read());if(again)throw Error(again);
+ const claim=await log.claim(entry.key,now());if(!claim.ok)throw Error(claim.reason);
+ const finish=async(state,note)=>{await log.finish(entry.key,state,note,now());return {state,note};};
+ let clicked;
+ try{clicked=await page.offer('submit',{price:entry.price,path:'/inbox/'+raw.id});}
+ catch(e){return finish(e.before?'failed':'uncertain',e.message);}
+ if(!clicked)return finish('uncertain','Réponse de la page perdue pendant l’envoi.');
+ try{await until(async()=>delivered(entry,await page.read()),{tries:20,pause});}
+ catch{return finish('uncertain','L’offre n’est pas apparue dans la conversation.');}
+ return finish('sent','');
+}
+
+// Onglet Vinted piloté depuis le panneau. `before` marque une erreur survenue dans la page, donc avant le clic.
+export function vintedPage(api,tabId){
+ const call=async(files,func,args)=>{
+  await api.scripting.executeScript({target:{tabId},files});
+  const [r]=await api.scripting.executeScript({target:{tabId},func,args});
+  if(!r?.result)throw Error('Page Vinted sans réponse.');
+  if(!r.result.ok)throw Object.assign(Error(r.result.error),{before:true});
+  return r.result.data;
+ };
+ return {
+  read:()=>call(['inbox-dom.js'],()=>{try{return {ok:true,data:globalThis.LucieInbox.conversation()};}catch(e){return {ok:false,error:e.message};}},[]),
+  offer:(action,value=null)=>call(['offer-dom.js'],(name,data)=>{try{return {ok:true,data:globalThis.LucieOffer[name](data)};}catch(e){return {ok:false,error:e.message};}},[action,value])
+ };
+}

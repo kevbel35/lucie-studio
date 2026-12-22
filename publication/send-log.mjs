@@ -14,17 +14,33 @@ export function sendKey({kind,buyer,number,numbers,conversation,message}){
 }
 const no=reason=>({ok:false,reason});
 const sameDay=(a,b)=>new Date(a).toDateString()===new Date(b).toDateString();
+// Proposition ou accord resté sans suite trop longtemps : rien n’est parti, l’offre peut être préparée à nouveau.
+export const lapsed=(e,now=Date.now(),settings=LOG_DEFAULTS)=>!e.claimedAt&&(e.state==='expired'||e.state==='prepared'&&now-e.createdAt>settings.prepareHours*HOUR||e.state==='approved'&&now-e.approvedAt>settings.approvalHours*HOUR);
 const entries=tx=>tx.all().filter(e=>e.key!==STOP);
 
 // `store.transact(fn)` exécute fn({get,all,put}) sans interruption possible par un autre envoi.
 export function createSendLog(store,options={}){
  const settings={...LOG_DEFAULTS,...options};
  const change=(key,from,fn)=>store.transact(tx=>{const e=tx.get(key);if(!e)return no('Envoi introuvable.');if(!from.includes(e.state))return no(`Action impossible : envoi « ${e.state} ».`);return fn(tx,e);});
+ // Ce qui empêche un envoi maintenant, ou null.
+ const obstacle=(tx,e,now)=>{
+  if(tx.get(STOP))return 'Messagerie arrêtée : '+tx.get(STOP).reason;
+  if(now-e.approvedAt>settings.approvalHours*HOUR)return 'Accord expiré.';
+  if(e.approvedBy==='auto'&&now-e.approvedAt<settings.cancelMinutes*MINUTE)return 'Délai d’annulation en cours.';
+  const hour=new Date(now).getHours();if(hour<settings.startHour||hour>=settings.endHour)return 'Hors des heures d’envoi.';
+  const all=entries(tx);if(all.some(x=>x.state==='sending'))return 'Un autre envoi est en cours.';
+  if(NEEDS_KEVIN.has(e.kind)){
+   // Un envoi incertain compte : il est peut-être parti.
+   const buyers=new Set(all.filter(x=>NEEDS_KEVIN.has(x.kind)&&['sent','uncertain'].includes(x.state)&&sameDay(x.claimedAt,now)).map(x=>x.buyer));
+   if(!buyers.has(e.buyer)&&buyers.size>=settings.favouritesPerDay)return 'Limite du jour atteinte pour les favoris.';
+  }
+  return null;
+ };
  return {
   prepare:(data,now=Date.now())=>store.transact(tx=>{
    if(!KINDS.has(data.kind))throw Error('Type d’envoi inconnu.');
    if(!String(data.text??'').trim())throw Error('Message vide.');
-   const key=sendKey(data),known=tx.get(key);if(known)return {ok:false,reason:'Déjà dans le journal.',entry:known};
+   const key=sendKey(data),known=tx.get(key);if(known&&!lapsed(known,now,settings))return {ok:false,reason:'Déjà dans le journal.',entry:known};
    const entry={...data,key,price:data.price??null,state:'prepared',createdAt:now};tx.put(entry);return {ok:true,entry};
   }),
   // L’accord porte sur un prix et un texte précis. Les favoris et les lots exigent celui de Kevin.
@@ -35,18 +51,11 @@ export function createSendLog(store,options={}){
    if(price!==e.price||text!==e.text)return no('Le prix ou le texte a changé : nouvel accord nécessaire.');
    tx.put({...e,state:'approved',approvedAt:now,approvedBy:by});return {ok:true};
   }),
+  // Même contrôle que `claim`, sans rien réserver : évite d’ouvrir Vinted pour rien.
+  ready:(key,now=Date.now())=>change(key,['approved'],(tx,e)=>{const reason=obstacle(tx,e,now);return reason?no(reason):{ok:true};}),
   // À appeler juste avant le clic. Un seul appel réussit pour un envoi donné.
   claim:(key,now=Date.now())=>change(key,['approved'],(tx,e)=>{
-   if(tx.get(STOP))return no('Messagerie arrêtée : '+tx.get(STOP).reason);
-   if(now-e.approvedAt>settings.approvalHours*HOUR){tx.put({...e,state:'expired'});return no('Accord expiré.');}
-   if(e.approvedBy==='auto'&&now-e.approvedAt<settings.cancelMinutes*MINUTE)return no('Délai d’annulation en cours.');
-   const hour=new Date(now).getHours();if(hour<settings.startHour||hour>=settings.endHour)return no('Hors des heures d’envoi.');
-   const all=entries(tx);if(all.some(x=>x.state==='sending'))return no('Un autre envoi est en cours.');
-   if(NEEDS_KEVIN.has(e.kind)){
-    // Un envoi incertain compte : il est peut-être parti.
-    const buyers=new Set(all.filter(x=>NEEDS_KEVIN.has(x.kind)&&['sent','uncertain'].includes(x.state)&&sameDay(x.claimedAt,now)).map(x=>x.buyer));
-    if(!buyers.has(e.buyer)&&buyers.size>=settings.favouritesPerDay)return no('Limite du jour atteinte pour les favoris.');
-   }
+   const reason=obstacle(tx,e,now);if(reason){if(reason==='Accord expiré.')tx.put({...e,state:'expired'});return no(reason);}
    const entry={...e,state:'sending',claimedAt:now};tx.put(entry);return {ok:true,entry};
   }),
   // `failed` seulement si le clic n’a pas eu lieu ; dans le doute, `uncertain`. Aucun des deux n’est renvoyé.

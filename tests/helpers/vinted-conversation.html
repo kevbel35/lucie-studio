@@ -1,0 +1,15 @@
+<!doctype html><meta charset="utf-8"><title>Messages</title><link rel="icon" href="data:,">
+<!-- Fausse conversation Vinted : mêmes repères que la vraie page relevée le 22/12/2026. -->
+<div data-testid="conversation-content"><a data-testid="user-photo-container">photo</a><a data-testid="hero-message"><p data-testid="hero-message-price">40,00&nbsp;€</p><button type="button" data-testid="make-offer-button">Faire une offre</button></a><div id="thread"></div></div>
+<script>
+const q=new URLSearchParams(location.search),by=id=>document.querySelector(`[data-testid="${id}"]`);
+by('user-photo-container').setAttribute('href','/member/'+q.get('receiver_id'));by('hero-message').setAttribute('href','/items/'+q.get('item_id'));
+history.replaceState(null,'','/inbox/01a29db7-08a8-7ccf-8c1e-75f48f26148c');window.sentOffers=[];
+by('make-offer-button').onclick=e=>{e.preventDefault();setTimeout(()=>{
+  const modal=document.createElement('div');modal.dataset.testid='offer-modal';
+  modal.innerHTML='<form><input data-testid="offer-price-field--input" type="number" step="0.01" placeholder="40,00 €"><button type="submit" data-testid="offer-submit-button">Faire une offre</button></form>';
+  document.body.append(modal);let price=null;modal.querySelector('input').addEventListener('input',e=>price=Number(e.target.value));
+  modal.querySelector('form').onsubmit=e=>{e.preventDefault();sentOffers.push(price);modal.remove();setTimeout(()=>{
+    document.getElementById('thread').innerHTML='<span title="22/12/2026 14:00:00">à l’instant</span><p data-testid="offer-current-price-label">'+price.toFixed(2).replace('.',',')+'&nbsp;€</p><p data-testid="offer-original-price-label">40,00&nbsp;€</p>';},300);};
+},200);};
+</script>
