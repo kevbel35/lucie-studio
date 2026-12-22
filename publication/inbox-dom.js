@@ -33,7 +33,7 @@
     if(!id)throw new Error('Ouvre une conversation Vinted.');
     const content=need(by('conversation-content'),'Conversation non chargée ou modifiée.'),events=[];
     let at='',author='',offer=null;
-    const start=(from,e)=>{offer={type:'offer',from,price:text(e),listed:'',status:'',time:at};events.push(offer);};
+    const start=(from,e)=>{offer={type:'offer',from,price:text(e),listed:'',status:'',open:false,time:at};events.push(offer);};
     // La page est une suite à plat : une date vaut pour tout ce qui la suit, un état pour l’offre qui le précède.
     for(const e of content.querySelectorAll('[data-testid],[title]')){
       const title=e.getAttribute('title')||'';if(DATE.test(title))at=title;
@@ -42,6 +42,8 @@
         case 'offer-current-price-label':start('kevin',e);break;
         case 'offer-request-original-price-label':case 'offer-original-price-label':if(offer)offer.listed=text(e);break;
         case 'offer-status-title':if(offer)offer.status=text(e);break;
+        // Seule une offre à laquelle Kevin peut encore répondre porte le bouton « Accepter l’offre ».
+        case 'offer-message-accept-button':if(offer)offer.open=true;break;
         // « Supprimer » n’existe que sur les messages de Kevin, « Signaler » que sur ceux de l’acheteur.
         case 'delete-option':author='kevin';break;
         case 'report-option':author='buyer';break;

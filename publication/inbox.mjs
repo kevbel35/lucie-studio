@@ -32,7 +32,7 @@ export function favourites(notifications){
  return {items:[...found.values()].sort((a,b)=>b.at-a.at),unreadable};
 }
 
-const STATUS=[[/^refusée$/i,'refused'],[/^annulée$/i,'cancelled'],[/^(offre )?acceptée$/i,'accepted'],[/^$|^en attente$/i,'pending']];
+const STATUS=[[/^refusée$/i,'refused'],[/^annulée$/i,'cancelled'],[/^(offre )?acceptée$/i,'accepted'],[/^$/,'pending']];
 const offerState=text=>STATUS.find(([re])=>re.test(text))?.[1]||null;
 
 // État d’une conversation :
@@ -52,6 +52,8 @@ export function readConversation(raw){
   const price=amount(e.price),listed=amount(e.listed),state=offerState(e.status.replace(/^-\s*/,''));
   if(!price||!listed)return manual('Montant d’une offre illisible.');
   if(!state)return manual(`État d’offre inconnu : « ${e.status} ».`);
+  // Une offre reçue attend une réponse si elle n’a pas d’état et porte le bouton « Accepter » : l’un sans l’autre est anormal.
+  if(e.from==='buyer'&&(state==='pending')!==(e.open===true))return manual('Offre reçue sans état clair.');
   events.push({type:'offer',from:e.from,price,listed,state,at,key});
  }
  const offers=events.filter(e=>e.type==='offer'),last=events.at(-1);

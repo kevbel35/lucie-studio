@@ -4,7 +4,7 @@ import {amount,when,unreadCount,favourites,readConversation} from '../inbox.mjs'
 import {answerOffer} from '../negotiation.mjs';
 import {sendKey} from '../send-log.mjs';
 const T='21/12/2026 10:00:00',U='21/12/2026 11:00:00';
-const offer=(from,price,status='',time=T)=>({type:'offer',from,price:price+' €',listed:'15,00 €',status,time}),message=(from,text='Bonjour',time=U)=>({type:'message',from,text,time});
+const offer=(from,price,status='',time=T)=>({type:'offer',from,price:price+' €',listed:'15,00 €',status,open:from==='buyer'&&!status,time}),message=(from,text='Bonjour',time=U)=>({type:'message',from,text,time});
 const read=(events,extra={})=>readConversation({id:'c1',buyerHref:'/member/42-test',itemHref:'/items/99',price:'15,00 €',events,...extra});
 
 test('montants, dates et compteur : seul le format connu est accepté',()=>{
@@ -18,13 +18,13 @@ test('favoris : un par acheteur et annonce, les illisibles sont comptés',()=>{
  assert.deepEqual(r.items.map(x=>[x.buyer,x.item,x.at]),[['1','5',when(U)],['2','5',when(T)]]);assert.equal(r.items[0].title,'Jean à ses favoris');assert.equal(r.unreadable,4);
 });
 test('conversation : à qui de répondre',()=>{
- assert.equal(read([]).state,'waiting');assert.equal(read([offer('buyer','9,00')]).state,'offer');assert.equal(read([offer('buyer','9,00','En attente')]).state,'offer');
+ assert.equal(read([]).state,'waiting');assert.equal(read([offer('buyer','9,00')]).state,'offer');
  assert.equal(read([offer('buyer','9,00','Refusée')]).state,'waiting');assert.equal(read([offer('buyer','9,00','Annulée')]).state,'waiting');assert.equal(read([message('kevin')]).state,'waiting');
  const m=read([message('kevin'),message('buyer','Dispo ?')]);assert.equal(m.state,'message');assert.equal(m.text,'Dispo ?');assert.equal(m.message,U+'#2');
  assert.equal(read([offer('buyer','9,00','- Offre acceptée')]).state,'closed');assert.equal(read([offer('buyer','9,00'),{type:'status',text:'Vendu',time:U}]).state,'closed');
 });
 test('conversation : le doute revient à Kevin',()=>{
- for(const events of [[offer('buyer','9,00','Expirée')],[offer('buyer','neuf')],[message('')],[message('buyer','x','hier')],[offer('buyer','9,00'),message('buyer')],[offer('buyer','9,00'),offer('buyer','10,00','',U)]])assert.equal(read(events).state,'manual',JSON.stringify(events));
+ for(const events of [[offer('buyer','9,00','Expirée')],[offer('buyer','9,00','En attente')],[{...offer('buyer','9,00'),open:false}],[{...offer('buyer','9,00','Refusée'),open:true}],[offer('buyer','neuf')],[message('')],[message('buyer','x','hier')],[offer('buyer','9,00'),message('buyer')],[offer('buyer','9,00'),offer('buyer','10,00','',U)]])assert.equal(read(events).state,'manual',JSON.stringify(events));
  assert.equal(read([],{itemHref:'/bundle/3'}).state,'manual');assert.equal(read([],{buyerHref:''}).state,'manual');assert.equal(read([],{price:''}).state,'manual');
 });
 test('offre lue : prix barré, prix déjà proposés et clé d’envoi stables',()=>{
