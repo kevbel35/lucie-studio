@@ -51,11 +51,14 @@
   box.addEventListener('touchend',e=>{if(!touch||e.touches.length)return;const dx=e.changedTouches[0].clientX-touch.x,dy=e.changedTouches[0].clientY-touch.y;touch=null;if(Math.abs(dx)>50&&Math.abs(dx)>2*Math.abs(dy))step(dx<0?1:-1)});
 
   // ---- Correct the number of a queued article ----
-  const renumber=$('renumber');$('renumberCancel').onclick=()=>renumber.close('');
+  const renumber=$('renumber');let answer=null;$('renumberCancel').onclick=()=>renumber.close('');
+  const reply=value=>{const give=answer;answer=null;give?.(value)};
+  // The close event comes late: if the sheet is already open again, it belongs to the previous one.
+  renumber.addEventListener('close',()=>{if(!renumber.open)reply(renumber.returnValue==='ok'?Number($('renumberInput').value):null)});
   // Resolves to the number typed, or to null when cancelled.
   window.askNumber=current=>new Promise(resolve=>{
+    reply(null);answer=resolve;
     $('renumberTitle').textContent='Corriger le n° '+current;$('renumberInput').value=current;renumber.returnValue='';
-    renumber.addEventListener('close',()=>resolve(renumber.returnValue==='ok'?Number($('renumberInput').value):null),{once:true});
     renumber.showModal();$('renumberInput').select();
   });
 

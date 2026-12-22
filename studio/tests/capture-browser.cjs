@@ -308,7 +308,9 @@ test('v0.6: a wrong number is corrected without touching the photos, and reaches
   const correct = async n => {await act(page, 2255, 'Corriger le n°'); await page.fill('#renumberInput', String(n)); await page.getByRole('button', {name: 'Corriger', exact: true}).click();};
   await correct(226); await page.waitForFunction(() => window.asks === 1 && !document.getElementById('queueNext').disabled); assert.deepEqual(await numbers(page), ['2255', '226']);
   await act(page, 2255, 'Corriger le n°'); await page.click('#renumberCancel'); assert.deepEqual(await numbers(page), ['2255', '226']);
-  await correct(225); await page.waitForFunction(() => [...document.querySelectorAll('.queueRow strong')].at(-1).textContent === 'Article 225' && !document.getElementById('queueNext').disabled);
+  // Reopened before the browser announces the previous closing: that late event must not answer for the new sheet.
+  await act(page, 2255, 'Corriger le n°'); await page.evaluate(() => {document.getElementById('renumberCancel').click(); [...document.querySelectorAll('.queueRow')].at(-1).querySelector('.queueOpen').click(); [...document.querySelectorAll('#sheet button')].find(b => /Corriger le n°/.test(b.textContent)).click();});
+  await page.fill('#renumberInput', '225'); await page.getByRole('button', {name: 'Corriger', exact: true}).click(); await page.waitForFunction(() => [...document.querySelectorAll('.queueRow strong')].at(-1).textContent === 'Article 225' && !document.getElementById('queueNext').disabled);
   assert.deepEqual(await records(), bytes);
   assert.equal(await page.evaluate(() => val('article')), '227');
   await page.reload(); await page.waitForFunction(() => document.querySelectorAll('.queueRow').length === 2);
