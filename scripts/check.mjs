@@ -19,6 +19,7 @@ for (const file of PUBLICATION_RUNTIME) {
 }
 // Retained historical src copies must not drift from the files actually shipped.
 for (const file of ['core.mjs', 'dom.js', 'background.js']) assert.deepEqual(fs.readFileSync(path.join(ROOT, 'publication', file)), fs.readFileSync(path.join(ROOT, 'publication/src', file)), 'Historical duplicate differs: ' + file);
+assert.deepEqual(fs.readFileSync(path.join(ROOT, 'studio/relay-client.mjs')), fs.readFileSync(path.join(ROOT, 'publication/relay-client.mjs')), 'The two relay clients differ');
 const syntax = spawnSync(process.execPath, [path.join(ROOT, 'studio/tests/check-syntax.cjs')], {stdio: 'inherit', windowsHide: true});
 if (syntax.error || syntax.status !== 0) throw syntax.error || Error('Studio syntax failed');
 console.log('PASS root Pages mirrors, standalone extension paths and production syntax');

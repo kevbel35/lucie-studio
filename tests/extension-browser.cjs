@@ -5,7 +5,7 @@ const {root,serve,launch}=require('./helpers/browser.cjs');
 let browser,server;
 (async()=>{
   const hosted=await serve('/',path.join(root,'dist/publication'));server=hosted.server;
-  browser=await launch();const page=await browser.newPage();const errors=[];
+  browser=await launch();const page=await (await browser.newContext()).newPage();const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',route=>new URL(route.request().url()).origin===hosted.origin?route.continue():route.abort());
   await page.addInitScript(()=>{
@@ -75,6 +75,42 @@ let browser,server;
   await page.locator('#todaySettings summary').click();await page.locator('#todayDays').fill('18');await page.locator('#todaySave').click();await idle();assert.ok((await headings()).includes('Invendus (3)'));
   await page.locator('#todayDays').fill('0');await page.locator('#todaySave').click();await idle();assert.match(await page.locator('#status').textContent(),/Réglage refusé/);
   assert.equal(await page.evaluate(()=>writes),0);
+  // Journal des envois : vraie base du navigateur, deux onglets, un seul envoi, et fiches intactes.
+  const second=await page.context().newPage();await second.route('**/*',route=>new URL(route.request().url()).origin===hosted.origin?route.continue():route.abort());await second.goto(hosted.origin+'/LIRE-MOI.md');
+  const sent={kind:'favori',buyer:'test',number:'69',price:16,text:'Essai'},noon=new Date(2026,11,22,12).getTime();
+  const key=await page.evaluate(async([data,now])=>{const m=await import('./send-log.mjs'),log=m.createSendLog(m.openSendStore()),{entry}=await log.prepare(data,now);await log.approve(entry.key,{...data,by:'kevin'},now);return entry.key;},[sent,noon]);
+  const claim=([key,now])=>import('/send-log.mjs').then(m=>m.createSendLog(m.openSendStore()).claim(key,now));
+  const claims=await Promise.all([page.evaluate(claim,[key,noon]),second.evaluate(claim,[key,noon])]);
+  assert.equal(claims.filter(r=>r.ok).length,1,JSON.stringify(claims));
+  await page.reload();assert.equal(await page.evaluate(async now=>{const m=await import('./send-log.mjs'),log=m.createSendLog(m.openSendStore());await log.recover(now);return (await log.list())[0].state;},noon),'uncertain');
+  assert.equal(await page.evaluate(async()=>(await import('./db.mjs')).all().then(r=>r.some(x=>x.id==='preserved-record'))),true);
+  // Lecture de la messagerie sur une copie anonyme de la structure relevée sur Vinted le 22/12/2026.
+  await second.evaluate(()=>{
+    window.clicks=0;addEventListener('click',()=>clicks++,true);
+    const t=(id,body='',more='',tag='div')=>`<${tag} data-testid="${id}" ${more}>${body}</${tag}>`,date=d=>`<span title="${d}">il y a 1 jour</span>`;
+    const row=(id,body)=>t(id+'-container',t(id,body)),uuid='01a2401a-7782-77a9-9bad-41879dedf390',other='01a2401a-7782-77a9-9bad-41879dedf391';
+    const offer=(p,price,status)=>t(p+'-current-price-label',price,'','span')+t(p+'-original-price-label','15,00&nbsp;€','','span')+(status?t('offer-status-title',status,'','span'):'');
+    const text=(menu,body)=>t('message-menu-content',t(menu,t(menu+'--content','x')))+t('conversation-message','<span>'+body+'</span>'),avatar=t('user-photo-container','','href="/member/42-test"','a');
+    document.body.innerHTML=t('header-conversations-button','','aria-label="1 nouveaux messages" href="/inbox"','a')
+      +'<a href="/inbox/want_it?receiver_id=42&item_id=99">'+t('user-notification-item',t('user-notification-item--content','<span><b>camille</b> a ajouté ton article Jean à ses favoris.</span><span>'+date('22/12/2026 07:16:03')+'</span>'))+'</a>'
+      +t('conversation-list',row('inbox-list-item-'+uuid,t('inbox-list-item-description','Jean')+t('inbox-list-item-order-status','Vendu')+t('inbox-list-item-time',date('22/12/2026 08:00:00')))+row('inbox-list-item-'+other,t('moderator-badge-icon')+t('inbox-list-item-description','Aide'))+row('inbox-list-item-NmE1MGEw',t('inbox-list-item-description','Publicité')))
+      +t('hero-message',t('hero-message-price','12,00 €'),'href="/items/99"','a')
+      +t('conversation-content',avatar+date('20/12/2026 09:00:00')+text('delete-option','Bonjour')+text('delete-option','Merci')+date('20/12/2026 10:00:00')+avatar+offer('offer-request','9,00 €','Refusée')+t('counter-offer-button','','','button')+date('20/12/2026 11:00:00')+offer('offer','12,00 €')+date('21/12/2026 11:00:00')+avatar+text('report-option','Dispo ?')+date('21/12/2026 12:00:00')+avatar+offer('offer-request','10,00 €')+t('offer-message-accept-button','','','button')+t('offer-message-decline-button','','','button')+t('counter-offer-button','','','button'));
+    window.go=p=>history.replaceState(null,'',p);go('/member/notifications');
+  });
+  await second.addScriptTag({path:path.join(root,'dist/publication/inbox-dom.js')});
+  const inbox=await second.evaluate(async()=>{
+    const m=await import('/inbox.mjs'),L=LucieInbox,fails=f=>{try{f();return false;}catch{return true;}};
+    const out={unread:m.unreadCount(L.unread()),wrongPage:fails(L.conversation),favourites:m.favourites(L.notifications())};
+    go('/inbox/01a2401a-7782-77a9-9bad-41879dedf390');out.wrongPage2=fails(L.notifications);out.list=L.conversations();const raw=L.conversation();out.authors=raw.events.map(e=>e.type+':'+e.from);out.read=m.readConversation(raw);
+    document.querySelector('[data-testid="conversation-content"]').remove();out.missing=fails(L.conversation);out.clicks=clicks;return out;
+  });
+  assert.equal(inbox.unread,1);assert.ok(inbox.wrongPage&&inbox.wrongPage2&&inbox.missing);assert.equal(inbox.clicks,0);
+  assert.deepEqual(inbox.favourites.items.map(({at,...x})=>x),[{buyer:'42',item:'99',title:'Jean'}]);assert.equal(inbox.favourites.unreadable,0);
+  assert.deepEqual(inbox.list.map(x=>[x.text,x.status,x.support,x.time]),[['Jean','Vendu',false,'22/12/2026 08:00:00'],['Aide','',true,'']]);
+  assert.deepEqual(inbox.authors,['message:kevin','message:kevin','offer:buyer','offer:kevin','message:buyer','offer:buyer']);
+  assert.deepEqual([inbox.read.state,inbox.read.offer,inbox.read.price,inbox.read.proposed,inbox.read.message],['offer',10,15,[12],'21/12/2026 12:00:00#1']);
+  await second.close();
   assert.deepEqual(errors,[]);
-  console.log('PASS packaged Publication UI/modules, stored article after reload, daily list and OAuth redirect/configuration (Chrome APIs mocked)');
+  console.log('PASS packaged Publication UI/modules, stored article after reload, daily list, single-send log across tabs, read-only inbox reader and OAuth redirect/configuration (Chrome APIs mocked)');
 })().catch(error=>{console.error(error);process.exitCode=1;}).finally(async()=>{await browser?.close();server?.close();});

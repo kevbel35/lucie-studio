@@ -3,6 +3,8 @@ import {DEFAULTS,GROUPS,readToday,buildTasks,splitTasks,relistCheck,rowLink,seri
 import {readArchive} from './legacy.mjs';
 import {searchArticle} from './drive-search.mjs';
 import {oauthRedirect,connectDrive,revokeDrive,importOnlineFolder} from './drive-online.mjs';
+import {renewDrive,driveAccount,keepAlive} from './google-session.mjs';
+import {mountMessaging} from './messaging-panel.mjs';
 import {importArticleFolder} from './drive-import.mjs';
 import * as db from './db.mjs';
 import {MAX_PHOTOS,MAX_PHOTO_BYTES,vintedURL,imageURL,driveURL,priceNumber,cleanText,fromCSV,validateRecord} from './core.mjs';
@@ -239,22 +241,31 @@ $('todaySave').onclick=()=>run(async()=>{
 renderToday();
 const firefox=Boolean(globalThis.browser?.runtime?.getBrowserInfo);
 $('googleRedirect').value=oauthRedirect(api,firefox);
-const googleSettings=await api.storage.local.get(['googleClient','onlineFolder']);
+const googleSettings=await api.storage.local.get(['googleClient','onlineFolder','googleAccount','googleKeep']);
 $('googleClient').value=googleSettings.googleClient||'';
 $('onlineFolder').value=googleSettings.onlineFolder||'';
+// La connexion se renouvelle sans fenêtre tant que Google l’accepte ; sinon Lucie le dit et attend un clic.
+let googleAccount=googleSettings.googleAccount||'';
+const googleKeeper=keepAlive({
+  renew:()=>renewDrive(api,$('googleClient').value.trim(),{account:googleAccount,firefox}),
+  onSession:session=>{googleSession=session;$('googleState').textContent='Connecté à Google Drive. La connexion se renouvelle seule.';},
+  onLost:()=>{googleSession=null;$('googleState').textContent='Google demande une nouvelle connexion : clique sur « Connecter Google Drive ».';}
+});
 $('googleConnect').onclick=()=>run(async()=>{
   const client=$('googleClient').value.trim();
-  googleSession=null;archiveCache=null;$('googleState').textContent='Connexion en cours…';
+  googleKeeper.stop();googleSession=null;archiveCache=null;$('googleState').textContent='Connexion en cours…';
   try{
     const session=await connectDrive(api,client,firefox);
     googleSession=session;
-    await api.storage.local.set({googleClient:client});
+    try{googleAccount=await driveAccount(session);}catch{googleAccount='';}
+    await api.storage.local.set({googleClient:client,googleAccount,googleKeep:true});googleKeeper.watch(session);
     $('googleState').textContent='Connecté à Google Drive. Tu peux récupérer un article.';
     status('Connexion Google autorisée. Colle le lien du dossier puis clique sur « Récupérer cet article depuis Drive ».');
     try{await refreshToday();}catch(e){$('todaySummary').textContent='Liste non actualisée : '+e.message;}
   }catch(e){$('googleState').textContent='Non connecté. Vérifie le client OAuth et son adresse de retour.';throw e;}
 });
 $('googleDisconnect').onclick=()=>run(async()=>{
+  googleKeeper.stop();googleAccount='';await api.storage.local.remove(['googleAccount','googleKeep']);
   const old=googleSession;googleSession=null;archiveCache=null;$('googleState').textContent='Déconnecté. Les fiches déjà importées restent dans Lucie.';
   await revokeDrive(old);status('Connexion Google fermée.');
 });
@@ -304,3 +315,5 @@ const appearance=await api.storage.local.get(['lucieDark','lucieCompact','lucieH
 function setAppearance(){document.body.classList.toggle('dark',Boolean(appearance.lucieDark));document.body.classList.toggle('compact',Boolean(appearance.lucieCompact));$('themeToggle').textContent=appearance.lucieDark?'Mode clair':'Mode sombre';$('compactToggle').textContent=appearance.lucieCompact?'Mode normal':'Mode compact';}
 setAppearance();$('themeToggle').onclick=async()=>{appearance.lucieDark=!appearance.lucieDark;setAppearance();await api.storage.local.set({lucieDark:appearance.lucieDark});};$('compactToggle').onclick=async()=>{appearance.lucieCompact=!appearance.lucieCompact;setAppearance();await api.storage.local.set({lucieCompact:appearance.lucieCompact});};
 $('editor').addEventListener('input',e=>{if(['article','title','description','price','drive'].includes(e.target.id))$('draftHint').textContent='Modifications en cours · pense à enregistrer la fiche.';});
+await mountMessaging({api,$,el,run,status,sheet:()=>({rows:todayData?.rows||[],at:todayFresh?new Date(todayData.at).getTime():NaN,refresh:refreshToday})}).catch(e=>{$('messageSummary').textContent='Offres indisponibles : '+e.message;});
+if(googleSettings.googleKeep&&googleSettings.googleClient&&await googleKeeper.restore())await refreshToday().catch(e=>{$('todaySummary').textContent='Liste non actualisée : '+e.message;});

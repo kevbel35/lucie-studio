@@ -2,9 +2,14 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const {spawnSync} = require('node:child_process');
 const root = path.resolve(__dirname, '..');
 for (const file of ['core.js', 'queue.js', 'studio.js', 'sw.js']) {
   new vm.Script(fs.readFileSync(path.join(root, file), 'utf8'), {filename: file});
+}
+for (const file of ['offers.mjs', 'relay-client.mjs']) {
+  const result = spawnSync(process.execPath, ['--check', path.join(root, file)], {stdio: 'inherit', windowsHide: true});
+  if (result.error || result.status !== 0) throw result.error || Error('Syntax: ' + file);
 }
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 let count = 0;
