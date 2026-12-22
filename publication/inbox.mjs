@@ -26,8 +26,8 @@ export function favourites(notifications){
   if(!wanted&&!/ à (ses|leurs) favoris\.?$/.test(n.text))continue;
   const buyer=id(url?.searchParams.get('receiver_id')),item=id(url?.searchParams.get('item_id')),at=when(n.time);
   if(!wanted||!buyer||!item||at===null){unreadable++;continue;}
-  const key=buyer+'|'+item,title=n.text.match(/ a ajouté ton article (.+) à ses favoris\.?$/)?.[1]||'';
-  if(!found.has(key)||found.get(key).at<at)found.set(key,{buyer,item,title,at});
+  const key=buyer+'|'+item,title=n.text.match(/ a ajouté ton article (.+) à ses favoris\.?$/)?.[1]||'',who=n.text.match(/^(\S{1,50}) a ajouté ton article /)?.[1]||'';
+  if(!found.has(key)||found.get(key).at<at)found.set(key,{buyer,who,item,title,at});
  }
  return {items:[...found.values()].sort((a,b)=>b.at-a.at),unreadable};
 }

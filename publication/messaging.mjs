@@ -20,31 +20,32 @@ export const expired=lapsed;
 
 // `links` : numéro d’annonce Vinted → numéro d’article, confirmé par Kevin.
 export async function prepareFavourites({favourites,links,rows,sheetAt,log,now=Date.now()},settings=PREPARE_DEFAULTS){
- const result={prepared:0,waiting:0,unlinked:[],skipped:[]},byNumber=new Map(rows.map(r=>[r.number,r])),known=await log.list();
+ const result={prepared:0,waiting:0,unlinked:[],skipped:[],old:0,others:[]},byNumber=new Map(rows.map(r=>[r.number,r])),known=await log.list();
  const busy=new Set(known.filter(e=>e.kind==='favori'&&['prepared','approved','sending','uncertain'].includes(e.state)&&!expired(e,now)).map(e=>e.buyer));
  for(const f of favourites){
-  const age=now-f.at;if(age>settings.maxDays*DAY)continue;
+  const age=now-f.at,other=why=>result.others.push({title:f.title,who:f.who,why});if(age>settings.maxDays*DAY){result.old++;continue;}
   const number=links[f.item];
-  if(!number){if(!result.unlinked.some(x=>x.item===f.item))result.unlinked.push({item:f.item,title:f.title});continue;}
+  if(!number){if(!result.unlinked.some(x=>x.item===f.item))result.unlinked.push({item:f.item,title:f.title,who:f.who});other('À relier à un article dans l’extension, sur le PC.');continue;}
   if(known.some(e=>e.kind==='favori'&&e.buyer===f.buyer&&e.number===number&&!expired(e,now)))continue;
-  if(age<settings.waitMinutes*MINUTE){result.waiting++;continue;}
-  const skip=reason=>result.skipped.push({number,title:f.title,reason}),row=byNumber.get(number),gate=articleGate(row,{sheetAt,now});
+  if(age<settings.waitMinutes*MINUTE){result.waiting++;other('Trop récent : offre possible 30 minutes après le favori.');continue;}
+  const skip=reason=>{result.skipped.push({number,title:f.title,who:f.who,reason});other(reason);},row=byNumber.get(number),gate=articleGate(row,{sheetAt,now});
   if(gate.state!=='ok'){skip(gate.reason);continue;}
   if(busy.has(f.buyer)){skip('Même acheteur que pour une autre offre : à regrouper en lot, à voir toi-même.');continue;}
   const offer=favouriteOffer(row);if(offer.action!=='propose'){skip(offer.reason);continue;}
-  const {ok}=await log.prepare({kind:'favori',buyer:f.buyer,number,item:f.item,name:row.name,shown:row.price,price:offer.price,profit:offer.profit,text:offerText(offer.price),ref:newID()},now);
+  const {ok}=await log.prepare({kind:'favori',buyer:f.buyer,who:f.who,number,item:f.item,title:f.title,favAt:f.at,name:row.name,shown:row.price,price:offer.price,profit:offer.profit,text:offerText(offer.price),ref:newID()},now);
   if(ok){result.prepared++;busy.add(f.buyer);}
  }
  return result;
 }
 
-async function applyOrder(id,value,entries,log,now,fallback){
+async function applyOrder(id,value,entries,log,now,fallback,askRead){
  // Le PC a pu être coupé entre l’accord et sa réponse : le même ordre ne doit pas paraître refusé.
  const same=entries.find(e=>e.ref===value?.offer);
  if(same&&(value.action==='envoyer'&&same.state==='approved'&&value.price===same.price||value.action==='ignorer'&&same.state==='cancelled'))return {ok:true};
  const read=readOrder(id,value,entries,now);if(!read.ok)return read;
  const {action,key,price,text,message=fallback}=read.order;
  if(action==='arreter')return log.stop('demandé depuis l’iPhone.',now);
+ if(action==='lire')return askRead(id,now);
  if(action==='ignorer')return log.cancel(key,now);
  if(action==='envoyer'){
   if(await log.stopped())return {ok:false,reason:'La messagerie est arrêtée.'};
@@ -52,17 +53,22 @@ async function applyOrder(id,value,entries,log,now,fallback){
  }
  return {ok:false,reason:'Les brouillons à distance ne sont pas encore disponibles.'};
 }
+const noRead=async()=>({ok:false,reason:'Lecture à distance indisponible.'});
 // Un tour de liaison : lire les ordres de l’iPhone, répondre, puis publier les offres à jour.
-export async function syncRelay({relay,log,message=DEFAULT_MESSAGE,now=Date.now()}){
+// `enrich` complète une offre préparée par une version plus ancienne. `details` à false : règles Firebase pas encore republiées.
+export async function syncRelay({relay,log,message=DEFAULT_MESSAGE,now=Date.now(),askRead=noRead,enrich=e=>e,details=true}){
  const mine=async()=>(await log.list()).filter(e=>e.kind==='favori'&&validID(e.ref)),results=await relay.read('resultats')||{};
  const orders=Object.entries(await relay.read('ordres')||{}).filter(([id])=>validID(id)).sort(([,a],[,b])=>(b?.action==='arreter')-(a?.action==='arreter')||a?.createdAt-b?.createdAt);
  for(const [id,value] of orders){
-  if(!results[id]){const r=await applyOrder(id,value,await mine(),log,now,message);await relay.write('resultats/'+id,{state:r.ok?'ok':'refuse',...(r.ok?{}:{reason:String(r.reason).slice(0,200)}),at:now});}
+  if(!results[id]){const r=await applyOrder(id,value,await mine(),log,now,message,askRead);await relay.write('resultats/'+id,{state:r.ok?'ok':'refuse',...(r.ok?{}:{reason:String(r.reason).slice(0,200)}),at:now});}
   await relay.remove('ordres/'+id);
  }
  for(const [id,r] of Object.entries(results))if(validID(id)&&!(now-r?.at<DAY))await relay.remove('resultats/'+id);
  const offers=(await mine()).filter(e=>now-(e.finishedAt??e.createdAt)<SHOWN);
- await relay.write('offres',Object.fromEntries(offers.map(e=>[e.ref,publicOffer({...e,state:expired(e,now)?'expired':e.state},{name:e.name,price:e.shown})])));
+ const publish=full=>relay.write('offres',Object.fromEntries(offers.map(e=>[e.ref,publicOffer({...enrich(e),state:expired(e,now)?'expired':e.state},{name:e.name,price:e.shown},full)])));
+ // D’anciennes règles refusent les détails : les offres partent quand même, sans eux.
+ if(details)try{await publish(true);}catch(e){if(!/refusé/.test(e.message))throw e;details=false;}
+ if(!details)await publish(false);
  await relay.write('etat',{seenAt:now,state:await log.stopped()?'arrete':'actif'});
- return {orders:orders.length,offers:offers.length};
+ return {orders:orders.length,offers:offers.length,details};
 }

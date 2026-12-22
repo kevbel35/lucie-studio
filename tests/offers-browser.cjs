@@ -6,7 +6,7 @@ const DB='https://lucie-test-default-rtdb.europe-west1.firebasedatabase.app',KEY
 let browser;const servers=[];
 (async()=>{
   const phoneHost=await serve('/lucie-studio/',path.join(root,'dist/pages')),pcHost=await serve('/',path.join(root,'dist/publication'));servers.push(phoneHost.server,pcHost.server);
-  const tree={},requests=[],errors=[];let offline=false,refuseFollow=true;
+  const tree={},requests=[],errors=[];let offline=false,refuseFollow=true,oldRules=true;
   const relay=async route=>{
     const request=route.request(),url=new URL(request.url()),method=request.method(),headers={'access-control-allow-origin':'*','access-control-allow-methods':'GET, PUT, DELETE, POST','access-control-allow-headers':'*'};
     const reply=(status,value)=>route.fulfill({status,headers,contentType:'application/json',body:JSON.stringify(value)});
@@ -22,6 +22,7 @@ let browser;const servers=[];
     if(method==='GET')return reply(200,tree[a]??null);
     const value=method==='DELETE'?null:request.postDataJSON();
     if(a==='suivi'&&refuseFollow)return reply(401,{});
+    if(oldRules&&(a==='lecture'||value?.action==='lire'||a==='offres'&&/"(who|title|favAt)"/.test(JSON.stringify(value))))return reply(401,{});
     if(b){tree[a]??={};if(value===null)delete tree[a][b];else tree[a][b]=value;}else tree[a]=value;
     return reply(200,value);
   };
@@ -37,9 +38,11 @@ let browser;const servers=[];
   await pc.exposeFunction('vintedRun',async({files,source,args})=>{if(files){for(const f of files)await vinted.addScriptTag({path:path.join(root,'dist/publication',f)});return null;}return vinted.evaluate(([s,a])=>(0,eval)('('+s+')')(...a),[source,args||[]]);});
   await pc.addInitScript(()=>{
     const store=JSON.parse(sessionStorage.getItem('store')||'{}'),keep=()=>sessionStorage.setItem('store',JSON.stringify(store));
+    // The panel talks to the relay every 20 s: every 2 s here, the test waits for it many times.
+    const later=window.setTimeout;window.setTimeout=(f,ms,...rest)=>later(f,ms===2e4?2e3:ms,...rest);
     window.store=store;window.favs=[];window.opened=[];window.closings=0;
     const stamp=ms=>{const d=new Date(ms),p=n=>String(n).padStart(2,'0');return `${p(d.getDate())}/${p(d.getMonth()+1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;};
-    const fav=(buyer,item,title)=>({href:`/inbox/want_it?receiver_id=${buyer}&item_id=${item}`,text:`camille a ajouté ton article ${title} à ses favoris.`,time:stamp(Date.now()-2*36e5)});
+    const fav=(buyer,item,title)=>({href:`/inbox/want_it?receiver_id=${buyer}&item_id=${item}`,text:`${buyer==='4242'?'camille':'lou_'+buyer.slice(2)} a ajouté ton article ${title} à ses favoris.`,time:stamp(Date.now()-2*36e5)});
     window.chrome={
       storage:{local:{get:async keys=>Object.fromEntries((typeof keys==='string'?[keys]:keys).map(k=>[k,store[k]])),set:async values=>{Object.assign(store,values);keep();},remove:async keys=>{for(const k of [].concat(keys))delete store[k];keep();}}},
       identity:{getRedirectURL:()=>'https://test.chromiumapp.org/',launchWebAuthFlow:async({url})=>{const u=new URL(url);return 'https://test.chromiumapp.org/#access_token=test&expires_in=3600&token_type=Bearer&state='+u.searchParams.get('state')+'&scope='+encodeURIComponent(u.searchParams.get('scope'));}},
@@ -71,10 +74,12 @@ let browser;const servers=[];
   await join('faux');await status(/mot de passe refusé/);await free();await join('bon');await pc.waitForFunction(()=>/2 offre\(s\) visibles/.test(document.getElementById('relayState').textContent));
   // Rules not republished yet: the follow-up is refused, said in plain words, and the offers go on.
   await pc.waitForFunction(()=>/republie les règles Firebase/.test(document.getElementById('followState').textContent));assert.match(await pc.locator('#relayState').textContent(),/iPhone relié/);refuseFollow=false;
-  assert.doesNotMatch(await pc.evaluate(()=>JSON.stringify(store)),/"bon"|faux/);assert.doesNotMatch(JSON.stringify(tree),/4242|4343|Bonjour|camille/);
-  if(process.env.SHOTS){await pc.locator('[data-go="offers"]').click();await pc.setViewportSize({width:360,height:760});await pc.screenshot({path:process.env.SHOTS+'/offers-pc.png'});assert.ok(await pc.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'horizontal overflow');}
+  assert.equal(Object.keys(tree.offres).length,2);assert.doesNotMatch(JSON.stringify(tree),/camille/);assert.match(await pc.locator('#relayState').textContent(),/sans le pseudo, republie/);
+  assert.match(await pc.locator('#messageList').textContent(),/camille · favori du /);
+  assert.doesNotMatch(await pc.evaluate(()=>JSON.stringify(store)),/"bon"|faux/);assert.doesNotMatch(JSON.stringify(tree),/4242|4343|Bonjour/);
+  if(process.env.SHOTS){await pc.locator('[data-go="offers"]').click();await pc.setViewportSize({width:360,height:760});await pc.screenshot({path:process.env.SHOTS+'/offers-pc.png'});assert.ok(await pc.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'horizontal overflow');await pc.locator('#offersLink').click();}
 
-  await pc.locator('#relayDisconnect').click();await pc.waitForFunction(()=>document.getElementById('relayForm').hidden===false);await free();await join('bon');
+  await pc.locator('#relayDisconnect').click();await pc.waitForFunction(()=>document.getElementById('relayForm').hidden===false);await free();oldRules=false;await join('bon');
   await pc.waitForFunction(()=>/à jour sur l’iPhone/.test(document.getElementById('followState').textContent));
   assert.deepEqual(Object.fromEntries(Object.entries(tree.suivi).map(([n,f])=>[n,Object.keys(f).sort().join()+':'+f.state])),{69:'at,state:ligne',70:'at,state:ligne',71:'at,state:ligne',72:'at,state:pret'});
   await pc.locator('[data-go="offers"]').click();
@@ -88,6 +93,16 @@ let browser;const servers=[];
   const says=re=>phone.waitForFunction(s=>new RegExp(s).test(document.getElementById('offersState').textContent),re.source);
   await pair('LUCIE1.abc','bon');await says(/Code de liaison incorrect/);await pair(code,'bon');await says(/PC joignable/);
   assert.equal(await phone.locator('.offer').count(),2);assert.doesNotMatch(await phone.evaluate(()=>JSON.stringify(localStorage)),/"bon"/);
+  // Lecture demandée depuis l’iPhone : le PC ouvre Vinted, répond, et l’iPhone voit qui a mis l’article en favori.
+  const readSays=re=>phone.waitForFunction(s=>new RegExp(s).test(document.getElementById('offersReadState').textContent),re.source,{timeout:40000}),ask=()=>phone.locator('#offersRead').click();
+  await pc.evaluate(()=>{favs.push(['4545','504','Pull Zara rouge']);});await ask();await readSays(/Lecture demandée/);assert.equal(await phone.locator('#offersRead').isDisabled(),true);
+  await readSays(/moins de 2 minutes/);await pc.evaluate(()=>{const real=Date.now;Date.now=()=>real()+121e3;});
+  await ask();await readSays(/2 à valider, 1 à relier sur le PC/);assert.equal(tree.lecture.state,'ok');assert.equal(await phone.locator('#offersRead').isDisabled(),false);
+  await phone.locator('.offer',{hasText:'camille · favori du'}).getByText('Annonce : Parka Schott bleue').waitFor();
+  await phone.locator('#offersOthers summary').click();assert.match(await phone.locator('#offersOthers').textContent(),/1 favori sans offrePull Zara rougelou_45 · À relier/);
+  assert.doesNotMatch(JSON.stringify(tree),/4242|4343|4545|Bonjour|"50[1-4]"/);assert.ok(await phone.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await pc.evaluate(()=>{favs.pop();opened.splice(1);closings=1;});
+  if(process.env.SHOTS)await phone.screenshot({path:process.env.SHOTS+'/offers-phone-read.png',fullPage:true});
   // Type de message et jour de dépôt : jamais le texte dans le relais.
   await phone.locator('#offersMessage summary').click();await phone.locator('#offersType').selectOption('rapide');await phone.locator('#offersPreview').getByText('Je dépose des colis').waitFor();
   const offer=n=>phone.locator('.offer',{hasText:'Article '+n});
@@ -103,7 +118,7 @@ let browser;const servers=[];
   // Validée ne veut pas dire envoyée : l’envoi automatique est désactivé au départ.
   assert.equal(await pc.locator('#messageAuto').isChecked(),false);assert.equal(vinted,null);
   await free();await pc.getByRole('button',{name:/^Envoyer sur Vinted/}).click();await status(/Offre envoyée sur Vinted : article #69/);await pc.bringToFront();
-  assert.deepEqual(await vinted.evaluate(()=>sentOffers),[36]);assert.deepEqual(vintedErrors,[]);const texts=await vinted.evaluate(()=>sentTexts);assert.equal(texts.length,1);assert.match(texts[0],/^Bon(jour|soir) 😊 Merci pour votre favori ! Je dépose des colis demain, /);assert.doesNotMatch(texts[0]+JSON.stringify(tree),/Parka.*Merci|Merci.*Parka|"[^"]*Merci/);assert.match(await pc.evaluate(()=>opened[1]),/want_it\?receiver_id=4242&item_id=501$/);
+  assert.deepEqual(await vinted.evaluate(()=>sentOffers),[36]);assert.deepEqual(vintedErrors,[]);const texts=await vinted.evaluate(()=>sentTexts);assert.equal(texts.length,1);assert.match(texts[0],/^Bon(jour|soir) 😊 Merci pour votre favori ! Je dépose des colis demain, /);assert.doesNotMatch(texts[0],/Parka|camille/);assert.doesNotMatch(JSON.stringify(tree),/Merci/);assert.match(await pc.evaluate(()=>opened[1]),/want_it\?receiver_id=4242&item_id=501$/);
   await pc.locator('#messageList li').filter({hasText:'Envoyée'}).waitFor();await menu('offersRefresh');await offer(69).getByText('Envoyée sur Vinted.').waitFor();
   // Envoi automatique : l’accord donné ensuite sur l’iPhone suffit.
   await free();await pc.evaluate(()=>{favs.push(['4444','503','Chemise Lee']);});await pc.locator('#messageRead').click();await status(/3 favori\(s\) lu/);await free();
@@ -120,5 +135,5 @@ let browser;const servers=[];
   tree.etat.seenAt-=36e5;
   phone.once('dialog',d=>d.accept());await menu('offersLeave');await phone.locator('#offersForm').waitFor();assert.equal(await phone.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith('lucieRelay')).length),0);
   assert.deepEqual(await pc.evaluate(()=>[opened.length,closings]),[4,4]);assert.deepEqual(errors,[]);
-  console.log('PASS favourites read, linked, priced and approved from the phone through the relay; no buyer data, no password kept; approved offers sent once each on a mock Vinted page (all services mocked)');
+  console.log('PASS favourites read, linked, priced and approved from the phone through the relay; no buyer number or message, no password kept; approved offers sent once each on a mock Vinted page (all services mocked)');
 })().catch(error=>{console.error(error);process.exitCode=1;}).finally(async()=>{await browser?.close();for(const s of servers)s.close();});

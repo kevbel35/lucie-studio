@@ -15,7 +15,7 @@ test('montants, dates et compteur : seul le format connu est accepté',()=>{
 test('favoris : un par acheteur et annonce, les illisibles sont comptés',()=>{
  const fav=(query,time=T,href='/inbox/want_it?')=>({href:href+query,text:'camille a ajouté ton article Jean à ses favoris à ses favoris.',time});
  const r=favourites([fav('receiver_id=1&item_id=5'),fav('receiver_id=1&item_id=5',U),fav('receiver_id=2&item_id=5'),{href:'/member/3',text:'x a mis en ligne',time:T},fav('receiver_id=1'),fav('receiver_id=3&item_id=5','hier'),fav('','','/member/9?'),fav('receiver_id=4&item_id=5',T,'https://exemple.test/inbox/want_it?')]);
- assert.deepEqual(r.items.map(x=>[x.buyer,x.item,x.at]),[['1','5',when(U)],['2','5',when(T)]]);assert.equal(r.items[0].title,'Jean à ses favoris');assert.equal(r.unreadable,4);
+ assert.deepEqual(r.items.map(x=>[x.buyer,x.item,x.at]),[['1','5',when(U)],['2','5',when(T)]]);assert.equal(r.items[0].title,'Jean à ses favoris');assert.equal(r.items[0].who,'camille');assert.equal(r.unreadable,4);
 });
 test('conversation : à qui de répondre',()=>{
  assert.equal(read([]).state,'waiting');assert.equal(read([offer('buyer','9,00')]).state,'offer');

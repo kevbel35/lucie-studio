@@ -142,3 +142,6 @@ details summary{cursor:pointer;font-weight:650}.driveState{padding-left:12px;bor
 .editorbar{display:flex;flex-wrap:wrap;gap:8px}.editorbar .active{background:var(--accent);color:var(--on)}
 /* Police large ou petit écran : le texte des filtres passe à la ligne au lieu de déborder. */
 .queue-tiles button{min-width:0;white-space:normal;line-height:1.15}
+/* Lecture des favoris demandée depuis l’iPhone. */
+#offersReading{margin-bottom:14px}#offersPanel #offersReadState{margin:8px 0 0}#offersPanel .offer .mini{margin:2px 0 0}.offer .who{margin-top:8px;font-size:15px;font-weight:620}
+#offersOthers{padding:4px 14px;background:var(--panel);border:1px solid var(--line);border-radius:14px}#offersOthers ul{margin:0;padding:0;list-style:none}#offersOthers li{padding:10px 0;border-top:1px solid var(--line);font-size:14px;overflow-wrap:anywhere}#offersOthers li p{margin:3px 0 0;color:var(--muted)}
