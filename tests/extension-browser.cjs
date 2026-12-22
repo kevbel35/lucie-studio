@@ -60,6 +60,8 @@ let browser,server;
   assert.match(await page.locator('#todaySummary').textContent(),/^9 à faire · suivi lu le/);
   for(const theme of ['light','dark']){
     await page.evaluate(t=>LucieUI.setTheme(t),theme);
+    // Fonts differ between systems: the layout must also hold with a wide one.
+    if(theme==='dark')await page.addStyleTag({content:'body{font-family:"DejaVu Sans",Verdana,sans-serif!important;letter-spacing:.3px}'});
     for(const width of [320,400]){
       await page.setViewportSize({width,height:760});
       for(const view of ['today','articles','offers','settings']){

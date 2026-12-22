@@ -444,6 +444,8 @@ test('v1.0: no horizontal overflow and touch targets of 44 px on every screen, l
   await add(page, 4); await queue(page, 840, 1);
   for (const theme of ['light', 'dark']) for (const width of [320, 390]) {
     await page.setViewportSize({width, height: 844}); await page.evaluate(t => LucieUI.setTheme(t), theme);
+    // Fonts differ between systems: the layout must also hold with a wide one.
+    if (theme === 'dark') await page.addStyleTag({content: 'body{font-family:"DejaVu Sans",Verdana,sans-serif!important;letter-spacing:.3px}'});
     for (const view of ['home', 'capture', 'queue', 'offers', 'settings']) {
       await page.evaluate(v => studioNavigate(v), view);
       const found = await page.evaluate(() => ({wide: document.documentElement.scrollWidth > innerWidth,
