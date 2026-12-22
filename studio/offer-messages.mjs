@@ -1,5 +1,9 @@
 // Messages qui accompagnent une offre, communs à l’appli iPhone et à l’extension : les copies doivent rester identiques.
 // Jamais le titre de l’annonce ni le nom de l’acheteur. Le relais ne transporte que le type et le jour.
+// Heures d’envoi et durée d’un accord : mêmes valeurs que le journal des envois, qui décide seul.
+export const SEND_HOURS={start:8,end:22,approval:2};
+export const sendingNow=(now=Date.now())=>{const h=new Date(now).getHours();return h>=SEND_HOURS.start&&h<SEND_HOURS.end;};
+export const HOURS_NOTE=`Lucie envoie les offres entre ${SEND_HOURS.start} h et ${SEND_HOURS.end} h. Valide-les à partir de ${SEND_HOURS.start} h : un accord ne tient que ${SEND_HOURS.approval} heures.`;
 export const NO_MESSAGE='aucun';
 export const MESSAGE_TYPES=[
  {id:'rapide',label:'Envoi rapide',day:true,text:(hello,day)=>`${hello} 😊 Merci pour votre favori ! Je dépose des colis ${day}, votre article pourra partir avec 📦 Envoi rapide et soigné ✨`},

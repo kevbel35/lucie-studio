@@ -14,6 +14,9 @@
           "price": {".validate": "newData.isNumber() && newData.val() > 0"},
           "profit": {".validate": "newData.isNumber()"},
           "state": {".validate": "newData.isString() && newData.val().length <= 20"},
+          "who": {".validate": "newData.isString() && newData.val().length <= 50"},
+          "title": {".validate": "newData.isString() && newData.val().length <= 200"},
+          "favAt": {".validate": "newData.isNumber()"},
           "createdAt": {".validate": "newData.isNumber()"},
           "$other": {".validate": false}
         }
@@ -22,7 +25,7 @@
         "$id": {
           ".write": "auth != null && auth.uid === root.child('proprietaire').val() && (!data.exists() || !newData.exists())",
           ".validate": "$id.matches(/^[A-Za-z0-9_-]{16,64}$/) && newData.hasChildren(['action', 'createdAt'])",
-          "action": {".validate": "newData.isString() && newData.val().matches(/^(envoyer|ignorer|brouillon|arreter)$/)"},
+          "action": {".validate": "newData.isString() && newData.val().matches(/^(envoyer|ignorer|brouillon|arreter|lire)$/)"},
           "offer": {".validate": "newData.isString() && newData.val().matches(/^[A-Za-z0-9_-]{16,64}$/)"},
           "price": {".validate": "newData.isNumber() && newData.val() > 0"},
           "number": {".validate": "newData.isString() && newData.val().matches(/^[0-9]{1,8}$/)"},
@@ -60,6 +63,29 @@
           "at": {".validate": "newData.isNumber()"},
           "$other": {".validate": false}
         }
+      },
+      "lecture": {
+        ".write": "auth != null && auth.uid === root.child('proprietaire').val()",
+        ".validate": "newData.hasChildren(['at', 'state'])",
+        "at": {".validate": "newData.isNumber()"},
+        "state": {".validate": "newData.isString() && newData.val().matches(/^(ok|echec)$/)"},
+        "order": {".validate": "newData.isString() && newData.val().matches(/^[A-Za-z0-9_-]{16,64}$/)"},
+        "reason": {".validate": "newData.isString() && newData.val().length <= 200"},
+        "ready": {".validate": "newData.isNumber()"},
+        "unlinked": {".validate": "newData.isNumber()"},
+        "waiting": {".validate": "newData.isNumber()"},
+        "old": {".validate": "newData.isNumber()"},
+        "unreadable": {".validate": "newData.isNumber()"},
+        "others": {
+          "$i": {
+            ".validate": "$i.matches(/^[0-9]{1,2}$/) && newData.hasChildren(['title', 'why'])",
+            "title": {".validate": "newData.isString() && newData.val().length <= 200"},
+            "who": {".validate": "newData.isString() && newData.val().length <= 50"},
+            "why": {".validate": "newData.isString() && newData.val().length <= 200"},
+            "$other": {".validate": false}
+          }
+        },
+        "$other": {".validate": false}
       },
       "etat": {
         ".write": "auth != null && auth.uid === root.child('proprietaire').val()",

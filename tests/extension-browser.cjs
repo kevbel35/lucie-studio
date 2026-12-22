@@ -119,7 +119,7 @@ let browser,server;
     document.querySelector('[data-testid="conversation-content"]').remove();out.missing=fails(L.conversation);out.clicks=clicks;return out;
   });
   assert.equal(inbox.unread,1);assert.ok(inbox.wrongPage&&inbox.wrongPage2&&inbox.missing);assert.equal(inbox.clicks,0);
-  assert.deepEqual(inbox.favourites.items.map(({at,...x})=>x),[{buyer:'42',item:'99',title:'Jean'}]);assert.equal(inbox.favourites.unreadable,0);
+  assert.deepEqual(inbox.favourites.items.map(({at,...x})=>x),[{buyer:'42',item:'99',title:'Jean',who:'camille'}]);assert.equal(inbox.favourites.unreadable,0);
   assert.deepEqual(inbox.list.map(x=>[x.text,x.status,x.support,x.time]),[['Jean','Vendu',false,'22/12/2026 08:00:00'],['Aide','',true,'']]);
   assert.deepEqual(inbox.authors,['message:kevin','message:kevin','offer:buyer','offer:kevin','message:buyer','offer:buyer']);
   assert.deepEqual([inbox.read.state,inbox.read.offer,inbox.read.price,inbox.read.proposed,inbox.read.message],['offer',10,15,[12],'21/12/2026 12:00:00#1']);

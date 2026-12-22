@@ -18,7 +18,7 @@ Les actions rares (copier, exporter, récupérer à nouveau, effacer) sont dans 
 - Menu « … » : « C’est fait » masque la ligne tant que le suivi ne change pas, « Reporter de 7 jours » la remet à plus tard.
 
 ## Suivi jusqu’à la vente sur l’iPhone
-Quand l’iPhone est relié, l’extension lui envoie pour chaque article un numéro, une date et un mot : prêt (`annonce.json` est dans son dossier Drive), en ligne ou vendu (d’après ton suivi). Rien d’autre ne part. Il faut republier une fois les règles Firebase (`relay/database.rules.json`) ; sans cela, les offres marchent toujours et le suivi reste vide.
+Quand l’iPhone est relié, l’extension lui envoie pour chaque article un numéro, une date et un mot : prêt (`annonce.json` est dans son dossier Drive), en ligne ou vendu (d’après ton suivi). Pour une offre, l’iPhone reçoit aussi les prix, le titre de l’annonce, la date du favori et le pseudo public de l’acheteur, jamais ses messages ; Lucie retire l’offre après une journée. Il faut republier une fois les règles Firebase (`relay/database.rules.json`) ; sans cela, les offres marchent toujours et le suivi reste vide.
 
 ## Mise à jour
 1. Réglages → « Sauvegarder toutes les fiches ».
@@ -37,7 +37,10 @@ La base des fiches n’a pas changé de forme : revenir aux fichiers précédent
 
 ## Offres aux favoris
 
-« Lire mes favoris Vinted » prépare une offre par favori. Rien ne part sans ta validation, sur le PC ou l’iPhone.
+« Lire mes favoris » prépare une offre par favori. Rien ne part sans ta validation, sur le PC ou l’iPhone.
+
+- Depuis l’iPhone, onglet Offres, le même bouton demande la lecture au PC. Lucie doit y être ouverte dans Chrome, connectée à Google et à Vinted. Le PC attend 2 minutes entre deux lectures et refuse une demande de plus de 15 minutes. Il faut avoir republié les règles Firebase.
+- « Favoris sans offre » donne la raison de chacun : à relier sur le PC, trop récent, vendu, même acheteur. Les favoris de plus de 3 jours ne sont pas repris.
 
 - « Envoyer sur Vinted » ouvre la conversation, vérifie la personne, l’annonce et le prix, puis envoie l’offre une seule fois. Le message choisi dans le menu part juste après.
 - La case « Envoyer sans autre clic » (désactivée au départ) fait partir seules les offres validées ensuite. Lucie doit être ouverte dans Chrome sur le PC.

@@ -98,6 +98,7 @@ span.thumb{display:grid;place-items:center;color:var(--muted)}
 .offer .left{font-size:14px;font-weight:620;color:var(--softink)}
 .offers p{margin-top:8px;font-size:14px;color:var(--muted);overflow-wrap:anywhere}
 .offers .left{margin-top:0;color:var(--softink)}
+.offers .who{font-weight:620;color:var(--ink)}
 .offers .row{margin-top:11px}.offers select{margin:8px 0}
 .skipped{font-size:13px}.skipped li{padding:2px 0}
 

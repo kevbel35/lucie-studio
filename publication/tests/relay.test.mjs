@@ -1,12 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createRelay,publicOffer,readOrder,relayConfig,ORDER_LIFE} from '../relay.mjs';
+import {createRelay,publicOffer,publicReading,READ_LIFE,readOrder,relayConfig,ORDER_LIFE} from '../relay.mjs';
 const T=1e12,ref='offre-0123456789abcdef',id='ordre-0123456789abcdef',config={apiKey:'k'.repeat(39),databaseURL:'https://lucie-test-default-rtdb.europe-west1.firebasedatabase.app'};
 const offer={ref,key:'favori|Marie|69',buyer:'Marie',text:'Bonjour Marie',number:'69',price:16,profit:7,state:'prepared',createdAt:T};
 const order=(extra,o=[offer],now=T)=>readOrder(id,{action:'envoyer',offer:ref,price:16,createdAt:T,...extra},o,now);
 
-test('relais : l’iPhone ne reçoit ni acheteur ni message',()=>{
- const shown=publicOffer(offer,{name:'Schott — parka',price:18});assert.doesNotMatch(JSON.stringify(shown),/Marie|Bonjour|favori/);assert.equal(shown.price,16);assert.throws(()=>publicOffer({...offer,ref:'x'},{}));
+test('relais : l’iPhone reçoit le pseudo, jamais l’identifiant ni le message',()=>{
+ const shown=publicOffer(offer,{name:'Schott — parka',price:18});assert.doesNotMatch(JSON.stringify(shown),/Marie|Bonjour|favori/);assert.equal(shown.price,16);
+ const full=publicOffer({...offer,buyer:'4242',who:'camille',title:'Parka',favAt:T},{name:'x',price:18},true);assert.equal(full.who,'camille');assert.equal(full.favAt,T);assert.doesNotMatch(JSON.stringify(full),/4242|Bonjour|favori\|/);assert.equal('who' in publicOffer(offer,{},true),false);
+ const read=publicReading({order:id,at:T,ready:1,others:[{title:'',who:undefined,why:'x'.repeat(300),buyer:'4242'}]});assert.equal(read.others[0].why.length,200);assert.doesNotMatch(JSON.stringify(read),/4242/);assert.deepEqual(publicReading({at:T,error:'Panne'}),{at:T,state:'echec',reason:'Panne'});
+ assert.throws(()=>publicOffer({...offer,ref:'x'},{}));
 });
 test('relais : un ordre ne change ni prix, ni texte, ni destinataire',()=>{
  const r=order({text:'pirate',key:'autre',buyer:'x'});assert.deepEqual(r.order,{id,action:'envoyer',key:offer.key,price:16,text:offer.text});
@@ -16,6 +19,9 @@ test('relais : un ordre ne change ni prix, ni texte, ni destinataire',()=>{
 test('relais : ordres en retard refusés, sauf l’arrêt',()=>{
  assert.equal(order({},undefined,T+ORDER_LIFE).ok,true);assert.match(order({},undefined,T+ORDER_LIFE+1).reason,/expiré/);assert.equal(order({createdAt:T+36e5}).ok,false);assert.equal(order({createdAt:'x'}).ok,false);
  assert.equal(order({action:'arreter'},[],T+9*ORDER_LIFE).ok,true);assert.deepEqual(order({action:'brouillon',number:'069'}).order,{id,action:'brouillon',number:'69'});assert.equal(order({action:'brouillon',number:'69; x'}).ok,false);
+});
+test('relais : une demande de lecture ne vaut que 15 minutes',()=>{
+ assert.deepEqual(order({action:'lire'},[],T+READ_LIFE).order,{id,action:'lire'});assert.match(order({action:'lire'},[],T+READ_LIFE+1).reason,/trop ancienne/);
 });
 test('relais : adresse limitée à Firebase',()=>{
  assert.equal(relayConfig(config).origin,config.databaseURL);for(const databaseURL of ['http://a.firebaseio.com','https://firebaseio.com.example.com','https://a.example.com','https://u@a.firebaseio.com','x'])assert.throws(()=>relayConfig({...config,databaseURL}));

@@ -1,12 +1,14 @@
 import test from 'node:test';
+import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {prepareFavourites,suggestNumbers,syncRelay,offerText} from '../messaging.mjs';
-import {createSendLog} from '../send-log.mjs';
+import {createSendLog,LOG_DEFAULTS} from '../send-log.mjs';
+import {SEND_HOURS,sendingNow} from '../offer-messages.mjs';
 import {pairingCode,readPairing} from '../relay-client.mjs';
 const NOW=new Date(2026,11,22,14).getTime(),H=36e5;
 const memoryLog=()=>{const map=new Map();return createSendLog({transact:async fn=>fn({get:k=>map.get(k),all:()=>[...map.values()],put:e=>map.set(e.key,e),remove:k=>map.delete(k)})});};
 const row=(number,extra={})=>({number,name:'Schott — parka bleue',price:40,cost:15,vinted:true,ebay:false,sold:false,reason:'',check:'',...extra});
-const fav=(buyer,item,hours=2)=>({buyer,item,title:'Parka Schott bleue',at:NOW-hours*H});
+const fav=(buyer,item,hours=2)=>({buyer,who:'pseudo_'+buyer.slice(-2),item,title:'Parka Schott bleue',at:NOW-hours*H});
 const prepare=(log,favourites,extra={})=>prepareFavourites({favourites,links:{1:'69',2:'70'},rows:[row('69'),row('70')],sheetAt:NOW,log,now:NOW,...extra});
 function fakeRelay(tree){
  return {tree,read:async path=>structuredClone(tree[path]??null),write:async(path,value)=>{const [a,b]=path.split('/');if(b)(tree[a]??={})[b]=value;else tree[a]=value;},remove:async path=>{const [a,b]=path.split('/');delete tree[a]?.[b];}};
@@ -15,7 +17,7 @@ const ID=n=>'ordre-0123456789-'+n;
 
 test('favoris : une offre par acheteur et article, au prix des règles',async()=>{
  const log=memoryLog(),r=await prepare(log,[fav('a','1'),fav('b','1'),fav('c','9'),fav('d','2',.2),fav('e','2',99)]);
- assert.equal(r.prepared,2);assert.deepEqual(r.unlinked,[{item:'9',title:'Parka Schott bleue'}]);assert.equal(r.waiting,1);assert.deepEqual(r.skipped,[]);
+ assert.equal(r.prepared,2);assert.deepEqual(r.unlinked,[{item:'9',title:'Parka Schott bleue',who:'pseudo_c'}]);assert.equal(r.waiting,1);assert.deepEqual(r.skipped,[]);assert.equal(r.old,1);assert.deepEqual(r.others.map(o=>o.who),['pseudo_c','pseudo_d']);
  const [e]=await log.list();assert.equal(e.price,36);assert.equal(e.profit,21);assert.match(e.text,/36/);assert.doesNotMatch(e.text,/Parka/);assert.match(e.ref,/^[0-9a-f]{32}$/);
  assert.equal((await prepare(log,[fav('a','1')])).prepared,0);assert.equal((await log.list()).length,2);
 });
@@ -28,7 +30,7 @@ test('favoris : vendu, suivi ancien, eBay ou deuxième article du même acheteur
 test('correspondance : les plus ressemblants d’abord, jamais un article vendu',()=>{
  const s=suggestNumbers('Parka Schott bleue taille L',[row('1',{name:'Levis — jean'}),row('2'),row('3',{sold:true}),row('4',{reason:'vendu'})]);assert.deepEqual(s.map(x=>x.number),['2','1']);
 });
-test('liaison : l’accord de l’iPhone passe une seule fois, sans donnée sur l’acheteur',async()=>{
+test('liaison : l’accord de l’iPhone passe une seule fois, sans identifiant ni message',async()=>{
  const log=memoryLog();await prepare(log,[fav('acheteur-42','1'),fav('acheteur-43','2')]);const relay=fakeRelay({});await syncRelay({relay,log,now:NOW});
  assert.doesNotMatch(JSON.stringify(relay.tree),/acheteur|Bonjour/);const [[ref,offer],[other]]=Object.entries(relay.tree.offres);assert.equal(offer.price,36);assert.equal(relay.tree.etat.state,'actif');
  relay.tree.ordres={[ID(1)]:{action:'envoyer',offer:ref,price:36,createdAt:NOW},[ID(2)]:{action:'envoyer',offer:other,price:1,createdAt:NOW},[ID(3)]:{action:'brouillon',number:'69',createdAt:NOW}};
@@ -51,6 +53,25 @@ test('liaison : l’iPhone choisit un type et un jour, sinon le réglage du PC s
  assert.deepEqual((await run({message:'rapide'})).entry.message,{type:'rapide',day:null});
  assert.deepEqual((await run({},{type:'simple',day:null})).entry.message,{type:'simple',day:null});assert.equal((await run({})).entry.message.type,'aucun');
  for(const [extra,re] of [[{message:'pirate'},/non reconnu/],[{message:'rapide',day:'demain'},/non reconnu/]]){const r=await run(extra);assert.match(r.answer.reason,re);assert.equal(r.entry.state,'prepared');}
+});
+test('liaison : la lecture demandée est transmise une fois, un refus est expliqué',async()=>{
+ const log=memoryLog(),relay=fakeRelay({ordres:{[ID(1)]:{action:'lire',createdAt:NOW}}}),asked=[];await syncRelay({relay,log,now:NOW,askRead:async id=>{asked.push(id);return {ok:true};}});
+ await syncRelay({relay,log,now:NOW,askRead:async id=>{asked.push(id);return {ok:true};}});assert.deepEqual(asked,[ID(1)]);assert.equal(relay.tree.resultats[ID(1)].state,'ok');
+ relay.tree.ordres={[ID(2)]:{action:'lire',createdAt:NOW}};await syncRelay({relay,log,now:NOW});assert.match(relay.tree.resultats[ID(2)].reason,/indisponible/);
+});
+test('liaison : d’anciennes règles Firebase ne bloquent pas les offres',async()=>{
+ const log=memoryLog();await prepare(log,[fav('a','1')]);const relay=fakeRelay({}),write=relay.write;let error='Accès au relais refusé.';
+ relay.write=async(path,value)=>{if(path==='offres'&&/"who"/.test(JSON.stringify(value)))throw Error(error);return write(path,value);};
+ const r=await syncRelay({relay,log,now:NOW});assert.equal(r.details,false);assert.equal(Object.values(relay.tree.offres)[0].price,36);assert.ok(relay.tree.etat);
+ error='Relais momentanément injoignable.';await assert.rejects(syncRelay({relay,log,now:NOW}),/injoignable/);
+});
+test('hors des heures : le refus du journal est celui que le panneau explique',async()=>{
+ const log=memoryLog(),late=new Date(2026,11,22,22,29).getTime();await prepare(log,[fav('a','1')]);const [e]=await log.list();await log.approve(e.key,{price:e.price,text:e.text,by:'kevin'},late);
+ const {reason}=await log.ready(e.key,late);assert.ok(readFileSync(new URL('../messaging-panel.mjs',import.meta.url),'utf8').includes(`reason==='${reason}'`),reason);
+});
+test('heures affichées : les mêmes que celles du journal des envois',()=>{
+ assert.deepEqual(SEND_HOURS,{start:LOG_DEFAULTS.startHour,end:LOG_DEFAULTS.endHour,approval:LOG_DEFAULTS.approvalHours});
+ assert.deepEqual([7,8,21,22].map(h=>sendingNow(new Date(2026,11,22,h,30).getTime())),[false,true,true,false]);
 });
 test('code de liaison : sans mot de passe, refusé s’il est modifié',()=>{
  const config={databaseURL:'https://lucie-test.europe-west1.firebasedatabase.app',apiKey:'k'.repeat(39)};assert.deepEqual(readPairing(' '+pairingCode(config)+'\n'),config);

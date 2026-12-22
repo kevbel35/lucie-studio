@@ -1,6 +1,6 @@
 # Lucie Studio
 
-Version préparée : **Studio 1.0.0 et Publication 1.0.0** (nouvelle interface commune, envoi avec pause, suivi jusqu'à la vente). Les fichiers `lucie-ui.js`, `lucie.css`, `relay-client.mjs` et `offer-messages.mjs` existent en double, un par application : les deux copies doivent rester identiques.
+Version préparée : **Studio 1.1.0 et Publication 1.1.0** (favoris lus à la demande de l'iPhone, pseudo de l'acheteur sur les offres). Les fichiers `lucie-ui.js`, `lucie.css`, `relay-client.mjs` et `offer-messages.mjs` existent en double, un par application : les deux copies doivent rester identiques.
 
 Version de production auditée : **v0.4.6**. Le chantier local regroupe désormais Studio et Publication dans un monorepo, sans déploiement. La refonte fonctionnelle V1.0 reste à réaliser après l'audit.
 

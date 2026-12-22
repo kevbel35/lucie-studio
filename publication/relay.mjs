@@ -1,17 +1,24 @@
 // Relais entre l’appli iPhone et l’extension (Firebase Realtime Database, par son interface web documentée).
-// Il transporte l’article, le prix et l’état. Jamais le nom ni les messages d’un acheteur.
+// Il transporte l’article, le prix, l’état et le pseudo public de l’acheteur. Jamais son identifiant ni ses messages.
 import {normalizeNumber} from './stock.mjs';
 import {messageType} from './offer-messages.mjs';
 import {validID} from './relay-client.mjs';
 export {validID,newID,relayConfig,pairingCode,readPairing,createRelay} from './relay-client.mjs';
-export const ORDER_LIFE=2*36e5;
-const CLOCK=5*6e4,ACTIONS=new Set(['envoyer','ignorer','brouillon','arreter']);
+export const ORDER_LIFE=2*36e5,READ_LIFE=15*6e4;
+const CLOCK=5*6e4,ACTIONS=new Set(['envoyer','ignorer','brouillon','arreter','lire']);
 const refused=reason=>({ok:false,reason});
 
+const cut=(value,max)=>String(value??'').trim().slice(0,max);
 // Ce que l’iPhone voit d’une offre. Champs choisis un par un ; `ref` est un identifiant au hasard.
-export function publicOffer(entry,article){
+// `details` : pseudo, titre de l’annonce et date du favori, acceptés seulement par les règles Firebase récentes.
+export function publicOffer(entry,article,details=false){
  if(!validID(entry.ref))throw Error('Identifiant d’offre manquant.');
- return {number:String(entry.number),name:String(article.name||'').slice(0,120),shown:article.price,price:entry.price,profit:entry.profit??null,state:entry.state,createdAt:entry.createdAt};
+ return {number:String(entry.number),name:String(article.name||'').slice(0,120),shown:article.price,price:entry.price,profit:entry.profit??null,state:entry.state,createdAt:entry.createdAt,...(details?{...(cut(entry.who,50)?{who:cut(entry.who,50)}:{}),...(cut(entry.title,200)?{title:cut(entry.title,200)}:{}),...(Number.isFinite(entry.favAt)?{favAt:entry.favAt}:{})}:{})};
+}
+// Résultat d’une lecture des favoris, pour l’iPhone : des nombres, et les favoris sans offre avec leur raison.
+export function publicReading({order,at,error,ready=0,unlinked=0,waiting=0,old=0,unreadable=0,others=[]}){
+ const base={at,...(validID(order)?{order}:{})};if(error)return {...base,state:'echec',reason:cut(error,200)};
+ return {...base,state:'ok',ready,unlinked,waiting,old,unreadable,...(others.length?{others:others.slice(0,20).map(o=>({title:cut(o.title,200)||'Annonce sans titre',who:cut(o.who,50),why:cut(o.why,200)}))}:{})};
 }
 // Un ordre désigne une offre déjà prête ou un article. Il ne fixe jamais un prix, un texte ou un destinataire.
 export function readOrder(id,value,offers,now=Date.now()){
@@ -20,6 +27,8 @@ export function readOrder(id,value,offers,now=Date.now()){
  const {action}=value;
  // Arrêter reste possible même en retard.
  if(action==='arreter')return {ok:true,order:{id,action}};
+ // Une vieille demande ne doit pas ouvrir Vinted par surprise au retour du PC.
+ if(action==='lire')return age>READ_LIFE?refused('Demande trop ancienne : relance la lecture.'):{ok:true,order:{id,action}};
  if(age>ORDER_LIFE)return refused('Ordre expiré.');
  if(action==='brouillon'){const number=normalizeNumber(value.number);return number?{ok:true,order:{id,action,number}}:refused('Numéro d’article incorrect.');}
  const offer=validID(value.offer)?offers.find(o=>o.ref===value.offer):null;
