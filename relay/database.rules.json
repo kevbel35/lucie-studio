@@ -52,6 +52,15 @@
           "$other": {".validate": false}
         }
       },
+      "suivi": {
+        ".write": "auth != null && auth.uid === root.child('proprietaire').val()",
+        "$number": {
+          ".validate": "$number.matches(/^[0-9]{1,8}$/) && newData.hasChildren(['state', 'at'])",
+          "state": {".validate": "newData.isString() && newData.val().matches(/^(pret|ligne|vendu)$/)"},
+          "at": {".validate": "newData.isNumber()"},
+          "$other": {".validate": false}
+        }
+      },
       "etat": {
         ".write": "auth != null && auth.uid === root.child('proprietaire').val()",
         ".validate": "newData.hasChildren(['seenAt', 'state'])",

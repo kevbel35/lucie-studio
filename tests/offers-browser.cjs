@@ -76,12 +76,13 @@ let browser;const servers=[];
   if(process.env.SHOTS)await phone.screenshot({path:process.env.SHOTS+'/offers-phone-link.png'});
   const code=await pc.evaluate(async([databaseURL,apiKey])=>(await import('./relay.mjs')).pairingCode({databaseURL,apiKey}),[DB,KEY]);
   const pair=async(text,password)=>{await phone.locator('#offersCode').fill(text);await phone.locator('#offersMail').fill('test@example.com');await phone.locator('#offersPassword').fill(password);await phone.locator('#offersForm button').click();};
+  const menu=async id=>{await phone.locator('#offersMore').click();await phone.locator('#'+id).click();};
   const says=re=>phone.waitForFunction(s=>new RegExp(s).test(document.getElementById('offersState').textContent),re.source);
   await pair('LUCIE1.abc','bon');await says(/Code de liaison incorrect/);await pair(code,'bon');await says(/PC joignable/);
   assert.equal(await phone.locator('.offer').count(),2);assert.doesNotMatch(await phone.evaluate(()=>JSON.stringify(localStorage)),/"bon"/);
   // Type de message et jour de dépôt : jamais le texte dans le relais.
-  await phone.locator('#offersType').selectOption('rapide');await phone.locator('#offersPreview').getByText('Je dépose des colis').waitFor();
-  const offer=n=>phone.locator('.offer',{hasText:'#'+n});
+  await phone.locator('#offersMessage summary').click();await phone.locator('#offersType').selectOption('rapide');await phone.locator('#offersPreview').getByText('Je dépose des colis').waitFor();
+  const offer=n=>phone.locator('.offer',{hasText:'Article '+n});
   await phone.locator('#offersDay').selectOption({index:2});await phone.locator('#offersPreview').getByText('colis demain').waitFor();
   if(process.env.SHOTS)await phone.screenshot({path:process.env.SHOTS+'/offers-phone.png'});
   await offer(69).getByRole('button',{name:/^Valider/}).click();await offer(69).getByText('En attente du PC').waitFor();
@@ -89,27 +90,27 @@ let browser;const servers=[];
   assert.deepEqual(Object.values(tree.ordres).map(o=>o.action).sort(),['envoyer','ignorer']);assert.equal(Object.values(tree.ordres).find(o=>o.action==='envoyer').message,'rapide');
   // La demande survit à une fermeture de l’appli avant la réponse du PC.
   await phone.reload();await phone.evaluate(()=>window.draftReady);await phone.locator('.studio-nav button',{hasText:'Offres'}).click();await offer(69).getByText('En attente du PC').waitFor();
-  await pc.locator('#messageList li').filter({hasText:'Validée'}).waitFor({timeout:30000});await phone.locator('#offersRefresh').click();
+  await pc.locator('#messageList li').filter({hasText:'Validée'}).waitFor({timeout:30000});await menu('offersRefresh');
   await offer(69).getByText('Validée. Pas encore envoyée sur Vinted.').waitFor();await offer(70).getByText('Ignorée.').waitFor();assert.deepEqual(tree.ordres,{});
   // Validée ne veut pas dire envoyée : l’envoi automatique est désactivé au départ.
   assert.equal(await pc.locator('#messageAuto').isChecked(),false);assert.equal(vinted,null);
   await free();await pc.getByRole('button',{name:/^Envoyer sur Vinted/}).click();await status(/Offre envoyée sur Vinted : article #69/);
   assert.deepEqual(await vinted.evaluate(()=>sentOffers),[36]);assert.deepEqual(vintedErrors,[]);const texts=await vinted.evaluate(()=>sentTexts);assert.equal(texts.length,1);assert.match(texts[0],/^Bon(jour|soir) 😊 Merci pour votre favori ! Je dépose des colis demain, /);assert.doesNotMatch(texts[0]+JSON.stringify(tree),/Parka.*Merci|Merci.*Parka|"[^"]*Merci/);assert.match(await pc.evaluate(()=>opened[1]),/want_it\?receiver_id=4242&item_id=501$/);
-  await pc.locator('#messageList li').filter({hasText:'Envoyée'}).waitFor();await phone.locator('#offersRefresh').click();await offer(69).getByText('Envoyée sur Vinted.').waitFor();
+  await pc.locator('#messageList li').filter({hasText:'Envoyée'}).waitFor();await menu('offersRefresh');await offer(69).getByText('Envoyée sur Vinted.').waitFor();
   // Envoi automatique : l’accord donné ensuite sur l’iPhone suffit.
   await free();await pc.evaluate(()=>{favs.push(['4444','503','Chemise Lee']);});await pc.locator('#messageRead').click();await status(/3 favori\(s\) lu/);await free();
   await pc.locator('#messageLinks select').selectOption('71');await pc.locator('#messageLinks button').click();await status(/reliée à l’article #71/);await free();
-  await phone.locator('#offersType').selectOption('');await pc.locator('#messageType').selectOption('simple');
-  await pc.locator('#messageAuto').check();await pc.waitForFunction(()=>/3 offre\(s\) visibles/.test(document.getElementById('relayState').textContent));await phone.locator('#offersRefresh').click();await offer(71).getByRole('button',{name:/^Valider/}).click();
+  await phone.locator('#offersMessage summary').click();await phone.locator('#offersType').selectOption('');await pc.locator('#messageType').selectOption('simple');
+  await pc.locator('#messageAuto').check();await pc.waitForFunction(()=>/3 offre\(s\) visibles/.test(document.getElementById('relayState').textContent));await menu('offersRefresh');await offer(71).getByRole('button',{name:/^Valider/}).click();
   await status(/Offre envoyée sur Vinted : article #71/);assert.deepEqual(await vinted.evaluate(()=>sentOffers),[36]);assert.match(await pc.evaluate(()=>opened.at(-1)),/receiver_id=4444&item_id=503$/);
   assert.match((await vinted.evaluate(()=>sentTexts))[0],/petite offre/);
   await pc.locator('#messageAuto').uncheck();
   // Panne : la demande n’est pas affichée comme partie, et la liaison est gardée.
-  offline=true;phone.once('dialog',d=>d.accept());await phone.locator('#offersStop').click();await says(/Demande non envoyée/);offline=false;
-  phone.once('dialog',d=>d.accept());await phone.locator('#offersStop').click();await says(/arrêt demandé/);
-  await pc.locator('#messageStopped').waitFor({timeout:30000});await phone.locator('#offersRefresh').click();await says(/messagerie arrêtée/);
+  offline=true;phone.once('dialog',d=>d.accept());await menu('offersStop');await says(/Demande non envoyée/);offline=false;
+  phone.once('dialog',d=>d.accept());await menu('offersStop');await says(/arrêt demandé/);
+  await pc.locator('#messageStopped').waitFor({timeout:30000});await menu('offersRefresh');await says(/messagerie arrêtée/);
   tree.etat.seenAt-=36e5;
-  phone.once('dialog',d=>d.accept());await phone.locator('#offersLeave').click();await phone.locator('#offersForm').waitFor();assert.equal(await phone.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith('lucieRelay')).length),0);
+  phone.once('dialog',d=>d.accept());await menu('offersLeave');await phone.locator('#offersForm').waitFor();assert.equal(await phone.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith('lucieRelay')).length),0);
   assert.deepEqual(await pc.evaluate(()=>[opened.length,closings]),[4,4]);assert.deepEqual(errors,[]);
   console.log('PASS favourites read, linked, priced and approved from the phone through the relay; no buyer data, no password kept; approved offers sent once each on a mock Vinted page (all services mocked)');
 })().catch(error=>{console.error(error);process.exitCode=1;}).finally(async()=>{await browser?.close();for(const s of servers)s.close();});

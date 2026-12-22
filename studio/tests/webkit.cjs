@@ -78,7 +78,7 @@ const server=http.createServer((req,res)=>{
     await page.waitForFunction(()=>document.querySelector('#driveState').textContent.includes('Connecté'));
     await page.evaluate(()=>document.querySelector('#driveUpload').click());
     await page.waitForFunction(()=>!document.querySelector('#driveUpload').disabled,{},{timeout:60000});
-    assert.equal(await page.locator('.queueRow a').count(),articleCount);
+    assert.equal(await page.locator('.queueRow[data-kind=sent]').count(),articleCount);
     assert.equal(await page.evaluate(()=>Object.values(sentFiles).filter(f=>f.name.endsWith('.png')).length),articleCount*6);
     assert.equal(await page.evaluate(()=>Object.values(sentFiles).filter(f=>f.name==='instructions.json').length),articleCount);
     console.log('PASS '+(engine===webkit?'WebKit':'Chromium')+': '+articleCount+' requests, '+articleCount*6+' original photos, exact bytes after reload and no rewrite of photo records');

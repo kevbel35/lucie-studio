@@ -17,6 +17,7 @@ async function open() {
   const p = await context.newPage();
   await p.goto(hosted.origin + '/'); await p.evaluate(() => window.draftReady);
   await p.waitForFunction(() => document.querySelector('#queueCount').textContent.includes('demande'));
+  await p.evaluate(() => studioNavigate('capture'));
   return p;
 }
 // Distinct, decodable images: each has its own colour.
@@ -78,6 +79,10 @@ const queue = async (p, n, count) => {
 };
 const connect = async p => {await p.evaluate(() => document.getElementById('driveConnect').click()); await p.waitForFunction(() => document.getElementById('driveState').dataset.state === 'connected');};
 const send = p => p.evaluate(() => document.getElementById('driveUpload').click());
+// The actions of an article are in the sheet opened by its card.
+const act = async (p, n, name) => {await p.locator('.queueRow', {hasText: 'Article ' + n}).locator('.queueOpen').evaluate(b => b.click()); await p.locator('#sheet').getByRole('button', {name}).evaluate(b => b.click());};
+const sentRows = '.queueRow[data-kind=sent]';
+const selection = p => p.evaluate(() => {if (!document.body.classList.contains('selecting')) document.getElementById('selectMode').click();});
 const settled = p => p.waitForFunction(() => !document.getElementById('driveUpload').disabled);
 
 test('AUD-08: each photo is one record, and editing text rewrites none of them', async () => {
@@ -148,13 +153,14 @@ test('AUD-10: the state of the last save and low space are visible beside the ph
 });
 
 test('AUD-18: free numbering, drag to reorder and number suggestions', async () => {
-  await page.click('#captureOptions > summary'); await page.check('#freeMode'); await add(page, 3);
+  await page.click('#captureOptions > summary'); await page.check('#freeMode'); await page.waitForTimeout(200); await add(page, 3);
   assert.deepEqual(await page.evaluate(() => photos.map(p => p.role)), ['photo', 'photo', 'photo']);
   const cdp = await context.newCDPSession(page);
   await page.locator('#photos .photo').nth(2).scrollIntoViewIfNeeded();
   const centre = async selector => {const b = await selector.boundingBox(); return {x: b.x + b.width / 2, y: b.y + b.height / 2};};
-  const from = await centre(page.locator('#photos .drag').nth(2)), to = await centre(page.locator('#photos .photo').nth(0));
+  const from = await centre(page.locator('#photos .photo').nth(2)), to = await centre(page.locator('#photos .photo').nth(0));
   await cdp.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [from]});
+  await page.waitForSelector('#photos .photo.dragging');
   for (let i = 1; i <= 8; i++) await cdp.send('Input.dispatchTouchEvent', {type: 'touchMove', touchPoints: [{x: from.x + (to.x - from.x) * i / 8, y: from.y + (to.y - from.y) * i / 8}]});
   await cdp.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
   await page.waitForFunction(() => photos[0].name === 'p2.png');
@@ -183,10 +189,10 @@ test('AUD-04: an article can be photographed and saved while another is being se
   await queue(page, 601, 2);
   assert.equal(await page.evaluate(() => document.getElementById('driveUpload').disabled), true, 'Still sending');
   release(); await settled(page);
-  assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('.queueRow')].map(r => !!r.querySelector('a'))), [true, false]);
+  assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('.queueRow')].map(r => r.dataset.kind)), ['todo', 'sent']);
   assert.match(await page.textContent('#transferStatus'), /terminé et vérifié.*\n4 photo/);
   await send(page); await settled(page);
-  assert.equal(await page.locator('.queueRow a').count(), 2); assert.equal(drive.duplicates, 0);
+  assert.equal(await page.locator(sentRows).count(), 2); assert.equal(drive.duplicates, 0);
   assert.equal(Object.keys(drive.files).length, 1 + 6 + 1 + 4);
 });
 
@@ -195,10 +201,10 @@ test('closing the page in the middle of an upload: it resumes by itself, nothing
   await queue(page, 700, 5); await connect(page);
   let sent = 0; drive.hold = () => ++sent > 2 ? new Promise(() => {}) : null;
   await send(page);
-  await page.waitForFunction(() => document.getElementById('transferStatus').textContent.includes('2/5 photos'));
+  await page.waitForFunction(() => document.getElementById('transferCount').textContent.includes('2 photos sur 5'));
   drive.hold = null;
   await page.reload();
-  await page.waitForFunction(() => document.querySelectorAll('.queueRow a').length === 1);
+  await page.waitForFunction(() => document.querySelectorAll('.queueRow[data-kind=sent]').length === 1);
   assert.equal(Object.keys(drive.files).length, 8); assert.equal(drive.duplicates, 0);
   assert.equal(new Set(Object.values(drive.files).map(f => f.name)).size, 8);
   assert.equal(await page.evaluate(() => localStorage.getItem('lucieTransfer')), null);
@@ -209,9 +215,9 @@ test('a second window cannot send at the same time', async () => {
   await queue(page, 800, 1); await connect(page);
   let release; const gate = new Promise(resolve => {release = resolve;}); drive.hold = () => gate;
   await send(page); await page.waitForFunction(() => document.getElementById('transferStatus').textContent.includes('n° 800'));
-  const other = await open(); await send(other);
+  const other = await open(); await simulateDrive(other, newDrive()); await connect(other); await send(other);
   await other.waitForFunction(() => document.getElementById('toast').textContent.includes('autre fenêtre'));
-  release(); await settled(page); assert.equal(await page.locator('.queueRow a').count(), 1);
+  release(); await settled(page); assert.equal(await page.locator(sentRows).count(), 1);
 });
 
 test('AUD-13: connection states, account, change of account and folder picker', async () => {
@@ -219,7 +225,7 @@ test('AUD-13: connection states, account, change of account and folder picker', 
   const text = () => page.textContent('#driveState');
   assert.equal(await text(), 'Déconnecté');
   await connect(page); assert.match(await text(), /^Connecté · kevin@example\.com/);
-  assert.equal(await page.evaluate(() => document.getElementById('driveQuick').hidden), true);
+  assert.equal(await page.evaluate(() => (studioNavigate('home'), document.getElementById('homeGoogle').dataset.on)), 'true');
   await page.evaluate(() => {const now = Date.now(); Date.now = () => now + 3600000; document.dispatchEvent(new Event('visibilitychange'));});
   assert.match(await text(), /^Reconnexion nécessaire · kevin@example\.com/);
   await page.reload(); await page.evaluate(() => window.draftReady);
@@ -242,13 +248,13 @@ test('AUD-13: connection states, account, change of account and folder picker', 
   assert.equal(await text(), 'Déconnecté');
 });
 
-const numbers = p => p.evaluate(() => [...document.querySelectorAll('.queueRow')].filter(r => !r.hidden).map(r => r.querySelector('strong').textContent.replace('Article ', '')));
+const numbers = p => p.evaluate(() => [...document.querySelectorAll('.queueRow')].reverse().filter(r => !r.hidden).map(r => r.querySelector('strong').textContent.replace('Article ', '')));
 const click = (p, selector) => p.evaluate(s => document.querySelector(s).click(), selector);
 
 test('v0.6: a photo removed by mistake comes back in place, and survives a reload even when its removal was saved', async () => {
   await add(page, 4);
   const before = await page.evaluate(async () => Promise.all(photos.map(async p => [p.id, await p.original.text()])));
-  await page.locator('#photos .photo').nth(1).getByRole('button', {name: 'Supprimer la photo'}).click();
+  await page.locator('#photos .image img').nth(1).click(); await page.click('#viewerRemove');
   assert.equal(await page.locator('#photos .photo').count(), 3);
   // The removal reaches IndexedDB: the record of the photo is really gone.
   await page.evaluate(() => persist());
@@ -272,9 +278,9 @@ test('v0.6: a removed photo can never be put back into the next article', async 
 test('v0.6: full-screen photo, next, zoom, swipe and removal', async () => {
   await add(page, 3);
   await page.locator('#photos .image img').first().click();
-  assert.equal(await page.textContent('#viewerTitle'), 'Photo 1 / 3');
-  assert.equal(await page.isDisabled('#viewerPrev'), true);
-  await page.click('#viewerNext'); assert.equal(await page.textContent('#viewerTitle'), 'Photo 2 / 3');
+  assert.equal(await page.textContent('#viewerTitle'), 'Photo 1 sur 3');
+  assert.equal(await page.isHidden('#viewerPrev'), true);
+  await page.click('#viewerNext'); assert.equal(await page.textContent('#viewerTitle'), 'Photo 2 sur 3');
   const width = () => page.evaluate(() => document.getElementById('viewerImage').getBoundingClientRect().width);
   // The previous picture stays on screen until the new one is decoded.
   await page.waitForFunction(() => {const i = document.getElementById('viewerImage'); return i.complete && i.naturalWidth === 41 && i.getBoundingClientRect().width === 41;});
@@ -285,7 +291,7 @@ test('v0.6: full-screen photo, next, zoom, swipe and removal', async () => {
     const box = document.getElementById('viewerBox'), at = x => new Touch({identifier: 1, target: box, clientX: x, clientY: 300});
     box.dispatchEvent(new TouchEvent('touchstart', {touches: [at(300)]})); box.dispatchEvent(new TouchEvent('touchend', {touches: [], changedTouches: [at(100)]}));
   });
-  assert.equal(await page.textContent('#viewerTitle'), 'Photo 3 / 3'); assert.equal(await page.isDisabled('#viewerNext'), true);
+  assert.equal(await page.textContent('#viewerTitle'), 'Photo 3 sur 3'); assert.equal(await page.isHidden('#viewerNext'), true);
   await page.click('#viewerRemove');
   assert.equal(await page.locator('#viewer').isVisible(), false); assert.equal(await page.locator('#photos .photo').count(), 2);
   await page.click('#undoButton'); assert.equal(await page.locator('#photos .photo').count(), 3);
@@ -298,11 +304,11 @@ test('v0.6: a wrong number is corrected without touching the photos, and reaches
   const records = () => page.evaluate(() => new Promise(ok => {const r = indexedDB.open('LucieStudioQueue'); r.onsuccess = () => {
     const s = r.result.transaction('jobs').objectStore('jobs'), k = s.getAllKeys(), v = s.getAll();
     v.onsuccess = () => ok(k.result.map((key, i) => key.startsWith('jobData:') ? [key, v.result[i].photos.map(p => [...new Uint8Array(p.original.bytes)].join())] : 0).filter(Boolean));};}));
-  const bytes = await records(), row = page.locator('.queueRow').first();
-  const correct = async n => {await row.getByRole('button', {name: 'Corriger le n°'}).click(); await page.fill('#renumberInput', String(n)); await page.getByRole('button', {name: 'Corriger', exact: true}).click();};
+  const bytes = await records(), first = () => page.locator('.queueRow').last();
+  const correct = async n => {await act(page, 2255, 'Corriger le n°'); await page.fill('#renumberInput', String(n)); await page.getByRole('button', {name: 'Corriger', exact: true}).click();};
   await correct(226); await page.waitForFunction(() => window.asks === 1 && !document.getElementById('queueNext').disabled); assert.deepEqual(await numbers(page), ['2255', '226']);
-  await row.getByRole('button', {name: 'Corriger le n°'}).click(); await page.click('#renumberCancel'); assert.deepEqual(await numbers(page), ['2255', '226']);
-  await correct(225); await page.waitForFunction(() => document.querySelector('.queueRow strong').textContent === 'Article 225' && !document.getElementById('queueNext').disabled);
+  await act(page, 2255, 'Corriger le n°'); await page.click('#renumberCancel'); assert.deepEqual(await numbers(page), ['2255', '226']);
+  await correct(225); await page.waitForFunction(() => [...document.querySelectorAll('.queueRow strong')].at(-1).textContent === 'Article 225' && !document.getElementById('queueNext').disabled);
   assert.deepEqual(await records(), bytes);
   assert.equal(await page.evaluate(() => val('article')), '227');
   await page.reload(); await page.waitForFunction(() => document.querySelectorAll('.queueRow').length === 2);
@@ -311,8 +317,8 @@ test('v0.6: a wrong number is corrected without touching the photos, and reaches
   await connect(page); await send(page); await settled(page);
   const names = Object.values(drive.files).map(f => f.name);
   assert.ok(names.some(n => n.startsWith('Lucie - originaux - Article 0225 - '))); assert.ok(names.includes('225-01-face.png')); assert.ok(!names.some(n => n.includes('2255')));
-  assert.equal(await page.getByRole('button', {name: 'Corriger le n°'}).count(), 0, 'Locked once in Drive');
-  await page.locator('.queueRow').first().getByRole('button', {name: 'Ouvrir'}).evaluate(b => b.click()); await page.waitForFunction(() => photos.length === 2);
+  await first().locator('.queueOpen').click(); assert.equal(await page.locator('#sheet').getByRole('button', {name: 'Corriger le n°'}).count(), 0, 'Locked once in Drive'); await page.keyboard.press('Escape');
+  await act(page, 225, 'Ouvrir'); await page.waitForFunction(() => photos.length === 2);
   assert.equal(await page.evaluate(() => val('article')), '225');
 });
 
@@ -322,27 +328,30 @@ test('v0.6: filter, search and counters; an article hidden by the filter is neit
   await connect(page); await page.evaluate(() => studioNavigate('queue'));
   const counts = () => page.evaluate(() => [...document.querySelectorAll('.queue-tiles strong')].map(e => +e.textContent));
   assert.deepEqual(await counts(), [3, 3, 0, 0]); assert.equal(await page.textContent('#queueBadge'), '3');
-  assert.match(await page.textContent('#queueToday'), /3 articles photographiés/);
-  await page.fill('#queueSearch', '0301'); assert.deepEqual(await numbers(page), ['301']);
+  assert.equal(await page.evaluate(() => {studioNavigate('home'); const n = document.getElementById('homeToday').textContent; studioNavigate('queue'); return n;}), '3');
+  await page.click('#searchToggle'); await page.fill('#queueSearch', '0301'); assert.deepEqual(await numbers(page), ['301']);
   assert.match(await page.textContent('#driveUpload'), /\(1\)/);
   await send(page); await settled(page);
   await page.fill('#queueSearch', ''); assert.deepEqual(await counts(), [3, 2, 0, 1]); assert.equal(await page.textContent('#queueBadge'), '2');
   await page.click('[data-filter=todo]'); assert.deepEqual(await numbers(page), ['302', '413']);
   await page.click('[data-filter=sent]'); assert.deepEqual(await numbers(page), ['301']);
-  await page.click('#selectNone'); await page.waitForFunction(() => document.getElementById('queueCount').textContent.includes(' 0 sélect'));
+  await page.click('[data-filter=all]'); await selection(page); await page.waitForFunction(() => document.getElementById('queueCount').textContent.includes(' 0 sélect'));
+  await page.click('#selectAll'); await page.waitForFunction(() => document.getElementById('queueCount').textContent.includes(' 3 sélect'));
+  await page.click('[data-filter=sent]'); await page.click('#selectNone'); await page.waitForFunction(() => document.getElementById('queueCount').textContent.includes(' 0 sélect'));
   await page.click('[data-filter=all]'); assert.match(await page.textContent('#queueCount'), /2 sélectionnée/);
   await page.fill('#queueSearch', '413'); await page.evaluate(() => {window.confirm = () => true;});
   await page.click('#removeSelected'); await page.waitForFunction(() => document.querySelectorAll('.queueRow').length === 2);
   assert.equal(await page.isVisible('#queueNoMatch'), true);
   await page.fill('#queueSearch', ''); assert.deepEqual(await numbers(page), ['301', '302']);
-  assert.match(await page.textContent('#queueToday'), /3 articles photographiés/, 'Cleaning the queue keeps the count of the day');
+  assert.equal(await page.evaluate(() => {studioNavigate('home'); return document.getElementById('homeToday').textContent;}), '3', 'Cleaning the queue keeps the count of the day');
 });
 
 test('v0.7: a defect chosen in one tap reaches Lucie through the existing notes, beside the typed text', async () => {
   const drive = newDrive(); await simulateDrive(page, drive);
   assert.equal(await page.isVisible('#captureQuick'), false, 'Empty screen stays bare');
   await page.evaluate(() => {set('article', 61); refresh();}); await add(page, 1);
-  const tap = name => page.locator('#defectChips').getByRole('button', {name}).click();
+  await page.click('#defects-box > summary');
+  const tap = name => page.locator('#defectChips').getByRole('button', {name}).evaluate(b => b.click());
   await page.evaluate(() => {set('processingNotes', 'Col à vérifier'); touchText();});
   await tap('Tache'); await tap('Trou'); await tap('Bouloché'); await tap('Trou');
   assert.equal(await page.evaluate(() => val('processingNotes')), 'Col à vérifier\nDéfauts à signaler : tache, bouloché.');
@@ -358,20 +367,22 @@ test('v0.7: a defect alone never replaces the explanation required to replace so
   await page.evaluate(() => {set('article', 62); set('processingMode', 'replace_partial'); document.getElementById('processingMode').dispatchEvent(new Event('change'));});
   await add(page, 1); assert.equal(await page.evaluate(() => document.getElementById('captureOptions').open), true);
   assert.match(await page.textContent('#captureOptions > summary'), /Remplacer certaines photos/);
-  await page.locator('#defectChips').getByRole('button', {name: 'Tache'}).click();
+  await page.click('#defects-box > summary');
+  await page.locator('#defectChips').getByRole('button', {name: 'Tache'}).evaluate(b => b.click());
   await click(page, '#queueNext'); await page.waitForFunction(() => document.getElementById('toast').textContent.includes('Précise les photos'));
   assert.equal(await page.locator('.queueRow').count(), 0); assert.equal(await page.evaluate(() => photos.length), 1);
 });
 
 test('v0.7: the photo reminder follows the type of article, survives a reload and never blocks', async () => {
   await page.evaluate(() => {set('article', 63); refresh();}); await add(page, 2);
-  const type = name => page.locator('#typeChips').getByRole('button', {name}).click();
+  const type = label => page.selectOption('#articleType', label ? {label} : '');
   const list = () => page.evaluate(() => document.getElementById('checklist').hidden ? [] : [...document.querySelectorAll('#checklist button')].map(b => b.textContent));
   assert.deepEqual(await list(), []);
   await type('Vêtement'); assert.deepEqual(await list(), ['✓ Face', '✓ Dos', 'Étiquette', 'Composition', 'Mesures']);
   await type('Chaussures'); assert.deepEqual(await list(), ['Profil', '✓ Face', '✓ Dos', 'Semelles', 'Étiquette']);
   await page.locator('#checklist').getByRole('button', {name: 'Semelles'}).click();
-  await page.locator('#defectChips').getByRole('button', {name: 'Trou'}).click();
+  await page.click('#defects-box > summary');
+  await page.locator('#defectChips').getByRole('button', {name: 'Trou'}).evaluate(b => b.click());
   await type('Jouet'); assert.deepEqual(await list(), ['✓ Face', '✓ Dos', 'Toutes les pièces', 'Marque ou référence', 'Boîte ou notice', 'Défaut']);
   assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#defectChips button')].map(b => b.textContent)), ['Pièce manquante', 'Cassé', 'Rayure', 'Tache', 'Trou'], 'Toy defects, plus the one already chosen');
   await type('Chaussures');
@@ -380,5 +391,5 @@ test('v0.7: the photo reminder follows the type of article, survives a reload an
   assert.deepEqual(await list(), ['Profil', '✓ Face', '✓ Dos', '✓ Semelles', 'Étiquette', 'Défaut']);
   await click(page, '#queueNext'); await page.waitForFunction(() => document.querySelectorAll('.queueRow').length === 1 && !document.getElementById('queueNext').disabled);
   await add(page, 1); assert.deepEqual(await list(), ['Profil', '✓ Face', 'Dos', 'Semelles', 'Étiquette'], 'Same type, fresh list');
-  await type('Chaussures'); assert.deepEqual(await list(), []);
+  await type(''); assert.deepEqual(await list(), []);
 });

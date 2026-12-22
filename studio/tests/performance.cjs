@@ -47,11 +47,11 @@ async function main() {
       sampledProcessPeakRssMiB: round(peakRss / 1048576)});
   }
   // Exercise the existing synchronous CRC implementation, without rewriting it.
-  const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
-  const start = html.indexOf('const CRC_TABLE='), end = html.indexOf('function bytesHeader', start);
+  const html = fs.readFileSync(path.join(root, 'photos.js'), 'utf8');
+  const start = html.indexOf('const crcTable='), end = html.indexOf('function bytesHeader', start);
   assert.ok(start >= 0 && end > start);
   const context = vm.createContext({Uint32Array});
-  vm.runInContext(html.slice(start, end) + ';globalThis.runCRC=crc32;', context);
+  vm.runInContext(html.slice(start, end) + ';globalThis.runCRC=crcHere;', context);
   const input = new Uint8Array(24 * 1024 * 1024).fill(42), times = [];
   for (let i = 0; i < 5; i++) {const begin = performance.now(); context.runCRC(input); times.push(performance.now() - begin);}
   report.crc24MiB = {samplesMs: times.map(round), medianMs: round(percentile(times, .5)),

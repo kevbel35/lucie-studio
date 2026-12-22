@@ -31,7 +31,7 @@ export function createRelay(config,memory,fetcher=fetch,now=Date.now){
  }
  const session=async()=>live&&live.until>now()?live:(pending??=refresh().finally(()=>{pending=null;}));
  async function request(path,method='GET',value){
-  if(!/^(offres|ordres|resultats|etat|articles)(\/[A-Za-z0-9_-]{1,64})?$/.test(path))throw Error('Chemin du relais refusé.');
+  if(!/^(offres|ordres|resultats|etat|articles|suivi)(\/[A-Za-z0-9_-]{1,64})?$/.test(path))throw Error('Chemin du relais refusé.');
   const s=await session(),r=await call(`${origin}/lucie/${path}.json?auth=${encodeURIComponent(s.id)}`,{method,...(value===undefined?{}:{headers:{'Content-Type':'application/json'},body:JSON.stringify(value)})});
   if(r.status===401||r.status===403){live=null;throw Error('Accès au relais refusé.');}
   if(!r.ok)throw Error('Relais momentanément injoignable.');return r.json();
