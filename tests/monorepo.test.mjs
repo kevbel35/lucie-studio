@@ -37,7 +37,7 @@ test('extension artifact is standalone with unchanged MV3 identity, permissions 
 });
 
 // Files deliberately changed or added since the 0.7.0 import; everything else must stay identical.
-const CHANGED_SINCE_IMPORT = ['manifest.json', 'stock.mjs', 'atelier.mjs', 'atelier.html', 'style.css', 'today.mjs', 'negotiation.mjs', 'send-log.mjs'];
+const CHANGED_SINCE_IMPORT = ['manifest.json', 'stock.mjs', 'atelier.mjs', 'atelier.html', 'style.css', 'today.mjs', 'negotiation.mjs', 'send-log.mjs', 'google-session.mjs', 'relay.mjs'];
 test('the original Publication runtime is imported byte for byte, except listed fixes', () => {
   const baseline = JSON.parse(read('docs/publication-import-baseline.json'));
   // Hash all imported runtime and legacy copies. Documentation/test paths may evolve.

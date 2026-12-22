@@ -2,5 +2,5 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const STUDIO_ASSETS = ['index.html', 'core.js', 'queue.js', 'studio.js', 'studio.css', 'sw.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
-export const PUBLICATION_RUNTIME = ['manifest.json', 'background.js', 'atelier.html', 'atelier.mjs', 'style.css', 'core.mjs', 'db.mjs', 'dom.js', 'drive-import.mjs', 'drive-online.mjs', 'drive-search.mjs', 'legacy.mjs', 'negotiation.mjs', 'send-log.mjs', 'stock.mjs', 'today.mjs', 'ui.mjs'];
+export const PUBLICATION_RUNTIME = ['manifest.json', 'background.js', 'atelier.html', 'atelier.mjs', 'style.css', 'core.mjs', 'db.mjs', 'dom.js', 'drive-import.mjs', 'drive-online.mjs', 'drive-search.mjs', 'google-session.mjs', 'legacy.mjs', 'negotiation.mjs', 'relay.mjs', 'send-log.mjs', 'stock.mjs', 'today.mjs', 'ui.mjs'];
 export const PUBLICATION_FILES = [...PUBLICATION_RUNTIME, 'LIRE-MOI.md', 'CONNEXION-GOOGLE.md', 'IMPORT-DRIVE.md'];

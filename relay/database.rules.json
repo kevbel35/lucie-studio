@@ -1,0 +1,63 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "lucie": {
+      ".read": "auth != null && auth.uid === root.child('proprietaire').val()",
+      "offres": {
+        ".write": "auth != null && auth.uid === root.child('proprietaire').val()",
+        "$id": {
+          ".validate": "$id.matches(/^[A-Za-z0-9_-]{16,64}$/) && newData.hasChildren(['number', 'price', 'state', 'createdAt'])",
+          "number": {".validate": "newData.isString() && newData.val().matches(/^[0-9]{1,8}$/)"},
+          "name": {".validate": "newData.isString() && newData.val().length <= 120"},
+          "shown": {".validate": "newData.isNumber() && newData.val() > 0"},
+          "price": {".validate": "newData.isNumber() && newData.val() > 0"},
+          "profit": {".validate": "newData.isNumber()"},
+          "state": {".validate": "newData.isString() && newData.val().length <= 20"},
+          "createdAt": {".validate": "newData.isNumber()"},
+          "$other": {".validate": false}
+        }
+      },
+      "ordres": {
+        "$id": {
+          ".write": "auth != null && auth.uid === root.child('proprietaire').val() && (!data.exists() || !newData.exists())",
+          ".validate": "$id.matches(/^[A-Za-z0-9_-]{16,64}$/) && newData.hasChildren(['action', 'createdAt'])",
+          "action": {".validate": "newData.isString() && newData.val().matches(/^(envoyer|ignorer|brouillon|arreter)$/)"},
+          "offer": {".validate": "newData.isString() && newData.val().matches(/^[A-Za-z0-9_-]{16,64}$/)"},
+          "price": {".validate": "newData.isNumber() && newData.val() > 0"},
+          "number": {".validate": "newData.isString() && newData.val().matches(/^[0-9]{1,8}$/)"},
+          "createdAt": {".validate": "newData.isNumber() && newData.val() <= now + 300000"},
+          "$other": {".validate": false}
+        }
+      },
+      "resultats": {
+        ".write": "auth != null && auth.uid === root.child('proprietaire').val()",
+        "$id": {
+          ".validate": "$id.matches(/^[A-Za-z0-9_-]{16,64}$/) && newData.hasChildren(['state', 'at'])",
+          "state": {".validate": "newData.isString() && newData.val().length <= 20"},
+          "reason": {".validate": "newData.isString() && newData.val().length <= 200"},
+          "at": {".validate": "newData.isNumber()"},
+          "$other": {".validate": false}
+        }
+      },
+      "articles": {
+        ".write": "auth != null && auth.uid === root.child('proprietaire').val()",
+        "$number": {
+          ".validate": "$number.matches(/^[0-9]{1,8}$/) && newData.hasChildren(['name'])",
+          "name": {".validate": "newData.isString() && newData.val().length <= 120"},
+          "price": {".validate": "newData.isNumber() && newData.val() > 0"},
+          "online": {".validate": "newData.isNumber()"},
+          "$other": {".validate": false}
+        }
+      },
+      "etat": {
+        ".write": "auth != null && auth.uid === root.child('proprietaire').val()",
+        ".validate": "newData.hasChildren(['seenAt', 'state'])",
+        "seenAt": {".validate": "newData.isNumber()"},
+        "state": {".validate": "newData.isString() && newData.val().length <= 20"},
+        "reason": {".validate": "newData.isString() && newData.val().length <= 200"},
+        "$other": {".validate": false}
+      }
+    }
+  }
+}
