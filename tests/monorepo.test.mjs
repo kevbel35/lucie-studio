@@ -11,7 +11,7 @@ test('Pages artifact exposes Studio at the existing root URL and excludes other 
   const manifest = JSON.parse(read('dist/pages/manifest.webmanifest'));
   assert.equal(manifest.id, './'); assert.equal(manifest.scope, './'); assert.equal(manifest.start_url, './');
   const sw = read('dist/pages/sw.js').toString();
-  assert.match(sw, /lucie-studio-1\.5\.0/); assert.doesNotMatch(sw, /deleteDatabase|localStorage\.clear|skipWaiting/);
+  assert.match(sw, /lucie-studio-1\.5\.1/); assert.doesNotMatch(sw, /deleteDatabase|localStorage\.clear|skipWaiting/);
 });
 
 test('branch Pages publishing never excludes a Studio runtime file (Jekyll matches by prefix)', () => {

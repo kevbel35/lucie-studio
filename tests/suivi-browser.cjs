@@ -65,6 +65,14 @@ test('articles: states, search, order, and the photos of this phone as one more 
   await page.click('#queueMore'); assert.equal(await page.isVisible('#queueMenu'), true); assert.deepEqual(page.failures, []);
 });
 
+test('a flick of the finger right after opening the list never leaves it stuck', async () => {
+  google.rows = Array.from({length: 120}, (_, i) => article(i + 1, 'ligne')); await page.evaluate(() => lucieStock.refresh());
+  // Scrolled in the very moment the first long batch arrives, before the browser looks at the end of the list again.
+  // The batch comes late, as on a busy phone: the end of the list was already seen near the screen.
+  await page.evaluate(() => {const soon = requestAnimationFrame; window.requestAnimationFrame = f => soon(() => setTimeout(() => soon(f), 200)); new MutationObserver((_, o) => {if (document.querySelectorAll('.stockRow').length >= 40) {o.disconnect(); scrollTo(0, 3000);}}).observe(document.getElementById('stockList'), {childList: true});});
+  await page.click('[data-view=queue]'); await page.waitForFunction(() => document.querySelectorAll('.stockRow').length > 40, null, {timeout: 5000});
+});
+
 test('one article: facts, dates, link to its row, then back to the same place', async () => {
   google.rows = Array.from({length: 120}, (_, i) => article(i + 1, i % 2 ? 'ligne' : 'preparer')); await page.evaluate(() => lucieStock.refresh());
   await page.click('[data-view=queue]'); await page.waitForFunction(() => document.querySelectorAll('.stockRow').length >= 40); assert.equal((await shown(page)).length, 40, 'Only the first cards are built');

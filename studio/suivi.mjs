@@ -109,7 +109,7 @@ function drawList(){
   const due=list==='encaisser'&&!query?found.filter(gestures.cashable):[],holes=list==='completer'&&!query?found.filter(gestures.fixable):[];
   $('stockCash').hidden=due.length<2&&!holes.length;$('stockCash').textContent=holes.length?'Compléter une fiche après l’autre':'Encaisser plusieurs ventes';$('stockCash').onclick=()=>holes.length?gestures.complete(holes):gestures.cash(due);
   // One screen answers the tap at once, the next cards follow after it is painted.
-  if(limit===FIRST&&found.length>FIRST)requestAnimationFrame(()=>setTimeout(()=>{if(limit===FIRST){limit=STEP;drawList()}}));
+  if(limit===FIRST&&found.length>FIRST)requestAnimationFrame(()=>setTimeout(()=>{if(limit===FIRST){limit=STEP;drawList();lookAgain()}}));
 }
 function drawArticles(){
   if($('queuePanel').hidden)return;
@@ -125,7 +125,10 @@ function select(key,keepSearch=true){
 }
 $('stockSearch').oninput=()=>{query=$('stockSearch').value;limit=FIRST;drawList()};
 $('stockSearch').onkeydown=e=>{if(e.key==='Enter')e.target.blur()};
-new IntersectionObserver(([e])=>{if(e.isIntersecting&&stock&&mode==='stock'&&limit>FIRST&&limit<found.length&&e.target.getBoundingClientRect().top<innerHeight+900){limit+=STEP;drawList()}},{rootMargin:'900px'}).observe($('stockMore'));
+const ending=new IntersectionObserver(([e])=>{if(e.isIntersecting&&stock&&mode==='stock'&&limit>FIRST&&limit<found.length&&e.target.getBoundingClientRect().top<innerHeight+900){limit+=STEP;drawList();lookAgain()}},{rootMargin:'900px'});
+// The browser only tells when the end of the list comes in or goes out. After each batch it is asked again, or a quick scroll would leave the list stuck.
+const lookAgain=()=>{ending.unobserve($('stockMore'));ending.observe($('stockMore'))};
+lookAgain();
 window.stockMenu=()=>{
   if(!stock||mode!=='stock')return false;
   UI.sheet('Articles',[...[['','Ordre habituel'],...SORTS].map(([key,label])=>({label,icon:key===sort?'check':'list',run:()=>{sort=key;write(KEYS.sort,sort||null);limit=FIRST;drawList();window.scrollTo(0,0)}})),
