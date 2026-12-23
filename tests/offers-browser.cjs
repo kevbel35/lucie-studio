@@ -1,5 +1,7 @@
 // Offers from end to end: packaged extension and packaged phone app share one in-memory relay.
 // Chrome APIs, Google, Vinted and Firebase are mocked; nothing leaves this machine.
+// A buyer's number or a message. The random ids of the offers and the clock may hold the same digits, as part of a longer number.
+const BUYERS=/(?<![0-9a-f])(4242|4343|4545)(?![0-9a-f])|Bonjour/;
 const path=require('node:path'),fs=require('node:fs'),assert=require('node:assert/strict');
 const {root,serve,launch}=require('./helpers/browser.cjs');
 const DB='https://lucie-test-default-rtdb.europe-west1.firebasedatabase.app',KEY='k'.repeat(39);
@@ -78,7 +80,7 @@ let browser;const servers=[];
   await pc.waitForFunction(()=>/republie les règles Firebase/.test(document.getElementById('followState').textContent));assert.match(await pc.locator('#relayState').textContent(),/iPhone relié/);refuseFollow=false;
   assert.equal(Object.keys(tree.offres).length,2);assert.doesNotMatch(JSON.stringify(tree),/camille/);assert.match(await pc.locator('#relayState').textContent(),/sans le pseudo, republie/);
   assert.match(await pc.locator('#messageList').textContent(),/camille · favori du /);
-  assert.doesNotMatch(await pc.evaluate(()=>JSON.stringify(store)),/"bon"|faux/);assert.doesNotMatch(JSON.stringify(tree),/4242|4343|Bonjour/);
+  assert.doesNotMatch(await pc.evaluate(()=>JSON.stringify(store)),/"bon"|faux/);assert.doesNotMatch(JSON.stringify(tree),BUYERS);
   if(process.env.SHOTS){await pc.locator('[data-go="offers"]').click();await pc.setViewportSize({width:360,height:760});await pc.screenshot({path:process.env.SHOTS+'/offers-pc.png'});assert.ok(await pc.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'horizontal overflow');await pc.locator('#offersLink').click();}
 
   await pc.locator('#relayDisconnect').click();await pc.waitForFunction(()=>document.getElementById('relayForm').hidden===false);await free();oldRules=false;await join('bon');
@@ -109,7 +111,7 @@ let browser;const servers=[];
   assert.equal(await link.getByRole('button').isDisabled(),true);await link.locator('select').selectOption('74');await phone.evaluate(()=>document.getElementById('offersRefresh').click());await phone.waitForTimeout(500);assert.equal(await link.locator('select').inputValue(),'74','a refresh keeps the choice');
   await link.getByRole('button').click();await phone.locator('.offer',{hasText:'lou_45 · favori du'}).waitFor({timeout:40000});await phone.locator('#offersLinks').waitFor({state:'hidden'});
   assert.equal(await pc.evaluate(()=>store.lucieVintedLinks['504']),'74');assert.equal(await pc.locator('#messageLinks li').count(),0);
-  assert.doesNotMatch(JSON.stringify(tree),/4242|4343|4545|Bonjour/);assert.ok(await phone.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  assert.doesNotMatch(JSON.stringify(tree),BUYERS);assert.ok(await phone.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await pc.evaluate(()=>{favs.pop();opened.splice(1);closings=1;});
   if(process.env.SHOTS)await phone.screenshot({path:process.env.SHOTS+'/offers-phone-read.png',fullPage:true});
   const accept=d=>d.accept();

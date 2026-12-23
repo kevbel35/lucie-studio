@@ -1,5 +1,6 @@
-// The tracking sheet on the phone: read only. The last copy opens at once, then it is read again when Google allows it.
+// The tracking sheet on the phone. The last copy opens at once, then it is read again when Google allows it.
 import {RANGES,STATES,LISTS,SORTS,parseStock,monthTotals,monthName,since,age,dateOfDay,dayOf,shownPrice,profitOf,incomplete,counts,pick,tasks} from './suivi-data.mjs';
+import {createGestures} from './suivi-gestes.mjs';
 const $=id=>document.getElementById(id),UI=LucieUI,G=window.lucieGoogle,node=UI.node;
 const KEYS={sheet:'lucieSheet',stock:'lucieStock',sort:'lucieStockSort'},FRESH=3e5,FIRST=10,STEP=40;
 const read=key=>{try{return JSON.parse(localStorage.getItem(key))}catch{return null}},write=(key,value)=>{try{if(value==null)localStorage.removeItem(key);else localStorage.setItem(key,JSON.stringify(value));return true}catch{return false}};
@@ -8,35 +9,44 @@ const plural=(n,one,many=one+'s')=>n+' '+(n>1?many:one),days=d=>d===0?'aujourd�
 const shortDate=day=>dateOfDay(day).toLocaleDateString('fr-FR',{day:'numeric',month:'short',timeZone:'UTC',...(dateOfDay(day).getUTCFullYear()===new Date().getFullYear()?{}:{year:'numeric'})});
 const clock=at=>{const d=new Date(at),time=d.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'}).replace(':',' h ');return (d.toDateString()===new Date().toDateString()?'à ':'le '+d.toLocaleDateString('fr-FR',{day:'2-digit',month:'2-digit'})+' à ')+time};
 const nameOf=r=>{const s=[r.brand,r.name].filter(Boolean).join(' · ');return s[0].toUpperCase()+s.slice(1)};
-let sheet=read(KEYS.sheet),stock=sheet?read(KEYS.stock):null,reading=false,problem=null,pc={paired:false,pc:'Pas relié'};
-if(!Array.isArray(stock?.rows))stock=null;
+let sheet=read(KEYS.sheet),base=sheet?read(KEYS.stock):null,stock=null,version=0,reading=false,problem=null,pc={paired:false,pc:'Pas relié'};
+if(!Array.isArray(base?.rows))base=null;
+G.readRanges=(id,ranges=RANGES)=>G.readSheet(encodeURIComponent(id)+'/values:batchGet?'+new URLSearchParams([...ranges.map(r=>['ranges',r]),['valueRenderOption','UNFORMATTED_VALUE'],['dateTimeRenderOption','SERIAL_NUMBER']]));
+const gestures=createGestures({G,sheet:()=>sheet,stock:()=>stock,euros,shortDate,nameOf,read,write,changed:()=>{stock=gestures.apply(base);show()},received:(ranges,id)=>{if(id===sheet?.id)keep(ranges)}});
+stock=gestures.apply(base);
+// « base » is what the sheet said, « stock » adds what still waits on this phone.
+function keep(ranges){
+  const first=!base;base={...parseStock(ranges),at:Date.now()};stock=gestures.apply(base);version++;problem=null;if(first)mode='stock';
+  if(!write(KEYS.stock,base))toast('Plus assez de place pour garder la copie du tableau sur cet iPhone.',true);
+}
 
 // ---- Reading the sheet ----
 async function refresh(){
   if(!sheet||reading)return;
-  reading=true;show();const asked=sheet.id;
+  reading=true;show();const asked=sheet.id,before=version;
   try{
-    const data=await G.readSheet(encodeURIComponent(asked)+'/values:batchGet?'+new URLSearchParams([...RANGES.map(r=>['ranges',r]),['valueRenderOption','UNFORMATTED_VALUE'],['dateTimeRenderOption','SERIAL_NUMBER']]));
-    if(asked!==sheet?.id)return;
-    const first=!stock;stock={...parseStock(data.valueRanges),at:Date.now()};problem=null;if(first)mode='stock';
-    if(!write(KEYS.stock,stock))toast('Plus assez de place pour garder la copie du tableau sur cet iPhone.',true);
+    const data=await G.readRanges(asked);
+    // An answer older than what a gesture has just read again is not worth showing.
+    if(asked===sheet?.id&&before===version)keep(data.valueRanges);
   }catch(error){if(asked===sheet?.id)problem=error}
   finally{reading=false;show()}
 }
 // Asked by a tap: Google may then open its window.
 async function reload(){
-  try{if(!G.valid())await G.connect();await refresh();if(problem)toast(problem.message,true)}catch(error){toast(error.message,true)}
+  try{if(!G.valid())await G.connect();await gestures.sync();await refresh();if(problem)toast(problem.message,true)}catch(error){toast(error.message,true)}
 }
-function refreshIfOld(){if(sheet&&G.valid()&&document.visibilityState==='visible'&&Date.now()-(stock?.at||0)>FRESH)refresh()}
+function refreshIfOld(){if(G.valid()&&gestures.pending().some(o=>o.state==='attente'))gestures.sync();else if(sheet&&G.valid()&&document.visibilityState==='visible'&&Date.now()-(base?.at||0)>FRESH)refresh()}
 async function choose(){
   try{await G.pickSheet(file=>{
-    if(file.id!==sheet?.id){stock=null;write(KEYS.stock,null)}
+    if(file.id!==sheet?.id&&gestures.pending().length){toast('Termine d’abord les saisies en attente du tableau actuel.',true);return}
+    if(file.id!==sheet?.id){base=stock=null;write(KEYS.stock,null)}
     sheet={id:file.id,name:file.name||'Tableau'};write(KEYS.sheet,sheet);problem=null;refresh();
   })}catch(error){toast(error.message,true)}
 }
 function forget(){
-  if(!confirm('Effacer de cet iPhone la copie du tableau ? Le tableau et tes photos ne changent pas.'))return;
-  sheet=stock=problem=null;for(const key of Object.values(KEYS))write(key,null);list='tous';mode='photos';show();
+  if(gestures.pending().length){toast('Des saisies attendent encore. Envoie-les ou annule-les avant d’effacer la copie.',true);return}
+  if(!confirm('Effacer de cet iPhone la copie du tableau et l’historique de tes saisies ? Le tableau et tes photos ne changent pas.'))return;
+  gestures.forget();sheet=base=stock=problem=null;for(const key of Object.values(KEYS))write(key,null);list='tous';mode='photos';show();
 }
 
 // ---- Articles: the whole stock, or the photos waiting on this phone ----
@@ -69,6 +79,7 @@ function card(r,today){
   open.type='button';open.setAttribute('aria-label','Article '+r.n+', '+nameOf(r));open.onclick=()=>openArticle(r);
   top.append(UI.numberTag(r.n),node('span','stock-name',nameOf(r)));low.append(stateTag(r));
   if(d!==null)low.append(node('small','',(r.state==='pret'||r.state==='preparer'?'acheté '+(d?'il y a ':''):'')+days(d)));
+  if(r.sync)low.append(node('small','stock-sync '+r.sync,r.sync==='attente'?'à synchroniser':'saisie à vérifier'));
   if(incomplete(r))low.append(node('small','stock-check','à compléter'));
   label.append(top,low);line.append(picture(r),label);if(price!==null)line.append(node('strong','stock-price',euros(price)));line.append(open);return line;
 }
@@ -95,6 +106,7 @@ function drawList(){
   const chosen=SORTS.find(([k])=>k===sort);
   $('stockCount').textContent=found.length?(query||chosen?plural(found.length,'article')+(chosen?' · '+chosen[1].toLowerCase():''):''):query?'Aucun article ne correspond à « '+query.trim()+' ».':'Aucun article dans cette liste.';
   $('stockCount').hidden=!$('stockCount').textContent;
+  const due=list==='encaisser'&&!query?found.filter(gestures.cashable):[];$('stockCash').hidden=due.length<2;$('stockCash').onclick=()=>gestures.cash(due);
   // One screen answers the tap at once, the next cards follow after it is painted.
   if(limit===FIRST&&found.length>FIRST)requestAnimationFrame(()=>setTimeout(()=>{if(limit===FIRST){limit=STEP;drawList()}}));
 }
@@ -125,6 +137,7 @@ const showPhotos=window.showArticles;window.showArticles=kind=>{showPhotos(kind)
 // ---- One article ----
 const sheetLink=r=>'https://docs.google.com/spreadsheets/d/'+encodeURIComponent(sheet.id)+'/edit'+(r?'#gid=708878175&range=A'+r.row:'');
 let opened=null,backTo=0,from='queue';
+window.openStockArticle=n=>{const r=stock?.rows.find(x=>x.n===n);if(r)openArticle(r);else toast('Le n° '+n+' n’est plus dans le tableau.',true)};
 function openArticle(r){backTo=window.scrollY;from='queue';opened={row:r.row,n:r.n};drawArticle();studioNavigate('article')}
 function closeArticle(){opened=null;studioNavigate(from);window.scrollTo(0,backTo)}
 function pair(name,value,kind=''){const line=node('div','pair '+kind);line.append(node('dt','',name),node('dd','',value));return line}
@@ -147,10 +160,14 @@ function drawArticle(){
   if(r.sale!==undefined&&r.price!==undefined&&r.price!==r.sale)fact('Prix annoncé',euros(r.price,true));
   fact(r.sale!==undefined?'Bénéfice':'Bénéfice prévu',profit===null?null:euros(profit,true),profit<0?'warn':'');
   fact('Taille',r.size);fact('État',r.cond);fact('Catégorie',r.cat);fact('Acheté à',r.place);fact('Vendu sur',r.site);fact('Lot',r.lot);fact('Notes',r.notes);
-  const bar=node('div','action-bar'),open=node('a','btn '+(r.state==='preparer'?'soft':'primary'));open.href=sheetLink(r);open.target='_blank';open.rel='noopener';open.append(UI.icon('sheet'),node('span','','Tableau'));
-  if(r.state!=='preparer')open.lastChild.textContent='Modifier dans le tableau';bar.append(open);
-  if(r.state==='preparer'){const b=node('button','btn primary');b.type='button';b.append(UI.icon('cam'),node('span','','Photographier'));b.onclick=()=>photograph(r.n);bar.append(b)}
-  $('articlePanel').replaceChildren(head,hero,steps,facts,bar);
+  const bar=node('div','action-bar'),action=(text,icon,run)=>{const b=node('button','btn primary');b.type='button';b.append(UI.icon(icon),node('span','',text));b.onclick=run;return b},next=gestures.mainAction(r),others=gestures.others(r);
+  if(r.state==='preparer')bar.append(action('Photographier','cam',()=>photograph(r.n)));
+  else if(next)bar.append(action(...next));
+  else{const open=node('a','btn primary');open.href=sheetLink(r);open.target='_blank';open.rel='noopener';open.append(UI.icon('sheet'),node('span','','Ouvrir dans le tableau'));bar.append(open)}
+  const more=node('button','icon-btn');more.type='button';more.setAttribute('aria-label','Autres actions');more.append(UI.icon('more'));head.append(more);
+  more.onclick=()=>UI.sheet('Article '+r.n,[...others,{label:'Ouvrir dans le tableau',icon:'sheet',href:sheetLink(r)}]);
+  const waiting=gestures.notice(r.n);
+  $('articlePanel').replaceChildren(...[head,waiting,hero,steps,facts,bar].filter(Boolean));
 }
 function photograph(n){
   if(photos.length&&number()!==n){toast('Termine d’abord la capture du n° '+(number()||'en cours')+'.',true);studioNavigate('capture');return}
@@ -187,13 +204,14 @@ window.homeStock=()=>{
   let previous=$('homeTitle');for(const key of order){const el=rowOf(key);if(previous.nextElementSibling!==el)previous.after(el);previous=el}
   $('homeCalm').hidden=room<5;
 };
+const trial=()=>/test|essai|copie/i.test(sheet?.name||'');
 function drawSync(){
-  const again=!G.valid(),today=Number($('homeToday').textContent);
-  $('homeSyncText').textContent=reading?'Lecture du tableau…':problem&&!problem.session?problem.message:stock?'Tableau lu '+clock(stock.at)+(today?' · '+plural(today,'article photographié','articles photographiés')+' aujourd’hui':''):'Tableau pas encore lu';
-  $('homeSyncDo').textContent=reading?'':problem&&(problem.access||problem.disabled)?'Réparer':again?'Reconnecter':'Relire';$('homeSync').classList.toggle('trouble',!!problem&&!problem.session&&!reading);
+  const waiting=gestures.pending(),wrong=waiting.filter(o=>o.state!=='attente').length,again=!G.valid(),today=Number($('homeToday').textContent);
+  $('homeSyncText').textContent=reading?'Lecture du tableau…':wrong?plural(wrong,'saisie')+' à vérifier':waiting.length?plural(waiting.length,'saisie')+' à synchroniser':problem&&!problem.session?problem.message:stock?(trial()?'Copie d’essai lue ':'Tableau lu ')+clock(stock.at)+(today?' · '+plural(today,'article photographié','articles photographiés')+' aujourd’hui':''):'Tableau pas encore lu';
+  $('homeSyncDo').textContent=reading?'':wrong?'Voir':problem&&(problem.access||problem.disabled)?'Réparer':again?'Reconnecter':'Relire';$('homeSync').classList.toggle('trouble',!!wrong||!!problem&&!problem.session&&!reading);
 }
 for(const b of document.querySelectorAll('[data-stock]'))b.onclick=()=>{select(b.dataset.stock,false);studioNavigate('queue')};
-$('homeSync').onclick=()=>{if(problem?.access||problem?.disabled)studioNavigate('settings');else reload()};
+$('homeSync').onclick=()=>{if(gestures.pending().some(o=>o.state!=='attente')||problem?.access||problem?.disabled)studioNavigate('settings');else reload()};
 $('homeSheet').onclick=()=>studioNavigate('settings');
 
 // ---- Connections: one line each, with the button that repairs it ----
@@ -211,14 +229,14 @@ function drawLinks(){
     line('pc','PC',pc.pc==='Pas relié'?'Pas relié':'PC '+pc.pc.toLowerCase(),pc.reachable===true,pc.paired?'Voir':'Relier',()=>studioNavigate('offers')));
   const help=$('linkHelp');help.replaceChildren();
   const link=(text,api)=>{const a=node('a','',text);a.href='https://console.cloud.google.com/apis/library/'+api+'.googleapis.com'+(/^\d+$/.test(G.project())?'?project='+G.project():'');a.target='_blank';a.rel='noopener';return a};
-  if(!sheet||problem?.disabled)help.append('Lucie lit ce tableau sans jamais le modifier. Si Google refuse, active une seule fois ',link('Google Picker API','picker'),' et ',link('Google Sheets API','sheets'),'.');
+  if(!sheet||problem?.disabled)help.append('Lucie ne remplit ce tableau que lorsque tu notes une vente, un encaissement, une mise en ligne ou un prix. Si Google refuse, active une seule fois ',link('Google Picker API','picker'),' et ',link('Google Sheets API','sheets'),'.');
   else{
     const change=node('button','btn quiet small','Changer de tableau'),clear=node('button','btn quiet small danger','Effacer la copie');change.type=clear.type='button';change.onclick=choose;clear.onclick=forget;help.append(change,clear);
   }
 }
 
 // ---- One place that redraws what is on screen ----
-function show(){window.homeHint?.();drawArticles();if(!$('articlePanel').hidden)drawArticle();drawLinks();window.showStockHint()}
+function show(){window.homeHint?.();drawArticles();if(!$('articlePanel').hidden)drawArticle();drawLinks();if(!$('settingsPanel').hidden)gestures.drawHistory($('gestureLog'));window.showStockHint()}
 let wasValid=G.valid();
 window.googleChanged=()=>{const now=G.valid();if(now&&!wasValid)refreshIfOld();wasValid=now;show()};
 window.addEventListener('lucie-offers',e=>{pc=e.detail;drawLinks()});
