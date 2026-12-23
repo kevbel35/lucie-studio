@@ -1,6 +1,6 @@
 'use strict';
-const CACHE='lucie-studio-1.5.1';
-const ASSETS=['./','./index.html','./core.js','./photos.js','./studio.js','./studio.css','./lucie-ui.js','./lucie.css','./zip-worker.js','./queue.js','./offers.mjs','./suivi.mjs','./suivi-data.mjs','./suivi-ecriture.mjs','./suivi-gestes.mjs','./suivi-registres.mjs','./suivi-dossiers.mjs','./relay-client.mjs','./offer-messages.mjs','./manifest.webmanifest','./icon-192.png','./icon-512.png'];
+const CACHE='lucie-studio-1.6.0';
+const ASSETS=['./','./index.html','./core.js','./photos.js','./studio.js','./studio.css','./lucie-ui.js','./lucie.css','./zip-worker.js','./queue.js','./offers.mjs','./suivi.mjs','./suivi-data.mjs','./suivi-ecriture.mjs','./suivi-gestes.mjs','./suivi-registres.mjs','./suivi-dossiers.mjs','./comptes-data.mjs','./comptes.mjs','./relay-client.mjs','./offer-messages.mjs','./manifest.webmanifest','./icon-192.png','./icon-512.png'];
 // Activate after old windows close. Never delete IndexedDB or localStorage.
 self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(async cache=>{for(const path of ASSETS){const response=await fetch(new Request(path,{cache:'reload'}));if(!response.ok)throw Error('Asset unavailable');await cache.put(path,response)}})));
 self.addEventListener('activate',event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('lucie-studio-')&&k!==CACHE).map(k=>caches.delete(k))))));
