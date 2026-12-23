@@ -1,5 +1,5 @@
 // The tracking sheet as the phone sees it. Pure functions: no page, no network. What may be written is decided in suivi-ecriture.mjs.
-export const RANGES=["'Ventes'!A8:AI2000","'À republier'!B2:F2","'Bilan mensuel'!A3:K19"];
+export const RANGES=["'Ventes'!A8:AI2000","'À republier'!B2:F2","'Bilan mensuel'!A3:K29"];
 export const COLUMNS={
   n:'Numéro',draft:'Brouillon prêt',sold:'Vendu',cat:'Catégorie',brand:'Marque',name:'Article / lot',size:'Taille',cond:'État',bought:'Date d’achat',place:'Lieu d’achat',cost:'Coût d’achat (€)',
   pay:'Paiement de l’achat',wallet:'Part solde Vinted (€)',card:'Part carte bancaire (€)',refund:'Montant remboursé (€)',refundAt:'Date de remboursement',
@@ -84,14 +84,25 @@ export function parseStock(valueRanges){
 }
 const MONTHS=['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'];
 export const monthName=i=>MONTHS[i];
+// One line of « Bilan mensuel », always in this order.
+const BALANCE=['Encaissements nets (€)','Marge après frais (€)','Ventes encaissées (€)','Remboursements (€)','Coût vendu net des retours (€)','Marge des ventes (€)','Achats de stock (€)','Vitrine / publicité (€)','Autres frais (€)','Solde de trésorerie (€)'];
 // The totals are those of the sheet, never a second calculation.
 function readBalance(values){
   const year=amount(values[0]?.[1]),top=values.findIndex(r=>title(r?.[0])==='Période');
   if(!year||top<0)return null;
-  const header=values[top].map(title),net=header.indexOf('Encaissements nets (€)'),margin=header.indexOf('Marge après frais (€)');
-  if(net<0||margin<0)return null;
-  return {year,months:MONTHS.map((_,i)=>{const r=values[top+1+i]||[];return [amount(r[net]),amount(r[margin])]})};
+  const header=values[top].map(title),at=BALANCE.map(name=>header.indexOf(name));
+  if(at[0]<0||at[1]<0)return null;
+  const line=r=>at.map(i=>i<0?null:amount(r?.[i])),below=values.slice(top+13),named=name=>below.find(r=>title(r?.[0])===name);
+  return {year,months:MONTHS.map((_,i)=>line(values[top+1+i])),quarters:['T1','T2','T3','T4'].map(q=>line(named(q))),total:line(named('Total annuel'))};
 }
+// ---- The quarterly declaration: only a reminder, asked for by the user ----
+// Quarter that has just ended, with its last official day, while there is still something to do about it.
+export function quarterDue(date=new Date()){
+  const y=date.getFullYear(),q=Math.floor(date.getMonth()/3)||4,year=q===4?y-1:y,end=lastDay(year,q);
+  return date<new Date(end.getFullYear(),end.getMonth(),end.getDate()+16)?{year,quarter:q,end}:null;
+}
+export const lastDay=(year,quarter)=>new Date(year,quarter*3+1,0);
+export const quarterName=q=>q===1?'1er trimestre':q+'e trimestre';
 export function monthTotals(stock,date=new Date()){
   const b=stock.balance,m=b&&b.year===date.getFullYear()?b.months[date.getMonth()]:null;
   return m&&m[0]!==null?{net:m[0],margin:m[1]}:null;
