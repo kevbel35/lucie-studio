@@ -1,0 +1,230 @@
+// The tracking sheet on the phone: read only. The last copy opens at once, then it is read again when Google allows it.
+import {RANGES,STATES,LISTS,SORTS,parseStock,monthTotals,monthName,since,age,dateOfDay,dayOf,shownPrice,profitOf,incomplete,counts,pick,tasks} from './suivi-data.mjs';
+const $=id=>document.getElementById(id),UI=LucieUI,G=window.lucieGoogle,node=UI.node;
+const KEYS={sheet:'lucieSheet',stock:'lucieStock',sort:'lucieStockSort'},FRESH=3e5,FIRST=10,STEP=40;
+const read=key=>{try{return JSON.parse(localStorage.getItem(key))}catch{return null}},write=(key,value)=>{try{if(value==null)localStorage.removeItem(key);else localStorage.setItem(key,JSON.stringify(value));return true}catch{return false}};
+const euros=(v,cents=!Number.isInteger(v))=>v.toLocaleString('fr-FR',{minimumFractionDigits:cents?2:0,maximumFractionDigits:2})+' €';
+const plural=(n,one,many=one+'s')=>n+' '+(n>1?many:one),days=d=>d===0?'aujourd’hui':plural(d,'jour');
+const shortDate=day=>dateOfDay(day).toLocaleDateString('fr-FR',{day:'numeric',month:'short',timeZone:'UTC',...(dateOfDay(day).getUTCFullYear()===new Date().getFullYear()?{}:{year:'numeric'})});
+const clock=at=>{const d=new Date(at),time=d.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'}).replace(':',' h ');return (d.toDateString()===new Date().toDateString()?'à ':'le '+d.toLocaleDateString('fr-FR',{day:'2-digit',month:'2-digit'})+' à ')+time};
+const nameOf=r=>{const s=[r.brand,r.name].filter(Boolean).join(' · ');return s[0].toUpperCase()+s.slice(1)};
+let sheet=read(KEYS.sheet),stock=sheet?read(KEYS.stock):null,reading=false,problem=null,pc={paired:false,pc:'Pas relié'};
+if(!Array.isArray(stock?.rows))stock=null;
+
+// ---- Reading the sheet ----
+async function refresh(){
+  if(!sheet||reading)return;
+  reading=true;show();const asked=sheet.id;
+  try{
+    const data=await G.readSheet(encodeURIComponent(asked)+'/values:batchGet?'+new URLSearchParams([...RANGES.map(r=>['ranges',r]),['valueRenderOption','UNFORMATTED_VALUE'],['dateTimeRenderOption','SERIAL_NUMBER']]));
+    if(asked!==sheet?.id)return;
+    const first=!stock;stock={...parseStock(data.valueRanges),at:Date.now()};problem=null;if(first)mode='stock';
+    if(!write(KEYS.stock,stock))toast('Plus assez de place pour garder la copie du tableau sur cet iPhone.',true);
+  }catch(error){if(asked===sheet?.id)problem=error}
+  finally{reading=false;show()}
+}
+// Asked by a tap: Google may then open its window.
+async function reload(){
+  try{if(!G.valid())await G.connect();await refresh();if(problem)toast(problem.message,true)}catch(error){toast(error.message,true)}
+}
+function refreshIfOld(){if(sheet&&G.valid()&&document.visibilityState==='visible'&&Date.now()-(stock?.at||0)>FRESH)refresh()}
+async function choose(){
+  try{await G.pickSheet(file=>{
+    if(file.id!==sheet?.id){stock=null;write(KEYS.stock,null)}
+    sheet={id:file.id,name:file.name||'Tableau'};write(KEYS.sheet,sheet);problem=null;refresh();
+  })}catch(error){toast(error.message,true)}
+}
+function forget(){
+  if(!confirm('Effacer de cet iPhone la copie du tableau ? Le tableau et tes photos ne changent pas.'))return;
+  sheet=stock=problem=null;for(const key of Object.values(KEYS))write(key,null);list='tous';mode='photos';show();
+}
+
+// ---- Articles: the whole stock, or the photos waiting on this phone ----
+let mode=stock?'stock':'photos',list='tous',query='',sort=read(KEYS.sort)||'',limit=FIRST,found=[];
+const cards=new Map(),covers=new Map();
+const SHAPES={
+  haut:'<path d="M30 28l12-8q8 7 16 0l12 8 12 16-11 7-5-6v36H34V45l-5 6-11-7z" fill="currentColor"/>',
+  pantalon:'<path d="M32 18h36l5 66H56l-6-44-6 44H27z" fill="currentColor"/>',
+  manteau:'<path d="M38 18h24l14 12 8 34-10 3-5-18v37H31V49l-5 18-10-3 8-34z" fill="currentColor"/><path d="M50 20v66" stroke="var(--shot)" stroke-width="3"/>',
+  chaussure:'<path d="M18 46l20-8 14 14 26 7q7 3 5 11H18z" fill="currentColor"/><path d="M17 74h67v5H17z" fill="currentColor"/>',
+  autre:'<path d="M50 20l28 13v33L50 80 22 66V33z" fill="currentColor"/><path d="M22 33l28 14 28-14M50 47v33" fill="none" stroke="var(--shot)" stroke-width="3"/>'
+};
+function picture(r){
+  const box=node('div','stock-shot'),kind=(r.cat||'').toLowerCase();
+  // Fixed drawings above, never built from the content of the sheet.
+  box.innerHTML='<svg viewBox="0 0 100 100" aria-hidden="true">'+(SHAPES[kind]||SHAPES.autre)+'</svg>';
+  cover(r.n).then(url=>{if(!url)return;const im=document.createElement('img');im.alt='';im.decoding='async';im.src=url;box.replaceChildren(im)});
+  return box;
+}
+// An address found once is kept; a missing photo is looked for again, because it may be taken today.
+async function cover(n){
+  if(covers.has(n))return covers.get(n);
+  const blob=await window.articleThumb(n).catch(()=>null);
+  if(blob&&!covers.has(n))covers.set(n,URL.createObjectURL(blob));
+  return covers.get(n)||null;
+}
+const stateTag=r=>UI.badge(STATES[r.state].kind,STATES[r.state].label,STATES[r.state].icon);
+function card(r,today){
+  const line=node('article','stockRow'),open=node('button','queueOpen'),label=node('div','stock-label'),top=node('div'),low=node('div'),d=age(r,today),price=shownPrice(r);
+  open.type='button';open.setAttribute('aria-label','Article '+r.n+', '+nameOf(r));open.onclick=()=>openArticle(r);
+  top.append(UI.numberTag(r.n),node('span','stock-name',nameOf(r)));low.append(stateTag(r));
+  if(d!==null)low.append(node('small','',(r.state==='pret'||r.state==='preparer'?'acheté '+(d?'il y a ':''):'')+days(d)));
+  if(incomplete(r))low.append(node('small','stock-check','à compléter'));
+  label.append(top,low);line.append(picture(r),label);if(price!==null)line.append(node('strong','stock-price',euros(price)));line.append(open);return line;
+}
+function cardOf(r,today){
+  const key=r.row+':'+r.n,sign=JSON.stringify(r)+today,old=cards.get(key);if(old?.sign===sign){old.row=r;return old.line}
+  const line=card(r,today);cards.set(key,{sign,line});return line;
+}
+const chips=new Map();
+function drawChips(){
+  const c=counts(stock),waiting=Number($('queueBadge').textContent)||0,entries=[['tous','Tous',c.tous],['photos','Photos',$('queueBadge').hidden?0:waiting],...LISTS.slice(1).map(([k,label])=>[k,label,c[k]])];
+  for(const [key,label,count] of entries){
+    let b=chips.get(key);
+    if(!b){b=node('button');b.type='button';b.onclick=()=>select(key);chips.set(key,b);$('stockChips').append(b)}
+    const text=label+(key==='photos'&&!count?'':' '+count);if(b.textContent!==text)b.textContent=text;
+    // An empty list is not worth a stop, except the one on screen.
+    const on=mode==='photos'?key==='photos':key===list;b.hidden=!count&&!on&&!['tous','photos'].includes(key);b.setAttribute('aria-pressed',String(on));
+  }
+}
+function drawList(){
+  const today=dayOf(),box=$('stockList');found=pick(stock,{list,query,sort,today});
+  const shown=found.slice(0,limit).map(r=>cardOf(r,today)),kept=new Set(shown);
+  for(const el of [...box.children])if(!kept.has(el))el.remove();
+  shown.forEach((el,i)=>{if(box.children[i]!==el)box.insertBefore(el,box.children[i]||null)});
+  const chosen=SORTS.find(([k])=>k===sort);
+  $('stockCount').textContent=found.length?(query||chosen?plural(found.length,'article')+(chosen?' · '+chosen[1].toLowerCase():''):''):query?'Aucun article ne correspond à « '+query.trim()+' ».':'Aucun article dans cette liste.';
+  $('stockCount').hidden=!$('stockCount').textContent;
+  // One screen answers the tap at once, the next cards follow after it is painted.
+  if(limit===FIRST&&found.length>FIRST)requestAnimationFrame(()=>setTimeout(()=>{if(limit===FIRST){limit=STEP;drawList()}}));
+}
+function drawArticles(){
+  if($('queuePanel').hidden)return;
+  const on=!!stock&&mode==='stock';
+  $('stockTop').hidden=!stock;$('stockZone').hidden=!on;$('photoZone').hidden=on;$('searchToggle').hidden=!!stock&&on;$('stockSearch').hidden=!on;
+  if(!stock)return;
+  drawChips();if(on)drawList();
+}
+function select(key,keepSearch=true){
+  mode=key==='photos'?'photos':'stock';if(mode==='stock')list=key;
+  if(!keepSearch){query='';$('stockSearch').value=''}
+  limit=FIRST;drawArticles();window.scrollTo(0,0);chips.get(key)?.scrollIntoView({block:'nearest',inline:'center'});
+}
+$('stockSearch').oninput=()=>{query=$('stockSearch').value;limit=FIRST;drawList()};
+$('stockSearch').onkeydown=e=>{if(e.key==='Enter')e.target.blur()};
+new IntersectionObserver(([e])=>{if(e.isIntersecting&&stock&&mode==='stock'&&limit>FIRST&&limit<found.length&&e.target.getBoundingClientRect().top<innerHeight+900){limit+=STEP;drawList()}},{rootMargin:'900px'}).observe($('stockMore'));
+window.stockMenu=()=>{
+  if(!stock||mode!=='stock')return false;
+  UI.sheet('Articles',[...[['','Ordre habituel'],...SORTS].map(([key,label])=>({label,icon:key===sort?'check':'list',run:()=>{sort=key;write(KEYS.sort,sort||null);limit=FIRST;drawList();window.scrollTo(0,0)}})),
+    {label:'Relire le tableau',icon:'rot',run:reload},{label:'Ouvrir le tableau',icon:'sheet',href:sheetLink()}]);
+  return true;
+};
+// The home screen and the capture keep opening the photos of this phone.
+const showPhotos=window.showArticles;window.showArticles=kind=>{showPhotos(kind);if(stock)select('photos')};
+
+// ---- One article ----
+const sheetLink=r=>'https://docs.google.com/spreadsheets/d/'+encodeURIComponent(sheet.id)+'/edit'+(r?'#gid=708878175&range=A'+r.row:'');
+let opened=null,backTo=0,from='queue';
+function openArticle(r){backTo=window.scrollY;from='queue';opened={row:r.row,n:r.n};drawArticle();studioNavigate('article')}
+function closeArticle(){opened=null;studioNavigate(from);window.scrollTo(0,backTo)}
+function pair(name,value,kind=''){const line=node('div','pair '+kind);line.append(node('dt','',name),node('dd','',value));return line}
+function drawArticle(){
+  if(!opened)return;
+  const r=stock?.rows.find(x=>x.n===opened.n&&x.row===opened.row)||stock?.rows.find(x=>x.n===opened.n);if(!r)return closeArticle();
+  const head=node('div','view-head'),back=node('button','icon-btn'),name=node('h1'),hero=node('div','card article-hero'),text=node('div'),d=age(r),price=shownPrice(r),s=STATES[r.state];
+  back.type='button';back.setAttribute('aria-label','Retour à la liste');back.append(UI.icon('back'));back.onclick=closeArticle;name.append(UI.numberTag(r.n));head.append(back,name);
+  text.append(node('h2','',nameOf(r)));if(price!==null)text.append(node('strong','article-price',euros(price)));text.append(stateTag(r));
+  if(d!==null)text.append(node('small','',r.state==='ligne'?'depuis '+(d?days(d):'aujourd’hui'):s.from+(d?' il y a ':' ')+days(d)));
+  hero.append(picture(r),text);
+  const steps=node('ol','card steps');
+  for(const [label,day,done] of [['Acheté',r.bought,true],['En ligne',r.online,!!r.online||!!r.vinted||!!r.ebay],['Vendu',r.soldAt,!!r.soldAt||r.sale!==undefined],['Encaissé',r.paidAt,!!r.paidAt]]){
+    const li=node('li',done?'done':''),dot=node('span','step-dot');if(done)dot.append(UI.icon('check',15));li.append(dot,node('strong','',label),node('small','',day?shortDate(day):''));li.setAttribute('aria-label',label+' : '+(done?day?shortDate(day):'fait':'pas encore'));steps.append(li);
+  }
+  const facts=node('dl','card facts'),profit=profitOf(r),fact=(label,value,kind)=>{if(value!==undefined&&value!==null&&value!=='')facts.append(pair(label,value,kind))};
+  if(incomplete(r))fact('À compléter',r.twice?'Ce numéro est sur deux lignes du tableau':r.state==='inconnu'?'Statut du tableau non reconnu : '+(r.status||'vide'):r.check.replace(/^à vérifier\s*:\s*/i,''),'warn');
+  if(r.back&&r.back!=='Aucun')fact('Retour',r.back,'warn');
+  fact('Coût d’achat',r.cost!==undefined?euros(r.cost,true):null);
+  if(r.sale!==undefined&&r.price!==undefined&&r.price!==r.sale)fact('Prix annoncé',euros(r.price,true));
+  fact(r.sale!==undefined?'Bénéfice':'Bénéfice prévu',profit===null?null:euros(profit,true),profit<0?'warn':'');
+  fact('Taille',r.size);fact('État',r.cond);fact('Catégorie',r.cat);fact('Acheté à',r.place);fact('Vendu sur',r.site);fact('Lot',r.lot);fact('Notes',r.notes);
+  const bar=node('div','action-bar'),open=node('a','btn '+(r.state==='preparer'?'soft':'primary'));open.href=sheetLink(r);open.target='_blank';open.rel='noopener';open.append(UI.icon('sheet'),node('span','','Tableau'));
+  if(r.state!=='preparer')open.lastChild.textContent='Modifier dans le tableau';bar.append(open);
+  if(r.state==='preparer'){const b=node('button','btn primary');b.type='button';b.append(UI.icon('cam'),node('span','','Photographier'));b.onclick=()=>photograph(r.n);bar.append(b)}
+  $('articlePanel').replaceChildren(head,hero,steps,facts,bar);
+}
+function photograph(n){
+  if(photos.length&&number()!==n){toast('Termine d’abord la capture du n° '+(number()||'en cours')+'.',true);studioNavigate('capture');return}
+  const fresh=!photos.length;if(fresh){set('article',n);renderPhotos();refreshCapture()}
+  studioNavigate('capture');if(fresh)$('takePhoto').click();
+}
+const refreshCapture=()=>$('article').dispatchEvent(new Event('input'));
+// While taking photos: is this really the article in hand?
+window.showStockHint=()=>{
+  const box=$('stockHint'),n=stock&&number(),r=n&&stock.rows.find(x=>x.n===n);box.hidden=!r;if(!r)return;
+  const late=['encaisser','encaisse','retour'].includes(r.state),text=nameOf(r)+(r.size?' · '+r.size:'')+(late?' · '+STATES[r.state].label.toLowerCase()+', vérifie le numéro':'');
+  box.className=late?'notice':'mini';if(box.textContent!==text)box.textContent=text;
+};
+
+// ---- Home: money first, then five things to do at most ----
+const rowOf=key=>document.querySelector('[data-stock='+key+'],[data-home='+key+']');
+window.homeStock=()=>{
+  const on=!!stock;
+  $('homeMoney').hidden=$('homeTitle').hidden=!on;document.querySelector('[data-home=today]').hidden=on;document.querySelector('.home-links').hidden=on;$('homeSheet').hidden=!!sheet;$('homeSync').hidden=!sheet;$('homeCalm').hidden=true;
+  if(sheet)drawSync();
+  if(!on){for(const el of document.querySelectorAll('[data-stock]'))el.hidden=true;document.querySelector('[data-home=todo]').hidden=document.querySelector('[data-home=offers]').hidden=false;return}
+  const month=monthTotals(stock),now=new Date(),t=tasks(stock);
+  $('homeMoneyTitle').textContent='Encaissé en '+monthName(now.getMonth());
+  $('homeMoneyNet').textContent=month?euros(month.net):'—';
+  $('homeMoneyMargin').textContent=month?month.margin===null?'':euros(Math.round(month.margin))+' de marge après frais':'Le bilan du tableau est réglé sur '+(stock.balance?.year||'une autre année')+'. Change l’année dans Bilan mensuel.';
+  const put=(key,count,text)=>{const el=rowOf(key);el.querySelector('.home-count').textContent=count;if(text!==undefined)el.querySelector('small').textContent=text};
+  put('encaisser',t.encaisser.count,euros(t.encaisser.total)+(t.encaisser.oldest?', la plus ancienne a '+days(t.encaisser.oldest):''));
+  put('retour',t.retour.count,(t.retour.count>1?'Articles ':'Article ')+t.retour.numbers.slice(0,3).join(', ').replace(/, (\d+)$/,t.retour.count>3?', $1…':' et $1'));
+  put('pret',t.pret.count);put('revoir',t.revoir.count,'En ligne depuis '+(stock.delay.vinted===stock.delay.ebay?stock.delay.vinted+' jours ou plus':'plus longtemps que prévu'));put('completer',t.completer.count,'Une information manque dans le tableau');
+  document.querySelector('[data-home=ready]').hidden=true;
+  const order=['retry','offers','encaisser','todo','retour','pret','revoir','completer'];let room=5;
+  for(const key of order){const el=rowOf(key);el.hidden=el.querySelector('.home-count').textContent==='0'||room<1;if(!el.hidden)room--}
+  // Same order on screen as in this list, without touching rows already in place.
+  let previous=$('homeTitle');for(const key of order){const el=rowOf(key);if(previous.nextElementSibling!==el)previous.after(el);previous=el}
+  $('homeCalm').hidden=room<5;
+};
+function drawSync(){
+  const again=!G.valid(),today=Number($('homeToday').textContent);
+  $('homeSyncText').textContent=reading?'Lecture du tableau…':problem&&!problem.session?problem.message:stock?'Tableau lu '+clock(stock.at)+(today?' · '+plural(today,'article photographié','articles photographiés')+' aujourd’hui':''):'Tableau pas encore lu';
+  $('homeSyncDo').textContent=reading?'':problem&&(problem.access||problem.disabled)?'Réparer':again?'Reconnecter':'Relire';$('homeSync').classList.toggle('trouble',!!problem&&!problem.session&&!reading);
+}
+for(const b of document.querySelectorAll('[data-stock]'))b.onclick=()=>{select(b.dataset.stock,false);studioNavigate('queue')};
+$('homeSync').onclick=()=>{if(problem?.access||problem?.disabled)studioNavigate('settings');else reload()};
+$('homeSheet').onclick=()=>studioNavigate('settings');
+
+// ---- Connections: one line each, with the button that repairs it ----
+function drawLinks(){
+  if($('settingsPanel').hidden)return;
+  const line=(icon,name,text,good,action,run)=>{
+    const li=node('li'),label=node('span','home-text'),b=node('button','btn soft small',action);b.type='button';b.setAttribute('aria-label',action+' : '+name);b.onclick=run;
+    const state=node('small',good?'':'late');state.append(UI.icon(good?'check':'warn',15),node('span','',text));label.append(node('strong','',name),state);li.append(UI.icon(icon,24),label,b);return li;
+  };
+  const on=G.valid(),until=new Date(G.expires()).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'}).replace(':',' h ');
+  $('linkList').replaceChildren(
+    line('drive','Google',on?'Connecté jusqu’à '+until:G.known()?'À reconnecter, Google limite à une heure':'Pas connecté',on,on?'Renouveler':G.known()?'Reconnecter':'Connecter',()=>window.connectGoogle()),
+    line('sheet','Tableau de suivi',!sheet?'Pas encore choisi':reading?'Lecture…':problem?problem.message:stock?sheet.name+', lu '+clock(stock.at):sheet.name+', pas encore lu',!!stock&&!problem,!sheet||problem?.access?'Choisir':'Relire',!sheet||problem?.access?choose:reload),
+    line('img','Dossier des photos',G.folder()||($('driveParent').value?'Dossier choisi':'Mon Drive'),true,'Changer',()=>$('drivePick').click()),
+    line('pc','PC',pc.pc==='Pas relié'?'Pas relié':'PC '+pc.pc.toLowerCase(),pc.reachable===true,pc.paired?'Voir':'Relier',()=>studioNavigate('offers')));
+  const help=$('linkHelp');help.replaceChildren();
+  const link=(text,api)=>{const a=node('a','',text);a.href='https://console.cloud.google.com/apis/library/'+api+'.googleapis.com'+(/^\d+$/.test(G.project())?'?project='+G.project():'');a.target='_blank';a.rel='noopener';return a};
+  if(!sheet||problem?.disabled)help.append('Lucie lit ce tableau sans jamais le modifier. Si Google refuse, active une seule fois ',link('Google Picker API','picker'),' et ',link('Google Sheets API','sheets'),'.');
+  else{
+    const change=node('button','btn quiet small','Changer de tableau'),clear=node('button','btn quiet small danger','Effacer la copie');change.type=clear.type='button';change.onclick=choose;clear.onclick=forget;help.append(change,clear);
+  }
+}
+
+// ---- One place that redraws what is on screen ----
+function show(){window.homeHint?.();drawArticles();if(!$('articlePanel').hidden)drawArticle();drawLinks();window.showStockHint()}
+let wasValid=G.valid();
+window.googleChanged=()=>{const now=G.valid();if(now&&!wasValid)refreshIfOld();wasValid=now;show()};
+window.addEventListener('lucie-offers',e=>{pc=e.detail;drawLinks()});
+window.addEventListener('lucie-view',()=>{show();refreshIfOld()});
+document.addEventListener('visibilitychange',refreshIfOld);
+// The « Photos » count follows the badge of the tab.
+new MutationObserver(()=>{if(stock&&!$('queuePanel').hidden)drawChips()}).observe($('queueBadge'),{childList:true,attributes:true});
+window.lucieStock={refresh,choose};
+show();refreshIfOld();

@@ -3,7 +3,7 @@
   const UI=LucieUI;UI.installIcons();
   const settings=$('settingsPanel'),nav=document.querySelector('.studio-nav');
   // ---- Views: four tabs, settings behind the gear ----
-  const VIEWS={home:'homePanel',queue:'queuePanel',offers:'offersPanel',settings:'settingsPanel'};
+  const VIEWS={home:'homePanel',queue:'queuePanel',offers:'offersPanel',article:'articlePanel',settings:'settingsPanel'};
   let view='home',before='home';
   window.studioNavigate=(next,advanced=null)=>{
     if(next==='settings'&&view!=='settings')before=view;
@@ -13,7 +13,8 @@
     const retouch=tools&&advanced===0;
     if(document.body.classList.contains('advanced-capture')!==retouch){document.body.classList.toggle('advanced-capture',retouch);renderPhotos()}
     document.body.dataset.view=next;
-    for(const b of nav.querySelectorAll('button')){if(b.dataset.view===next)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')}
+    const tab=next==='article'?'queue':next;
+    for(const b of nav.querySelectorAll('button')){if(b.dataset.view===tab)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')}
     window.scrollTo(0,0);window.dispatchEvent(new CustomEvent('lucie-view',{detail:next}));window.homeHint?.();
   };
   for(const b of nav.querySelectorAll('button'))b.onclick=()=>studioNavigate(b.dataset.view);
@@ -115,7 +116,7 @@
     $('checklist').hidden=$('checklistStatus').hidden=!views.length;
     chips('checklist',views.map(v=>{const on=done(v);return [(on?'✓ ':'')+SHOTS[v],on,()=>{ticks={...ticks,[v]:!on};write('lucieTicks',ticks);captureHint()}]}));
     $('checklistStatus').textContent=missing?'Encore '+missing+' photo'+(missing>1?'s conseillées':' conseillée')+', sans obligation.':'Toutes les photos conseillées sont là.';
-    window.homeHint?.();
+    window.showStockHint?.();window.homeHint?.();
   };
   $('processingMode').addEventListener('change',()=>{hint();captureHint()});window.draftReady.then(()=>{hint();captureHint()});
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')persist()});
@@ -133,6 +134,7 @@
     $('homeRetryText').textContent=counts.retryText;$('homeTodoText').textContent=counts.todo?counts.todoPhotos+plural(counts.todoPhotos,' photo',' photos')+' sur cet iPhone':'Tout est envoyé';
     $('homeOffersText').textContent=offers.text;$('homePcText').textContent=offers.pc;$('homePc').dataset.on=String(offers.reachable===true);
     $('homeGoogle').dataset.on=String(counts.google==='connected');$('homeGoogleText').textContent={connected:'Connecté',expired:'À reconnecter'}[counts.google]||'Déconnecté';
+    window.homeStock?.();
     for(const row of document.querySelectorAll('.home-row'))row.classList.toggle('zero',row.querySelector('.home-count').textContent==='0');
     const n=number()||window.nextArticle?.();
     $('homeCaptureText').textContent=photos.length?'Continuer le '+(number()||'nouvel article')+' ('+photos.length+plural(photos.length,' photo',' photos')+')':n?'Photographier le '+n:'Nouvel article';

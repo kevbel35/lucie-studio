@@ -1,0 +1,23 @@
+'use strict';
+// Invented articles, laid out like the tracking sheet. No real figure of the shop belongs in this public repository.
+const HEADER = ['Numéro','Catégorie','Marque','Article / lot','Taille','État','Date d’achat','Lieu d’achat','Coût d’achat (€)','Paiement de l’achat','Part solde Vinted (€)','Part carte bancaire (€)','Lavé','Brouillon prêt','Prix annoncé (€)','Date de mise en ligne','En ligne sur Vinted','En ligne sur eBay','En ligne','Vendu','Plateforme de vente','Date de vente','Prix de vente (€)','N° de lot','Date d’encaissement','Retour / annulation','Montant remboursé (€)','Date de remboursement','Net reçu (€)','Bénéfice (€)','Statut','Contrôle','Date publication Vinted','Date publication eBay','Notes / lien'];
+const dayOf = d => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5 + 25569;
+function row(values) {
+  const line = HEADER.map(name => /^(Lavé|Brouillon prêt|En ligne|En ligne sur .+|Vendu)$/.test(name) ? false : '');
+  for (const [name, value] of Object.entries(values)) {const at = HEADER.indexOf(name); if (at < 0) throw Error(name); line[at] = value;}
+  return line;
+}
+function article(n, state, values = {}, today = dayOf(new Date())) {
+  const base = {'Numéro': n, 'Catégorie': 'Haut', 'Marque': 'Exemple', 'Article / lot': 'pull ' + n, 'Taille': 'M', 'État': 'Bon état', 'Date d’achat': today - 40, 'Lieu d’achat': 'Brocante', 'Coût d’achat (€)': 3, 'Prix annoncé (€)': 12, 'Contrôle': 'Complet'};
+  const online = {'En ligne sur Vinted': true, 'En ligne': true, 'Date de mise en ligne': today - 5, 'Date publication Vinted': today - 5};
+  const sold = {...online, 'Vendu': true, 'Plateforme de vente': 'Vinted', 'Date de vente': today - 3, 'Prix de vente (€)': 10, 'Net reçu (€)': 10, 'Bénéfice (€)': 7};
+  const parts = {preparer: {'Statut': 'À préparer'}, pret: {'Statut': 'À publier', 'Brouillon prêt': true}, ligne: {...online, 'Statut': 'En ligne'}, encaisser: {...sold, 'Statut': 'À encaisser'},
+    encaisse: {...sold, 'Statut': 'Encaissée', 'Date d’encaissement': today - 1}, retour: {...sold, 'Statut': 'Retour / annulation', 'Retour / annulation': 'Retour prévu', 'Bénéfice (€)': 'En attente'}};
+  return row({...base, ...parts[state], ...values});
+}
+function balance(date = new Date(), net = 100, margin = 80.4) {
+  const months = Array.from({length: 12}, (_, i) => ['mois', 0, 0, i === date.getMonth() ? net : 0, 0, 0, 0, 0, 0, i === date.getMonth() ? margin : 0, 0]);
+  return [['Année', date.getFullYear()], ['Montants'], ['Ventes'], [], ['Période','Ventes encaissées (€)','Remboursements (€)','Encaissements nets (€)','Coût vendu net des retours (€)','Marge des ventes (€)','Achats de stock (€)','Vitrine / publicité (€)','Autres frais (€)','Marge après frais (€)','Solde de trésorerie (€)'], ...months];
+}
+const answer = (rows, {delays = [14, 'jours', '', 'eBay', 14], totals = balance()} = {}) => ({valueRanges: [{values: [HEADER, ...rows]}, {values: [delays]}, {values: totals}]});
+module.exports = {HEADER, article, answer, balance, dayOf};

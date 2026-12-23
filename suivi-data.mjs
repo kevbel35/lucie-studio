@@ -1,0 +1,105 @@
+// The tracking sheet as the phone sees it. Pure functions: no page, no network, and nothing is ever written to the sheet.
+export const RANGES=["'Ventes'!A8:AI2000","'À republier'!B2:F2","'Bilan mensuel'!A3:K19"];
+const COLUMNS={
+  n:'Numéro',cat:'Catégorie',brand:'Marque',name:'Article / lot',size:'Taille',cond:'État',bought:'Date d’achat',place:'Lieu d’achat',cost:'Coût d’achat (€)',
+  price:'Prix annoncé (€)',first:'Date de mise en ligne',vinted:'En ligne sur Vinted',ebay:'En ligne sur eBay',site:'Plateforme de vente',soldAt:'Date de vente',sale:'Prix de vente (€)',lot:'N° de lot',
+  paidAt:'Date d’encaissement',back:'Retour / annulation',net:'Net reçu (€)',profit:'Bénéfice (€)',status:'Statut',check:'Contrôle',onVinted:'Date publication Vinted',onEbay:'Date publication eBay',notes:'Notes / lien'
+};
+const DATES=['bought','first','soldAt','paidAt','onVinted','onEbay'],MONEY=['cost','price','sale','net','profit'];
+// One colour and one word per state, everywhere in the app.
+export const STATES={
+  preparer:{label:'À préparer',kind:'grey',icon:'cam',from:'Acheté'},pret:{label:'Prêt à publier',kind:'blue',icon:'up',from:'Acheté'},ligne:{label:'En ligne',kind:'',icon:'tag',from:'En ligne'},
+  encaisser:{label:'À encaisser',kind:'amber',icon:'euro',from:'Vendu'},encaisse:{label:'Encaissé',kind:'grey',icon:'check',from:'Encaissé'},retour:{label:'Retour',kind:'red',icon:'rot',from:'Vendu'},inconnu:{label:'État à vérifier',kind:'red',icon:'warn',from:'Acheté'}
+};
+const STATUS={'à préparer':'preparer','à publier':'pret','en ligne':'ligne','à encaisser':'encaisser','encaissée':'encaisse','retour / annulation':'retour'};
+const words=s=>String(s??'').trim().replace(/\s+/g,' ');
+const title=s=>words(s).replaceAll("'",'’');
+export const plain=s=>words(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+function amount(v){
+  if(typeof v==='number')return Number.isFinite(v)?v:null;
+  const s=String(v??'').replace(/[€\s\u202f]/g,'').replace(',','.');
+  return /^-?\d+(\.\d+)?$/.test(s)?Number(s):null;
+}
+// Google counts days from 30 December 1899. A date typed as text is read too.
+export const dayOf=(d=new Date())=>Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/864e5+25569;
+export const dateOfDay=day=>new Date((day-25569)*864e5);
+function day(v){
+  if(typeof v==='number')return v>30000?Math.floor(v):null;
+  const m=/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(words(v));
+  return m?Date.UTC(+m[3],m[2]-1,+m[1])/864e5+25569:null;
+}
+const yes=v=>v===true||/^(true|vrai)$/i.test(words(v));
+export function parseStock(valueRanges){
+  if(valueRanges?.length!==RANGES.length)throw Error('Lecture du tableau incomplète. Réessaie.');
+  const [sales,delays,balance]=valueRanges.map(r=>r.values||[]),header=(sales[0]||[]).map(title);
+  const at=Object.fromEntries(Object.entries(COLUMNS).map(([k,name])=>[k,header.indexOf(name)])),missing=Object.keys(COLUMNS).filter(k=>at[k]<0);
+  if(missing.length)throw Error('Colonne introuvable dans Ventes : '+missing.map(k=>COLUMNS[k]).join(', ')+'. Remets son titre d’origine dans le tableau.');
+  const rows=[],seen=new Map();
+  sales.slice(1).forEach((line,i)=>{
+    const n=Number(words(line[at.n])),name=words(line[at.name]);
+    if(!Number.isSafeInteger(n)||n<1||!name)return;
+    const r={row:i+9,n};
+    for(const k of Object.keys(COLUMNS))if(k!=='n'){
+      const v=line[at[k]],value=DATES.includes(k)?day(v):MONEY.includes(k)?amount(v):k==='vinted'||k==='ebay'?yes(v):words(v);
+      if(value!==null&&value!==''&&value!==false)r[k]=value;
+    }
+    r.state=STATUS[(r.status||'').toLowerCase()]||'inconnu';
+    // The two frozen facts the lists need, so that opening the app does no work on the texts.
+    const dates=[r.vinted&&r.onVinted,r.ebay&&r.onEbay].filter(Boolean);r.online=dates.length?Math.min(...dates):r.first;
+    if(seen.has(n)){r.twice=true;seen.get(n).twice=true}else seen.set(n,r);
+    rows.push(r);
+  });
+  const limit=v=>amount(v)>=1?amount(v):14,line=delays[0]||[];
+  return {rows,delay:{vinted:limit(line[0]),ebay:limit(line[4])},balance:readBalance(balance)};
+}
+const MONTHS=['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'];
+export const monthName=i=>MONTHS[i];
+// The totals are those of the sheet, never a second calculation.
+function readBalance(values){
+  const year=amount(values[0]?.[1]),top=values.findIndex(r=>title(r?.[0])==='Période');
+  if(!year||top<0)return null;
+  const header=values[top].map(title),net=header.indexOf('Encaissements nets (€)'),margin=header.indexOf('Marge après frais (€)');
+  if(net<0||margin<0)return null;
+  return {year,months:MONTHS.map((_,i)=>{const r=values[top+1+i]||[];return [amount(r[net]),amount(r[margin])]})};
+}
+export function monthTotals(stock,date=new Date()){
+  const b=stock.balance,m=b&&b.year===date.getFullYear()?b.months[date.getMonth()]:null;
+  return m&&m[0]!==null?{net:m[0],margin:m[1]}:null;
+}
+// ---- State, age, search and order ----
+export const since=r=>({preparer:r.bought,pret:r.bought,ligne:r.online,encaisser:r.soldAt,encaisse:r.paidAt,retour:r.soldAt})[r.state]??null;
+export const age=(r,today=dayOf())=>{const d=since(r);return d===null?null:Math.max(0,today-d)};
+export const shownPrice=r=>r.sale??r.price??null;
+export const profitOf=r=>r.sale!==undefined?r.profit??null:r.price!==undefined&&r.cost!==undefined?Math.round((r.price-r.cost)*100)/100:null;
+export const incomplete=r=>!!r.twice||/^à vérifier/i.test(r.check||'')||r.state==='inconnu';
+export const toReview=(r,delay,today=dayOf())=>r.state==='ligne'&&(!!r.vinted&&today-r.onVinted>=delay.vinted||!!r.ebay&&today-r.onEbay>=delay.ebay);
+export const LISTS=[['tous','Tous'],['preparer','À préparer'],['pret','Prêts'],['ligne','En ligne'],['encaisser','À encaisser'],['encaisse','Encaissés'],['retour','Retours'],['revoir','À revoir'],['completer','À compléter']];
+export const inList=(r,list,delay,today)=>list==='tous'||(list==='revoir'?toReview(r,delay,today):list==='completer'?incomplete(r):r.state===list);
+export function counts(stock,today=dayOf()){
+  const c=Object.fromEntries(LISTS.map(([k])=>[k,0]));
+  for(const r of stock.rows)for(const [k] of LISTS)if(inList(r,k,stock.delay,today))c[k]++;
+  return c;
+}
+const indexed=new WeakMap();
+const indexOf=r=>{let i=indexed.get(r);if(!i)indexed.set(r,i=plain([r.brand,r.name,r.size,r.cat,r.place,r.lot].join(' ')).split(/[^a-z0-9]+/).filter(Boolean));return i};
+// Every word must be found. « M » or « 42 » is a size or a whole word, never the middle of another one.
+export function matches(r,query){
+  const asked=plain(query).split(/[^a-z0-9]+/).filter(Boolean);
+  return asked.every(w=>/^\d+$/.test(w)&&String(r.n).startsWith(String(Number(w)))||indexOf(r).some(x=>w.length<3?x===w:x.startsWith(w)));
+}
+export const SORTS=[['recent','Numéro le plus récent'],['ancien','Depuis le plus longtemps dans cet état'],['prix','Prix le plus élevé'],['benefice','Meilleur bénéfice']];
+export function pick(stock,{list='tous',query='',sort='',today=dayOf()}={}){
+  // What waits is shown oldest first, unless another order was chosen.
+  const order=sort||(['encaisser','revoir','retour'].includes(list)?'ancien':'recent'),number=/^\d+$/.test(query.trim())?Number(query):null;
+  const key={recent:r=>r.n,ancien:r=>age(r,today)??-1,prix:r=>shownPrice(r)??-1,benefice:r=>profitOf(r)??-1e6}[order];
+  return stock.rows.filter(r=>inList(r,list,stock.delay,today)&&(!query.trim()||matches(r,query)))
+    .map(r=>[r,key(r)]).sort(([a,x],[b,y])=>(b.n===number)-(a.n===number)||y-x||b.n-a.n).map(([r])=>r);
+}
+export function tasks(stock,today=dayOf()){
+  const of=list=>stock.rows.filter(r=>inList(r,list,stock.delay,today)),due=of('encaisser'),back=of('retour');
+  const oldest=Math.max(0,...due.map(r=>age(r,today)??0));
+  return {
+    encaisser:{count:due.length,total:Math.round(due.reduce((s,r)=>s+(r.net??r.sale??0),0)*100)/100,oldest},
+    retour:{count:back.length,numbers:back.map(r=>r.n)},pret:{count:of('pret').length},revoir:{count:of('revoir').length},completer:{count:of('completer').length}
+  };
+}
