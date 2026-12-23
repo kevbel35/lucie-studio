@@ -1,11 +1,11 @@
-// The tracking sheet as the phone sees it. Pure functions: no page, no network, and nothing is ever written to the sheet.
+// The tracking sheet as the phone sees it. Pure functions: no page, no network. What may be written is decided in suivi-ecriture.mjs.
 export const RANGES=["'Ventes'!A8:AI2000","'À republier'!B2:F2","'Bilan mensuel'!A3:K19"];
-const COLUMNS={
-  n:'Numéro',cat:'Catégorie',brand:'Marque',name:'Article / lot',size:'Taille',cond:'État',bought:'Date d’achat',place:'Lieu d’achat',cost:'Coût d’achat (€)',
+export const COLUMNS={
+  n:'Numéro',draft:'Brouillon prêt',sold:'Vendu',cat:'Catégorie',brand:'Marque',name:'Article / lot',size:'Taille',cond:'État',bought:'Date d’achat',place:'Lieu d’achat',cost:'Coût d’achat (€)',
   price:'Prix annoncé (€)',first:'Date de mise en ligne',vinted:'En ligne sur Vinted',ebay:'En ligne sur eBay',site:'Plateforme de vente',soldAt:'Date de vente',sale:'Prix de vente (€)',lot:'N° de lot',
   paidAt:'Date d’encaissement',back:'Retour / annulation',net:'Net reçu (€)',profit:'Bénéfice (€)',status:'Statut',check:'Contrôle',onVinted:'Date publication Vinted',onEbay:'Date publication eBay',notes:'Notes / lien'
 };
-const DATES=['bought','first','soldAt','paidAt','onVinted','onEbay'],MONEY=['cost','price','sale','net','profit'];
+const DATES=['bought','first','soldAt','paidAt','onVinted','onEbay'],MONEY=['cost','price','sale','net','profit'],TICKS=['draft','sold','vinted','ebay'];
 // One colour and one word per state, everywhere in the app.
 export const STATES={
   preparer:{label:'À préparer',kind:'grey',icon:'cam',from:'Acheté'},pret:{label:'Prêt à publier',kind:'blue',icon:'up',from:'Acheté'},ligne:{label:'En ligne',kind:'',icon:'tag',from:'En ligne'},
@@ -15,7 +15,7 @@ const STATUS={'à préparer':'preparer','à publier':'pret','en ligne':'ligne','
 const words=s=>String(s??'').trim().replace(/\s+/g,' ');
 const title=s=>words(s).replaceAll("'",'’');
 export const plain=s=>words(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
-function amount(v){
+export function amount(v){
   if(typeof v==='number')return Number.isFinite(v)?v:null;
   const s=String(v??'').replace(/[€\s\u202f]/g,'').replace(',','.');
   return /^-?\d+(\.\d+)?$/.test(s)?Number(s):null;
@@ -29,23 +29,33 @@ function day(v){
   return m?Date.UTC(+m[3],m[2]-1,+m[1])/864e5+25569:null;
 }
 const yes=v=>v===true||/^(true|vrai)$/i.test(words(v));
+export const isTick=k=>TICKS.includes(k);
+// One cell as the app understands it: null when it is empty, not ticked or unreadable.
+export function cellValue(k,v){
+  const value=DATES.includes(k)?day(v):MONEY.includes(k)?amount(v):TICKS.includes(k)?yes(v):words(v);
+  return value===''||value===false?null:value;
+}
+// Columns are found by their title, never by a remembered position.
+export function locate(sales){
+  const header=(sales[0]||[]).map(title),at=Object.fromEntries(Object.entries(COLUMNS).map(([k,name])=>[k,header.indexOf(name)])),missing=Object.keys(COLUMNS).filter(k=>at[k]<0);
+  if(missing.length)throw Error('Colonne introuvable dans Ventes : '+missing.map(k=>COLUMNS[k]).join(', ')+'. Remets son titre d’origine dans le tableau.');
+  return at;
+}
+export const FIRST_ROW=9;
+export const numberOf=(line,at)=>{const n=Number(words(line[at.n]));return Number.isSafeInteger(n)&&n>0?n:null};
+export function onlineSince(r){const dates=[r.vinted&&r.onVinted,r.ebay&&r.onEbay].filter(Boolean);return dates.length?Math.min(...dates):r.first}
 export function parseStock(valueRanges){
   if(valueRanges?.length!==RANGES.length)throw Error('Lecture du tableau incomplète. Réessaie.');
-  const [sales,delays,balance]=valueRanges.map(r=>r.values||[]),header=(sales[0]||[]).map(title);
-  const at=Object.fromEntries(Object.entries(COLUMNS).map(([k,name])=>[k,header.indexOf(name)])),missing=Object.keys(COLUMNS).filter(k=>at[k]<0);
-  if(missing.length)throw Error('Colonne introuvable dans Ventes : '+missing.map(k=>COLUMNS[k]).join(', ')+'. Remets son titre d’origine dans le tableau.');
+  const [sales,delays,balance]=valueRanges.map(r=>r.values||[]),at=locate(sales);
   const rows=[],seen=new Map();
   sales.slice(1).forEach((line,i)=>{
-    const n=Number(words(line[at.n])),name=words(line[at.name]);
-    if(!Number.isSafeInteger(n)||n<1||!name)return;
-    const r={row:i+9,n};
-    for(const k of Object.keys(COLUMNS))if(k!=='n'){
-      const v=line[at[k]],value=DATES.includes(k)?day(v):MONEY.includes(k)?amount(v):k==='vinted'||k==='ebay'?yes(v):words(v);
-      if(value!==null&&value!==''&&value!==false)r[k]=value;
-    }
+    const n=numberOf(line,at);
+    if(!n||!words(line[at.name]))return;
+    const r={row:i+FIRST_ROW,n};
+    for(const k of Object.keys(COLUMNS))if(k!=='n'){const value=cellValue(k,line[at[k]]);if(value!==null)r[k]=value}
     r.state=STATUS[(r.status||'').toLowerCase()]||'inconnu';
     // The two frozen facts the lists need, so that opening the app does no work on the texts.
-    const dates=[r.vinted&&r.onVinted,r.ebay&&r.onEbay].filter(Boolean);r.online=dates.length?Math.min(...dates):r.first;
+    r.online=onlineSince(r);
     if(seen.has(n)){r.twice=true;seen.get(n).twice=true}else seen.set(n,r);
     rows.push(r);
   });

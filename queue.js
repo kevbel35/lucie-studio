@@ -451,21 +451,22 @@ const pickFolder=()=>openPicker('Dossier de réception des photos',P=>new P.Docs
   try{configSave();toast('Dossier choisi : '+(folder.name||folder.id)+'.')}catch{toast('Réglages non sauvegardés.',true)}
   renderDrive();
 });
-// ---- Tracking sheet: this window's Google session, for reading only -------
-async function readSheet(path){
+// ---- Tracking sheet: this window's Google session ------------------------
+async function sheetCall(path,body){
   if(!sessionValid())throw Object.assign(Error('Reconnecte Google pour relire ton tableau.'),{session:true});
-  let r;
-  try{r=await fetch('https://sheets.googleapis.com/v4/spreadsheets/'+path,{headers:{Authorization:'Bearer '+token},signal:typeof AbortSignal.timeout==='function'?AbortSignal.timeout(30000):undefined})}
-  catch{throw Object.assign(Error('Pas de réseau : le tableau n’a pas pu être relu.'),{network:true})}
+  let r;const options=body?{method:'POST',body:JSON.stringify(body)}:{};
+  try{r=await fetch('https://sheets.googleapis.com/v4/spreadsheets/'+path,{...options,headers:{Authorization:'Bearer '+token,...(body?{'Content-Type':'application/json'}:{})},signal:typeof AbortSignal.timeout==='function'?AbortSignal.timeout(30000):undefined})}
+  catch{throw Object.assign(Error('Pas de réseau : le tableau n’a pas pu être '+(body?'rempli':'relu')+'.'),{network:true})}
   if(r.ok)return r.json();
   if(r.status===401){endSession();throw Object.assign(Error('Reconnecte Google pour relire ton tableau.'),{session:true})}
   let detail='';try{detail=JSON.stringify((await r.json()).error||'')}catch{}
   if(r.status===403&&/SERVICE_DISABLED|has not been used|is disabled/.test(detail))throw Object.assign(Error('Google Sheets API n’est pas activée dans ton projet Google.'),{disabled:true});
   if(r.status===403||r.status===404)throw Object.assign(Error('Lucie n’a pas accès à ce tableau. Choisis-le à nouveau.'),{access:true});
-  if(r.status===400)throw Error('Onglet introuvable : Lucie lit Ventes, À republier et Bilan mensuel.');
+  if(r.status===400)throw body?Object.assign(Error('Google a refusé cette saisie. Rien n’a été écrit.'),{refused:true}):Error('Onglet introuvable : Lucie lit Ventes, À republier et Bilan mensuel.');
   throw Error(r.status===429?'Google demande de patienter une minute avant de relire le tableau.':'Google n’a pas pu lire le tableau (erreur '+r.status+').');
 }
-window.lucieGoogle={valid:sessionValid,known:()=>!!account,expires:()=>expires,connect:()=>connect(),readSheet,project:()=>cfg().client.split('-')[0],folder:()=>folderName,
+window.lucieGoogle={valid:sessionValid,known:()=>!!account,expires:()=>expires,connect:()=>connect(),readSheet:path=>sheetCall(path),
+  writeSheet:(id,data)=>sheetCall(encodeURIComponent(id)+'/values:batchUpdate',{valueInputOption:'RAW',data}),project:()=>cfg().client.split('-')[0],folder:()=>folderName,
   pickSheet:chosen=>openPicker('Ton tableau de suivi',P=>new P.DocsView(P.ViewId.SPREADSHEETS).setIncludeFolders(false).setQuery('Suivi Achat-revente'),chosen)};
 // ---- Drive requests -------------------------------------------------------
 const FILE_FIELDS='id,name,mimeType,size,parents,trashed,appProperties,sha256Checksum';

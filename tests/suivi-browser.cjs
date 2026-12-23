@@ -28,7 +28,7 @@ async function open({linked = true, session = true} = {}) {
   await p.addInitScript(([linked, session]) => {
     if (!localStorage.getItem('started')) {
       localStorage.setItem('started', '1'); localStorage.setItem('lucieDriveConfig', JSON.stringify({client: '123-test.apps.googleusercontent.com'}));
-      if (linked) localStorage.setItem('lucieSheet', JSON.stringify({id: 'essai', name: 'Suivi de test'}));
+      if (linked) localStorage.setItem('lucieSheet', JSON.stringify({id: 'essai', name: 'Mon tableau'}));
       if (session) {localStorage.setItem('lucieDriveAccount', 'a@example.com'); sessionStorage.setItem('lucieDriveSession', JSON.stringify({token: 'test-only', expires: Date.now() + 36e5, account: 'a@example.com'}));}
     }
     window.google = {accounts: {oauth2: {initTokenClient: o => ({requestAccessToken: () => {window.asked = (window.asked || 0) + 1; o.callback({access_token: 'test-only', expires_in: 3600});}})}}};
@@ -72,7 +72,7 @@ test('one article: facts, dates, link to its row, then back to the same place', 
   await page.waitForTimeout(100); const at = await page.evaluate(() => scrollY);
   await page.evaluate(() => [...document.querySelectorAll('.stockRow')].find(r => /Article 96$/.test(r.querySelector('.numtag').textContent)).querySelector('.queueOpen').click());
   const text = await page.innerText('#articlePanel'); for (const part of ['pull 96', '12 €', 'En ligne', 'depuis 5 jours', '3,00 €', '9,00 €', 'Brocante']) assert.ok(text.includes(part), part);
-  assert.match(await page.getAttribute('#articlePanel .action-bar a', 'href'), /spreadsheets\/d\/essai\/edit#gid=\d+&range=A104$/);
+  await page.getByRole('button', {name: 'Autres actions'}).click(); assert.match(await page.getAttribute('#sheet a', 'href'), /spreadsheets\/d\/essai\/edit#gid=\d+&range=A104$/); await page.getByRole('button', {name: 'Fermer'}).click();
   await page.getByRole('button', {name: 'Retour à la liste'}).click(); assert.equal(await page.evaluate(() => scrollY), at); assert.deepEqual(page.failures, []);
 });
 
