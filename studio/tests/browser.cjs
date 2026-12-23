@@ -153,7 +153,7 @@ async function reloadQueue(){
 await reloadQueue();
 await send('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});
 await reloadQueue();
-assert.equal(await ev("document.querySelector('.pill').textContent"),'v1.4.0');
+assert.equal(await ev("document.querySelector('.pill').textContent"),'v1.5.0');
 assert.deepEqual(await readStoredQueue(),beforeOffline);
 assert.equal(await ev("document.querySelectorAll('.queueRow[data-kind=sent]').length"),3);
 assert.equal(await selectedCount(),2);

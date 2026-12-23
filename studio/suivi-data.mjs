@@ -2,10 +2,11 @@
 export const RANGES=["'Ventes'!A8:AI2000","'À republier'!B2:F2","'Bilan mensuel'!A3:K19"];
 export const COLUMNS={
   n:'Numéro',draft:'Brouillon prêt',sold:'Vendu',cat:'Catégorie',brand:'Marque',name:'Article / lot',size:'Taille',cond:'État',bought:'Date d’achat',place:'Lieu d’achat',cost:'Coût d’achat (€)',
+  pay:'Paiement de l’achat',wallet:'Part solde Vinted (€)',card:'Part carte bancaire (€)',refund:'Montant remboursé (€)',refundAt:'Date de remboursement',
   price:'Prix annoncé (€)',first:'Date de mise en ligne',vinted:'En ligne sur Vinted',ebay:'En ligne sur eBay',site:'Plateforme de vente',soldAt:'Date de vente',sale:'Prix de vente (€)',lot:'N° de lot',
   paidAt:'Date d’encaissement',back:'Retour / annulation',net:'Net reçu (€)',profit:'Bénéfice (€)',status:'Statut',check:'Contrôle',onVinted:'Date publication Vinted',onEbay:'Date publication eBay',notes:'Notes / lien'
 };
-const DATES=['bought','first','soldAt','paidAt','onVinted','onEbay'],MONEY=['cost','price','sale','net','profit'],TICKS=['draft','sold','vinted','ebay'];
+const DATES=['bought','first','soldAt','paidAt','refundAt','onVinted','onEbay'],MONEY=['cost','wallet','card','price','sale','refund','net','profit'],TICKS=['draft','sold','vinted','ebay'];
 // One colour and one word per state, everywhere in the app.
 export const STATES={
   preparer:{label:'À préparer',kind:'grey',icon:'cam',from:'Acheté'},pret:{label:'Prêt à publier',kind:'blue',icon:'up',from:'Acheté'},ligne:{label:'En ligne',kind:'',icon:'tag',from:'En ligne'},
@@ -43,13 +44,32 @@ export function locate(sales){
 }
 export const FIRST_ROW=9;
 export const numberOf=(line,at)=>{const n=Number(words(line[at.n]));return Number.isSafeInteger(n)&&n>0?n:null};
+// Unreadable text stays visible as text, so that it is never silently replaced.
+export const readCell=(k,raw)=>{const v=cellValue(k,raw);return v===null&&!isTick(k)&&String(raw??'').trim()?String(raw).trim():v};
+export const same=(k,a,b)=>{a=readCell(k,a);b=readCell(k,b);return typeof a==='number'&&typeof b==='number'?Math.abs(a-b)<.005:a===b};
+export const rawOf=(line,at)=>Object.fromEntries(Object.keys(COLUMNS).map(k=>[k,line[at[k]]??'']));
+export function findLine(sales,at,n){
+  const lines=[];sales.slice(1).forEach((line,i)=>{if(numberOf(line,at)===n)lines.push({row:i+FIRST_ROW,line})});
+  if(!lines.length)return {refused:'Le n° '+n+' n’est plus dans le tableau.',absent:true};
+  if(lines.length>1)return {refused:'Le n° '+n+' est sur deux lignes du tableau. Corrige-le d’abord.'};
+  return {row:lines[0].row,raw:rawOf(lines[0].line,at)};
+}
+export function letters(i){let s='';for(i++;i>0;i=Math.floor((i-1)/26))s=String.fromCharCode(65+(i-1)%26)+s;return s}
+export const cents=v=>Math.round(v*100);
+// A total shared to the cent: the shares always add up to it. Without weights, equal shares.
+export function share(total,weights){
+  const all=cents(total),sum=weights.reduce((s,w)=>s+w,0),exact=weights.map(w=>all*(sum>0?w/sum:1/weights.length)),parts=exact.map(Math.floor);
+  const order=exact.map((x,i)=>[x-parts[i],i]).sort((a,b)=>b[0]-a[0]||a[1]-b[1]);
+  for(let left=all-parts.reduce((s,x)=>s+x,0),i=0;left>0;left--,i++)parts[order[i][1]]++;
+  return parts.map(x=>x/100);
+}
 export function onlineSince(r){const dates=[r.vinted&&r.onVinted,r.ebay&&r.onEbay].filter(Boolean);return dates.length?Math.min(...dates):r.first}
 export function parseStock(valueRanges){
   if(valueRanges?.length!==RANGES.length)throw Error('Lecture du tableau incomplète. Réessaie.');
   const [sales,delays,balance]=valueRanges.map(r=>r.values||[]),at=locate(sales);
-  const rows=[],seen=new Map();
+  const rows=[],seen=new Map();let top=0;
   sales.slice(1).forEach((line,i)=>{
-    const n=numberOf(line,at);
+    const n=numberOf(line,at);if(n>top)top=n;
     if(!n||!words(line[at.name]))return;
     const r={row:i+FIRST_ROW,n};
     for(const k of Object.keys(COLUMNS))if(k!=='n'){const value=cellValue(k,line[at[k]]);if(value!==null)r[k]=value}
@@ -60,7 +80,7 @@ export function parseStock(valueRanges){
     rows.push(r);
   });
   const limit=v=>amount(v)>=1?amount(v):14,line=delays[0]||[];
-  return {rows,delay:{vinted:limit(line[0]),ebay:limit(line[4])},balance:readBalance(balance)};
+  return {rows,top,delay:{vinted:limit(line[0]),ebay:limit(line[4])},balance:readBalance(balance)};
 }
 const MONTHS=['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'];
 export const monthName=i=>MONTHS[i];
@@ -112,4 +132,21 @@ export function tasks(stock,today=dayOf()){
     encaisser:{count:due.length,total:Math.round(due.reduce((s,r)=>s+(r.net??r.sale??0),0)*100)/100,oldest},
     retour:{count:back.length,numbers:back.map(r=>r.n)},pret:{count:of('pret').length},revoir:{count:of('revoir').length},completer:{count:of('completer').length}
   };
+}
+
+// ---- New numbers and records to complete ----
+export const topNumber=stock=>Math.max(stock.top||0,0,...stock.rows.map(r=>r.n));
+// Always after the last one, so that a missing number is never given to another article.
+export function freeNumber(stock,taken=[]){const used=new Set(taken);let n=Math.max(topNumber(stock),...taken.filter(x=>x<=topNumber(stock)+200))+1;while(used.has(n))n++;return n}
+export function badNumber(stock,n,taken=[]){
+  if(!Number.isSafeInteger(n)||n<1||n>999999)return 'Écris un numéro d’article.';
+  if(stock.rows.some(r=>r.n===n)||taken.includes(n))return 'Le n° '+n+' est déjà pris.';
+  return n<=topNumber(stock)?'Le n° '+n+' manque dans le tableau. Il ne doit pas être réutilisé.':'';
+}
+const FIELDS={'catégorie':['cat'],'marque':['brand'],'taille':['size'],'état':['cond'],'date d’achat':['bought'],'coût d’achat':['cost'],'prix annoncé':['price'],'date de mise en ligne':['first'],'prix de vente':['sale'],'plateforme de vente':['site'],'date de vente':['soldAt'],'répartition du paiement':['wallet','card'],'date vinted':['onVinted'],'date ebay':['onEbay']};
+// What « Contrôle » asks for: the fields the phone can fill, and what must be looked at in the sheet.
+export function missing(r){
+  const m=/^à vérifier\s*:\s*(.*)$/i.exec(r.check||''),out={fields:[],other:[]};
+  for(const label of m?m[1].split('·').map(title).filter(Boolean):[]){const f=FIELDS[label.toLowerCase()];if(f)out.fields.push({label,keys:f});else out.other.push(label)}
+  return out;
 }

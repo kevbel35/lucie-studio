@@ -3,7 +3,7 @@
   const UI=LucieUI;UI.installIcons();
   const settings=$('settingsPanel'),nav=document.querySelector('.studio-nav');
   // ---- Views: four tabs, settings behind the gear ----
-  const VIEWS={home:'homePanel',queue:'queuePanel',offers:'offersPanel',article:'articlePanel',settings:'settingsPanel'};
+  const VIEWS={home:'homePanel',queue:'queuePanel',offers:'offersPanel',article:'articlePanel',buy:'buyPanel',settings:'settingsPanel'};
   let view='home',before='home';
   window.studioNavigate=(next,advanced=null)=>{
     if(next==='settings'&&view!=='settings')before=view;
@@ -13,7 +13,7 @@
     const retouch=tools&&advanced===0;
     if(document.body.classList.contains('advanced-capture')!==retouch){document.body.classList.toggle('advanced-capture',retouch);renderPhotos()}
     document.body.dataset.view=next;
-    const tab=next==='article'?'queue':next;
+    const tab=next==='article'?'queue':next==='buy'?'home':next;
     for(const b of nav.querySelectorAll('button')){if(b.dataset.view===tab)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')}
     window.scrollTo(0,0);window.dispatchEvent(new CustomEvent('lucie-view',{detail:next}));window.homeHint?.();
   };

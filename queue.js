@@ -273,6 +273,8 @@ function articleHint(){
 }
 window.articleHint=articleHint;
 window.nextArticle=()=>jobs.length||recall('lucieLastNumber')?nextNumber():null;
+// Numbers already on this phone, and the last one used: a new purchase must not take them.
+window.phoneNumbers=()=>({photos:[...new Set([...jobs.map(j=>j.n),photos.length?number():0].filter(Boolean))],last:Number(recall('lucieLastNumber'))||0});
 window.showArticles=kind=>{filter=kind;search='';q('queueSearch').value='';syncFilter()};
 window.addEventListener('lucie-suivi',e=>{follow=e.detail||{};if(store&&!working)render()});
 // Once its Drive folder is reserved, a request keeps its number: the folder already carries it.
