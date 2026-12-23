@@ -199,7 +199,7 @@ function separateRows(rows){
   return out;
 }
 // ---- One card per article -------------------------------------------------
-const FOLLOW={pret:['','Prêt à publier','check'],ligne:['','En ligne','tag'],vendu:['grey','Vendu','check']};
+const FOLLOW={pret:['blue','Prêt à publier','up'],ligne:['','En ligne','tag'],vendu:['grey','Vendu','check']};
 let follow={};
 const followOf=j=>j.link&&follow[j.n]?.at>=Date.parse(j.createdAt)-864e5?follow[j.n].state:null;
 function statusOf(j){return j.link?(j.error?'Envoyé · à vérifier':'Envoyé'):j.error?'À reprendre':j.remote?'Envoi commencé':'En attente'}
@@ -405,7 +405,7 @@ function renderDrive(){
   q('driveSwitch').hidden=q('driveDisconnect').hidden=!connected&&!known;
   for(const id of ['driveSwitch','driveDisconnect','driveConnect','drivePick'])q(id).disabled=!!transfer;
   q('driveFolder').textContent='Dossier d’envoi : '+(folderName||(cfg().parent?'dossier indiqué dans les réglages techniques':'Mon Drive'))+'.';
-  syncFilter();
+  syncFilter();window.googleChanged?.();
 }
 function endSession(){token='';expires=0;keepSession();renderDrive()}
 async function connect(change=false){
@@ -436,23 +436,37 @@ function loadPicker(){
     document.head.append(script);
   });
 }
-async function pickFolder(){
+async function openPicker(title,viewOf,chosen){
   if(!sessionValid())await connect();
   await loadPicker();
-  const {client,key}=cfg(),P=google.picker;
-  const view=new P.DocsView(P.ViewId.FOLDERS).setIncludeFolders(true).setSelectFolderEnabled(true).setMimeTypes('application/vnd.google-apps.folder');
-  // The app id (project number) is what lets drive.file reach the chosen folder.
-  const builder=new P.PickerBuilder().addView(view).setOAuthToken(token).setAppId(client.split('-')[0]).setOrigin(location.origin).setLocale('fr').setTitle('Dossier de réception des photos')
-    .setCallback(data=>{
-      if(data.action!==P.Action.PICKED)return;
-      const folder=data.docs?.[0];if(!folder?.id)return;
-      q('driveParent').value=folder.id;folderName=folder.name||'';
-      try{configSave();toast('Dossier choisi : '+(folder.name||folder.id)+'.')}catch{toast('Réglages non sauvegardés.',true)}
-      renderDrive();
-    });
+  const {client,key}=cfg(),P=google.picker,view=viewOf(P);
+  // The app id (project number) is what lets drive.file reach the chosen folder or sheet.
+  const builder=new P.PickerBuilder().addView(view).setOAuthToken(token).setAppId(client.split('-')[0]).setOrigin(location.origin).setLocale('fr').setTitle(title)
+    .setCallback(data=>{if(data.action===P.Action.PICKED&&data.docs?.[0]?.id)chosen(data.docs[0])});
   if(key)builder.setDeveloperKey(key);
   builder.build().setVisible(true);
 }
+const pickFolder=()=>openPicker('Dossier de réception des photos',P=>new P.DocsView(P.ViewId.FOLDERS).setIncludeFolders(true).setSelectFolderEnabled(true).setMimeTypes('application/vnd.google-apps.folder'),folder=>{
+  q('driveParent').value=folder.id;folderName=folder.name||'';
+  try{configSave();toast('Dossier choisi : '+(folder.name||folder.id)+'.')}catch{toast('Réglages non sauvegardés.',true)}
+  renderDrive();
+});
+// ---- Tracking sheet: this window's Google session, for reading only -------
+async function readSheet(path){
+  if(!sessionValid())throw Object.assign(Error('Reconnecte Google pour relire ton tableau.'),{session:true});
+  let r;
+  try{r=await fetch('https://sheets.googleapis.com/v4/spreadsheets/'+path,{headers:{Authorization:'Bearer '+token},signal:typeof AbortSignal.timeout==='function'?AbortSignal.timeout(30000):undefined})}
+  catch{throw Object.assign(Error('Pas de réseau : le tableau n’a pas pu être relu.'),{network:true})}
+  if(r.ok)return r.json();
+  if(r.status===401){endSession();throw Object.assign(Error('Reconnecte Google pour relire ton tableau.'),{session:true})}
+  let detail='';try{detail=JSON.stringify((await r.json()).error||'')}catch{}
+  if(r.status===403&&/SERVICE_DISABLED|has not been used|is disabled/.test(detail))throw Object.assign(Error('Google Sheets API n’est pas activée dans ton projet Google.'),{disabled:true});
+  if(r.status===403||r.status===404)throw Object.assign(Error('Lucie n’a pas accès à ce tableau. Choisis-le à nouveau.'),{access:true});
+  if(r.status===400)throw Error('Onglet introuvable : Lucie lit Ventes, À republier et Bilan mensuel.');
+  throw Error(r.status===429?'Google demande de patienter une minute avant de relire le tableau.':'Google n’a pas pu lire le tableau (erreur '+r.status+').');
+}
+window.lucieGoogle={valid:sessionValid,known:()=>!!account,expires:()=>expires,connect:()=>connect(),readSheet,project:()=>cfg().client.split('-')[0],folder:()=>folderName,
+  pickSheet:chosen=>openPicker('Ton tableau de suivi',P=>new P.DocsView(P.ViewId.SPREADSHEETS).setIncludeFolders(false).setQuery('Suivi Achat-revente'),chosen)};
 // ---- Drive requests -------------------------------------------------------
 const FILE_FIELDS='id,name,mimeType,size,parents,trashed,appProperties,sha256Checksum';
 async function driveError(r){
@@ -813,6 +827,23 @@ async function removeJobs(ids,sentOnly=false){
   }
   await run(()=>removeLocal(sentOnly?[...verified]:list.map(j=>j.id),verified,reason,sentOnly?sent.length-verified.size:0));
 }
+// A sent article leaves its small cover behind: the stock list still shows it once the originals are gone.
+let thumbKeys=null;
+const loadThumbKeys=()=>thumbKeys||=ready.then(()=>transaction('readonly',(s,result)=>{const r=s.getAllKeys(IDBKeyRange.bound('thumb:','thumb;'));r.onsuccess=()=>result(new Set(r.result))}));
+async function keepThumbs(list){
+  const covers=[];
+  for(const j of list){const blob=j.data.photos[0]?.blob;if(j.stored&&blob)covers.push(['thumb:'+j.n,await blob.arrayBuffer()])}
+  if(!covers.length)return;
+  await transaction('readwrite',s=>{for(const [key,bytes] of covers)s.put(bytes,key)});
+  const known=await loadThumbKeys();for(const [key] of covers)known.add(key);
+}
+window.articleThumb=async n=>{
+  await ready;
+  const own=jobs.findLast?.(j=>j.n===n&&j.stored&&j.data.photos[0]?.blob);if(own)return own.data.photos[0].blob;
+  if(!(await loadThumbKeys()).has('thumb:'+n))return null;
+  const bytes=await transaction('readonly',(s,result)=>{const r=s.get('thumb:'+n);r.onsuccess=()=>result(r.result)});
+  return bytes?new Blob([bytes],{type:'image/jpeg'}):null;
+};
 async function removeLocal(ids,verified,reason,kept){
   const chosen=jobs.filter(j=>ids.includes(j.id)&&!transfer?.ids.has(j.id));
   if(!chosen.length){toast(kept?'Rien n’a été supprimé. '+reason:'Aucune demande à supprimer.',!!kept);return}
@@ -821,6 +852,7 @@ async function removeLocal(ids,verified,reason,kept){
     +(pending?pending+' non envoyée(s) : leurs photos locales seront perdues. ':'')
     +(doubtful?doubtful+' envoyée(s) mais non vérifiée(s) dans Drive ('+reason+') : leurs photos locales pourraient être les seules copies. ':'')
     +(kept?kept+' envoi(s) non vérifié(s) sont conservés. ':'')+'Les fichiers Drive restent intacts.'))return;
+  await keepThumbs(chosen.filter(j=>j.link)).catch(()=>{});
   jobs=jobs.filter(j=>!chosen.includes(j));
   for(const key of thumbCache.keys())if(chosen.some(j=>key.startsWith(j.id+':')))thumbCache.delete(key);
   await save(true,null,chosen);
@@ -831,7 +863,7 @@ for(const el of q('queueFilters').querySelectorAll('[data-filter]'))el.onclick=(
 q('queueSearch').addEventListener('input',()=>{search=q('queueSearch').value.replace(/\D/g,'').replace(/^0+/,'');syncFilter()});
 q('queueAdd').onclick=()=>run(()=>enqueue(false));q('queueNext').onclick=()=>run(()=>enqueue(true));q('batchZip').onclick=()=>run(exportBatch);q('batchShare').onclick=()=>run(shareBatch);q('batchPrompt').onclick=()=>run(()=>copy(promptFor(selected())));q('driveUpload').onclick=async()=>{try{if(!sessionValid())await connect()}catch(e){toast(e.message,true);return}withTransfer(()=>upload())};
 q('transferPause').onclick=togglePause;q('transferClose').onclick=()=>{q('transferCard').hidden=true};
-q('queueMore').onclick=()=>q('queueMenu').showModal();
+q('queueMore').onclick=()=>{if(!window.stockMenu?.())q('queueMenu').showModal()};
 function setSelecting(on){selecting=on;document.body.classList.toggle('selecting',on);if(on)selectJobs(false);else syncFilter()}
 q('selectMode').onclick=()=>setSelecting(!selecting);q('selectDone').onclick=()=>setSelecting(false);
 q('searchToggle').onclick=()=>{const box=q('queueSearch'),on=box.hidden;box.hidden=!on;q('searchToggle').setAttribute('aria-expanded',String(on));if(on)box.focus();else if(search){box.value='';search='';syncFilter()}};

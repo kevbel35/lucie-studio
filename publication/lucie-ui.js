@@ -29,7 +29,9 @@
     close:'<path d="M6 6l12 12M18 6L6 18"/>',
     edit:'<path d="M5 19l1-4L16 5l3 3L9 18z"/>',
     drive:'<path d="M9 4h6l6 11-3 5H6l-3-5z"/><path d="M9 4l6 11h6M15 4L6 20M3 15h12"/>',
-    copy:'<rect x="8" y="8" width="11" height="12" rx="2"/><path d="M5 16V6a2 2 0 0 1 2-2h8"/>'
+    copy:'<rect x="8" y="8" width="11" height="12" rx="2"/><path d="M5 16V6a2 2 0 0 1 2-2h8"/>',
+    euro:'<path d="M17 6.500a7 7 0 1 0 0 11M4 10.500h9M4 13.500h8"/>',
+    sheet:'<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 10h16M4 15h16M10 4v16"/>'
   };
   const NS='http://www.w3.org/2000/svg';
   // Dessins fixes ci-dessus, jamais construits à partir du contenu d’un article.
