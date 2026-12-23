@@ -12,7 +12,7 @@ const nameOf=r=>{const s=[r.brand,r.name].filter(Boolean).join(' · ');return s[
 let sheet=read(KEYS.sheet),base=sheet?read(KEYS.stock):null,stock=null,version=0,reading=false,problem=null,pc={paired:false,pc:'Pas relié'};
 if(!Array.isArray(base?.rows))base=null;
 G.readRanges=(id,ranges=RANGES)=>G.readSheet(encodeURIComponent(id)+'/values:batchGet?'+new URLSearchParams([...ranges.map(r=>['ranges',r]),['valueRenderOption','UNFORMATTED_VALUE'],['dateTimeRenderOption','SERIAL_NUMBER']]));
-const gestures=createGestures({G,sheet:()=>sheet,stock:()=>stock,euros,shortDate,nameOf,read,write,changed:()=>{stock=gestures.apply(base);show()},received:(ranges,id)=>{if(id===sheet?.id)keep(ranges)}});
+const gestures=createGestures({G,sheet:()=>sheet,stock:()=>stock,euros,shortDate,nameOf,read,write,photograph:n=>photograph(n),changed:()=>{stock=gestures.apply(base);show()},received:(ranges,id)=>{if(id===sheet?.id)keep(ranges)}});
 stock=gestures.apply(base);
 // « base » is what the sheet said, « stock » adds what still waits on this phone.
 function keep(ranges){
@@ -106,7 +106,8 @@ function drawList(){
   const chosen=SORTS.find(([k])=>k===sort);
   $('stockCount').textContent=found.length?(query||chosen?plural(found.length,'article')+(chosen?' · '+chosen[1].toLowerCase():''):''):query?'Aucun article ne correspond à « '+query.trim()+' ».':'Aucun article dans cette liste.';
   $('stockCount').hidden=!$('stockCount').textContent;
-  const due=list==='encaisser'&&!query?found.filter(gestures.cashable):[];$('stockCash').hidden=due.length<2;$('stockCash').onclick=()=>gestures.cash(due);
+  const due=list==='encaisser'&&!query?found.filter(gestures.cashable):[],holes=list==='completer'&&!query?found.filter(gestures.fixable):[];
+  $('stockCash').hidden=due.length<2&&!holes.length;$('stockCash').textContent=holes.length?'Compléter une fiche après l’autre':'Encaisser plusieurs ventes';$('stockCash').onclick=()=>holes.length?gestures.complete(holes):gestures.cash(due);
   // One screen answers the tap at once, the next cards follow after it is painted.
   if(limit===FIRST&&found.length>FIRST)requestAnimationFrame(()=>setTimeout(()=>{if(limit===FIRST){limit=STEP;drawList()}}));
 }
@@ -135,7 +136,7 @@ window.stockMenu=()=>{
 const showPhotos=window.showArticles;window.showArticles=kind=>{showPhotos(kind);if(stock)select('photos')};
 
 // ---- One article ----
-const sheetLink=r=>'https://docs.google.com/spreadsheets/d/'+encodeURIComponent(sheet.id)+'/edit'+(r?'#gid=708878175&range=A'+r.row:'');
+const sheetLink=r=>'https://docs.google.com/spreadsheets/d/'+encodeURIComponent(sheet.id)+'/edit'+(r?.row?'#gid=708878175&range=A'+r.row:'');
 let opened=null,backTo=0,from='queue';
 window.openStockArticle=n=>{const r=stock?.rows.find(x=>x.n===n);if(r)openArticle(r);else toast('Le n° '+n+' n’est plus dans le tableau.',true)};
 function openArticle(r){backTo=window.scrollY;from='queue';opened={row:r.row,n:r.n};drawArticle();studioNavigate('article')}
@@ -159,6 +160,7 @@ function drawArticle(){
   fact('Coût d’achat',r.cost!==undefined?euros(r.cost,true):null);
   if(r.sale!==undefined&&r.price!==undefined&&r.price!==r.sale)fact('Prix annoncé',euros(r.price,true));
   fact(r.sale!==undefined?'Bénéfice':'Bénéfice prévu',profit===null?null:euros(profit,true),profit<0?'warn':'');
+  if(r.refund)fact('Remboursé',euros(r.refund,true),'warn');
   fact('Taille',r.size);fact('État',r.cond);fact('Catégorie',r.cat);fact('Acheté à',r.place);fact('Vendu sur',r.site);fact('Lot',r.lot);fact('Notes',r.notes);
   const bar=node('div','action-bar'),action=(text,icon,run)=>{const b=node('button','btn primary');b.type='button';b.append(UI.icon(icon),node('span','',text));b.onclick=run;return b},next=gestures.mainAction(r),others=gestures.others(r);
   if(r.state==='preparer')bar.append(action('Photographier','cam',()=>photograph(r.n)));
@@ -186,7 +188,7 @@ window.showStockHint=()=>{
 const rowOf=key=>document.querySelector('[data-stock='+key+'],[data-home='+key+']');
 window.homeStock=()=>{
   const on=!!stock;
-  $('homeMoney').hidden=$('homeTitle').hidden=!on;document.querySelector('[data-home=today]').hidden=on;document.querySelector('.home-links').hidden=on;$('homeSheet').hidden=!!sheet;$('homeSync').hidden=!sheet;$('homeCalm').hidden=true;
+  $('homeMoney').hidden=$('homeTitle').hidden=!on;document.querySelector('[data-home=today]').hidden=on;document.querySelector('.home-links').hidden=on;$('homeSheet').hidden=!!sheet;$('homeNote').hidden=!on;$('homeSync').hidden=!sheet;$('homeCalm').hidden=true;
   if(sheet)drawSync();
   if(!on){for(const el of document.querySelectorAll('[data-stock]'))el.hidden=true;document.querySelector('[data-home=todo]').hidden=document.querySelector('[data-home=offers]').hidden=false;return}
   const month=monthTotals(stock),now=new Date(),t=tasks(stock);
@@ -212,6 +214,7 @@ function drawSync(){
 }
 for(const b of document.querySelectorAll('[data-stock]'))b.onclick=()=>{select(b.dataset.stock,false);studioNavigate('queue')};
 $('homeSync').onclick=()=>{if(gestures.pending().some(o=>o.state!=='attente')||problem?.access||problem?.disabled)studioNavigate('settings');else reload()};
+$('homeNote').onclick=gestures.menu;
 $('homeSheet').onclick=()=>studioNavigate('settings');
 
 // ---- Connections: one line each, with the button that repairs it ----
@@ -229,14 +232,14 @@ function drawLinks(){
     line('pc','PC',pc.pc==='Pas relié'?'Pas relié':'PC '+pc.pc.toLowerCase(),pc.reachable===true,pc.paired?'Voir':'Relier',()=>studioNavigate('offers')));
   const help=$('linkHelp');help.replaceChildren();
   const link=(text,api)=>{const a=node('a','',text);a.href='https://console.cloud.google.com/apis/library/'+api+'.googleapis.com'+(/^\d+$/.test(G.project())?'?project='+G.project():'');a.target='_blank';a.rel='noopener';return a};
-  if(!sheet||problem?.disabled)help.append('Lucie ne remplit ce tableau que lorsque tu notes une vente, un encaissement, une mise en ligne ou un prix. Si Google refuse, active une seule fois ',link('Google Picker API','picker'),' et ',link('Google Sheets API','sheets'),'.');
+  if(!sheet||problem?.disabled)help.append('Lucie ne remplit ce tableau que lorsque tu notes une vente, un encaissement, un achat, une dépense ou un retour. Si Google refuse, active une seule fois ',link('Google Picker API','picker'),' et ',link('Google Sheets API','sheets'),'.');
   else{
     const change=node('button','btn quiet small','Changer de tableau'),clear=node('button','btn quiet small danger','Effacer la copie');change.type=clear.type='button';change.onclick=choose;clear.onclick=forget;help.append(change,clear);
   }
 }
 
 // ---- One place that redraws what is on screen ----
-function show(){window.homeHint?.();drawArticles();if(!$('articlePanel').hidden)drawArticle();drawLinks();if(!$('settingsPanel').hidden)gestures.drawHistory($('gestureLog'));window.showStockHint()}
+function show(){window.homeHint?.();drawArticles();if(!$('articlePanel').hidden)drawArticle();drawLinks();gestures.drawBuy();if(!$('settingsPanel').hidden)gestures.drawHistory($('gestureLog'));window.showStockHint()}
 let wasValid=G.valid();
 window.googleChanged=()=>{const now=G.valid();if(now&&!wasValid)refreshIfOld();wasValid=now;show()};
 window.addEventListener('lucie-offers',e=>{pc=e.detail;drawLinks()});

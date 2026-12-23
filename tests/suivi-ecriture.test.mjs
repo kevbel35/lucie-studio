@@ -10,7 +10,7 @@ function phone(rows) {
   const p = {sheet: fakeSheet(rows), saved: '[]', calls: [], fail: () => null, received: 0};
   const pass = async (name, run) => {p.calls.push(name); const f = p.fail(name, p.calls.length); if (f === 'before') throw Object.assign(Error('réseau'), {network: true}); const out = run(); if (f === 'after') throw Object.assign(Error('réseau'), {network: true}); if (f instanceof Error) throw f; return out;};
   p.open = () => createQueue({load: () => JSON.parse(p.saved), save: list => {if (p.full) return false; p.saved = JSON.stringify(list); return true;},
-    readSheet: (id, ranges) => pass('read', () => ranges ? [{values: structuredClone(p.sheet.lines)}] : all(p.sheet)), writeSheet: (id, data) => pass('write', () => p.sheet.write(data)), received: () => {p.received++;}});
+    readSheet: (id, ranges) => pass('read', () => ranges ? p.sheet.read(ranges) : all(p.sheet)), writeSheet: (id, data) => pass('write', () => p.sheet.write(data)), received: () => {p.received++;}});
   p.queue = p.open(); p.row = n => parseStock(all(p.sheet)).rows.find(r => r.n === n);
   p.note = (kind, n, values) => {const op = gesture(kind, p.row(n), values, {sheet: 's'}); p.queue.add([op]); return op;};
   return p;
