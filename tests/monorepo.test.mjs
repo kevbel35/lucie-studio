@@ -24,7 +24,7 @@ test('extension artifact is standalone with unchanged MV3 identity, permissions 
   assert.deepEqual(fs.readdirSync(path.join(ROOT, 'dist/publication')).sort(), [...PUBLICATION_FILES].sort());
   for (const file of PUBLICATION_RUNTIME) assert.deepEqual(read('dist/publication/' + file), read('publication/' + file));
   const manifest = JSON.parse(read('dist/publication/manifest.json'));
-  assert.equal(manifest.version, '1.2.0'); assert.equal(manifest.manifest_version, 3);
+  assert.equal(manifest.version, '1.3.0'); assert.equal(manifest.manifest_version, 3);
   assert.equal(manifest.key, undefined); assert.equal(manifest.background.service_worker, 'background.js');
   assert.equal(manifest.side_panel.default_path, 'atelier.html'); assert.equal(manifest.minimum_chrome_version, '120');
   assert.deepEqual(manifest.permissions, ['scripting', 'identity', 'storage', 'sidePanel']);

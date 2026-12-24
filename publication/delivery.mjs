@@ -7,8 +7,8 @@ export const offerURL=({buyer,item})=>'https://www.vinted.fr/inbox/want_it?'+new
 // Le suivi a pu changer depuis la validation.
 export function checkArticle(entry,row,{sheetAt,now=Date.now()}){
  const gate=articleGate(row,{sheetAt,now});if(gate.state!=='ok')return gate.reason;
- if(row.price!==entry.shown)return 'Le prix a changé dans ton suivi depuis cette offre.';
- const minimum=floorPrice(row);if(!minimum.ok)return minimum.reason;
+ // Le minimum se calcule sur le prix lu sur Vinted ; `checkConversation` vérifie qu’il y est toujours affiché.
+ const minimum=floorPrice({...row,price:entry.shown});if(!minimum.ok)return minimum.reason;
  return entry.price<minimum.floor?'L’offre est passée sous ton minimum.':'';
 }
 // Une offre à un favori ouvre la discussion : au moindre échange déjà présent, Kevin reprend la main.
@@ -18,7 +18,7 @@ export function checkConversation(entry,raw){
  if(c.item!==entry.item)return 'Vinted a ouvert la conversation d’une autre annonce.';
  if(raw.events.length)return 'Une discussion existe déjà avec cette personne : à voir toi-même.';
  const price=amount(raw.price);
- return price===entry.shown?'':`Le prix affiché sur Vinted (${raw.price||'illisible'}) n’est pas celui de ton suivi.`;
+ return price===entry.shown?'':`Le prix affiché sur Vinted (${raw.price||'illisible'}) n’est pas celui de cette offre. Relance « Lire mes favoris » : elle sera recalculée.`;
 }
 const delivered=(entry,raw)=>raw.events.some(e=>e.type==='offer'&&e.from==='kevin'&&amount(e.price)===entry.price);
 
