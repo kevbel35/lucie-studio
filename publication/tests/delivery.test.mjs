@@ -6,7 +6,7 @@ import {createSendLog} from '../send-log.mjs';
 const NOW=new Date(2026,11,22,14).getTime(),H=36e5,TIME='22/12/2026 14:00:00';
 const row={number:'69',name:'Schott — parka',price:40,cost:15,vinted:true,ebay:false,sold:false,reason:'',check:''};
 const memoryLog=()=>{const map=new Map();return createSendLog({transact:async fn=>fn({get:k=>map.get(k),all:()=>[...map.values()],put:e=>map.set(e.key,e),remove:k=>map.delete(k)})});};
-const prepare=(log,now=NOW)=>prepareFavourites({favourites:[{buyer:'42',item:'501',title:'Parka',at:now-2*H}],links:{501:'69'},rows:[row],sheetAt:now,log,now});
+const prepare=(log,now=NOW)=>prepareFavourites({favourites:[{buyer:'42',item:'501',title:'Parka',at:now-2*H}],links:{501:'69'},prices:{501:40},rows:[row],sheetAt:now,log,now});
 async function approved(){const log=memoryLog();await prepare(log);const [e]=await log.list();assert.equal((await log.approve(e.key,{price:36,text:e.text,by:'kevin'},NOW)).ok,true);return {log,entry:(await log.list())[0]};}
 const blank=(extra={})=>({id:'c1',buyerHref:'/member/42',itemHref:'/items/501',price:'40,00 €',events:[],...extra});
 const mine={type:'offer',from:'kevin',price:'36,00 €',listed:'40,00 €',status:'',open:false,time:TIME};
@@ -36,7 +36,7 @@ test('envoi : « Tout arrêter » pendant la préparation bloque le clic',async(
 });
 test('envoi : le suivi est relu avant d’ouvrir Vinted',async()=>{
  const {entry}=await approved(),check=(extra,sheetAt=NOW)=>checkArticle(entry,extra&&{...row,...extra},{sheetAt,now:NOW});
- assert.equal(check({}),'');assert.match(check({sold:true}),/vendu/);assert.match(check(null),/absent/);assert.match(check({price:45}),/prix a changé/);assert.match(check({cost:35}),/minimum/);assert.match(check({},NOW-2*H),/ancien/);
+ assert.equal(check({}),'');assert.match(check({sold:true}),/vendu/);assert.match(check(null),/absent/);assert.equal(check({price:45}),'');assert.match(check({cost:35}),/minimum/);assert.match(check({},NOW-2*H),/ancien/);
  assert.equal(offerURL(entry),'https://www.vinted.fr/inbox/want_it?receiver_id=42&item_id=501');assert.equal(checkConversation(entry,blank()),'');
 });
 test('envoi : un accord expiré peut être préparé à nouveau, un envoi jamais',async()=>{

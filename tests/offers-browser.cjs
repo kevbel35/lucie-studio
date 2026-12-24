@@ -8,13 +8,15 @@ const DB='https://lucie-test-default-rtdb.europe-west1.firebasedatabase.app',KEY
 let browser;const servers=[];
 (async()=>{
   const phoneHost=await serve('/lucie-studio/',path.join(root,'dist/pages')),pcHost=await serve('/',path.join(root,'dist/publication'));servers.push(phoneHost.server,pcHost.server);
-  const tree={},requests=[],errors=[];let offline=false,refuseFollow=true,oldRules=true,rules11=true,hold=false;
+  const tree={},requests=[],errors=[];let offline=false,refuseFollow=true,oldRules=true,rules11=true,hold=false;const prices={502:'30,00'};
   const relay=async route=>{
     const request=route.request(),url=new URL(request.url()),method=request.method(),headers={'access-control-allow-origin':'*','access-control-allow-methods':'GET, PUT, DELETE, POST','access-control-allow-headers':'*'};
     const reply=(status,value)=>route.fulfill({status,headers,contentType:'application/json',body:JSON.stringify(value)});
     if([phoneHost.origin,pcHost.origin].includes(url.origin))return route.continue();
     if(method==='OPTIONS')return route.fulfill({status:204,headers});
     if(offline)return route.abort();
+    const listing=url.host==='www.vinted.fr'&&url.pathname.match(/^\/items\/(\d+)$/);
+    if(listing)return route.fulfill({contentType:'text/html',body:fs.readFileSync(path.join(__dirname,'helpers/vinted-listing.html'),'utf8').replace('__PRICE__',prices[listing[1]]||'40,00')});
     if(url.host==='www.vinted.fr')return route.fulfill({contentType:'text/html',body:fs.readFileSync(path.join(__dirname,'helpers/vinted-conversation.html'),'utf8')});
     if(url.host==='identitytoolkit.googleapis.com'){const d=request.postDataJSON();return d.password==='bon'?reply(200,{idToken:'jeton',refreshToken:'suite',expiresIn:'3600',localId:'kevin'}):reply(400,{});}
     if(url.host==='securetoken.googleapis.com')return reply(200,{id_token:'jeton',refresh_token:'suite',expires_in:'3600',user_id:'kevin'});
@@ -40,18 +42,22 @@ let browser;const servers=[];
   let vinted=null;const vintedErrors=[];
   await pc.exposeFunction('vintedOpen',async url=>{vinted=await pcContext.newPage();vinted.on('pageerror',e=>vintedErrors.push(e.message));await vinted.goto(url);});
   await pc.exposeFunction('vintedRun',async({files,source,args})=>{if(files){for(const f of files)await vinted.addScriptTag({path:path.join(root,'dist/publication',f)});return null;}return vinted.evaluate(([s,a])=>(0,eval)('('+s+')')(...a),[source,args||[]]);});
+  let listingPage=null;
+  await pc.exposeFunction('listingOpen',async url=>{listingPage=await pcContext.newPage();await listingPage.goto(url);});
+  await pc.exposeFunction('listingClose',async()=>{await listingPage.close();listingPage=null;});
+  await pc.exposeFunction('listingRun',async({files,source,args})=>{if(files){for(const f of files)await listingPage.addScriptTag({path:path.join(root,'dist/publication',f)});return null;}return listingPage.evaluate(([s,a])=>(0,eval)('('+s+')')(...a),[source,args||[]]);});
   await pc.addInitScript(()=>{
     const store=JSON.parse(sessionStorage.getItem('store')||'{}'),keep=()=>sessionStorage.setItem('store',JSON.stringify(store));
     // The panel talks to the relay every 20 s: every 2 s here, the test waits for it many times.
     const later=window.setTimeout;window.setTimeout=(f,ms,...rest)=>later(f,ms===2e4?2e3:ms,...rest);
-    window.store=store;window.favs=[];window.opened=[];window.closings=0;
+    window.store=store;window.favs=[];window.opened=[];window.listings=[];window.closings=0;
     const stamp=ms=>{const d=new Date(ms),p=n=>String(n).padStart(2,'0');return `${p(d.getDate())}/${p(d.getMonth()+1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;};
     const fav=(buyer,item,title)=>({href:`/inbox/want_it?receiver_id=${buyer}&item_id=${item}`,text:`${buyer==='4242'?'camille':'lou_'+buyer.slice(2)} a ajouté ton article ${title} à ses favoris.`,time:stamp(Date.now()-2*36e5)});
     window.chrome={
       storage:{local:{get:async keys=>Object.fromEntries((typeof keys==='string'?[keys]:keys).map(k=>[k,store[k]])),set:async values=>{Object.assign(store,values);keep();},remove:async keys=>{for(const k of [].concat(keys))delete store[k];keep();}}},
       identity:{getRedirectURL:()=>'https://test.chromiumapp.org/',launchWebAuthFlow:async({url})=>{const u=new URL(url);return 'https://test.chromiumapp.org/#access_token=test&expires_in=3600&token_type=Bearer&state='+u.searchParams.get('state')+'&scope='+encodeURIComponent(u.searchParams.get('scope'));}},
-      tabs:{query:async()=>[],onActivated:{addListener(){}},onUpdated:{addListener(){}},onRemoved:{addListener(){}},create:async o=>{opened.push(o.url);if(o.url.includes('want_it')){await vintedOpen(o.url);return {id:10};}return {id:9};},remove:async()=>{closings++;}},
-      scripting:{executeScript:async o=>o.target.tabId===10?[{result:await vintedRun({files:o.files,source:o.func?.toString(),args:o.args})}]:o.files?[{}]:[{result:{ok:true,data:[fav('4242','501','Parka Schott bleue'),fav('4343','502','Jean Levis brut'),...favs.map(f=>fav(...f))]}}]}
+      tabs:{query:async()=>[],onActivated:{addListener(){}},onUpdated:{addListener(){}},onRemoved:{addListener(){}},create:async o=>{if(/\/items\//.test(o.url)){listings.push(o.url.split('/').at(-1));await listingOpen(o.url);return {id:11};}opened.push(o.url);if(o.url.includes('want_it')){await vintedOpen(o.url);return {id:10};}return {id:9};},remove:async id=>{if(id===11)return listingClose();closings++;}},
+      scripting:{executeScript:async o=>o.target.tabId===11?[{result:await listingRun({files:o.files,source:o.func?.toString(),args:o.args})}]:o.target.tabId===10?[{result:await vintedRun({files:o.files,source:o.func?.toString(),args:o.args})}]:o.files?[{}]:[{result:{ok:true,data:[fav('4242','501','Parka Schott bleue'),fav('4343','502','Jean Levis brut'),...favs.map(f=>fav(...f))]}}]}
     };
     const real=window.fetch,H=['Numéro','Marque','Article / lot','Coût d’achat (€)','Brouillon prêt','Prix annoncé (€)','Date de mise en ligne','En ligne sur Vinted','En ligne sur eBay','Vendu','Date de vente','Prix de vente (€)','Date d’encaissement','Retour / annulation','Montant remboursé (€)','Date de remboursement','Contrôle','Date publication Vinted'];
     const line=(n,brand,name)=>[n,brand,name,15,true,40,46300,true,false,false,'','','','','','','',46300];
@@ -72,6 +78,10 @@ let browser;const servers=[];
     await row.locator('select').selectOption(number);await row.locator('button').click();await status(new RegExp('reliée à l’article #'+number));await free();
   }
   assert.equal(await pc.locator('#messageList li').count(),2);assert.match(await pc.locator('#messageList').textContent(),/36\s€40\s€Il te reste 21\s€/);
+  // Le prix vient de l’annonce Vinted, lue une fois ; le tableau dit 40 € pour les deux articles.
+  assert.deepEqual(await pc.evaluate(()=>listings),['501','502']);assert.match(await pc.locator('#messageList li',{hasText:'Levis'}).textContent(),/27\s€30\s€Il te reste 12\s€.*Prix Vinted : 30\s€\. Ton tableau indique 40\s€/);
+  prices['502']='35,00';await pc.locator('#messageRead').click();await status(/1 offre\(s\) recalculée/);await free();assert.match(await pc.locator('#messageList li',{hasText:'Levis'}).textContent(),/32\s€35\s€/);
+  assert.equal(await pc.evaluate(()=>closings),2);await pc.evaluate(()=>{opened.splice(1);closings=1;});
   // Liaison du PC : mauvais mot de passe, puis le bon ; il n’est jamais gardé.
   await pc.locator('#offersLink').click();
   const join=async password=>{await pc.locator('#relayURL').fill(DB+'/');await pc.locator('#relayKey').fill(KEY);await pc.locator('#relayMail').fill('test@example.com');await pc.locator('#relayPassword').fill(password);await pc.locator('#relayConnect').click();};

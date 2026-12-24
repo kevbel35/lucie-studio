@@ -43,6 +43,8 @@ export function createSendLog(store,options={}){
    const key=sendKey(data),known=tx.get(key);if(known&&!lapsed(known,now,settings))return {ok:false,reason:'Déjà dans le journal.',entry:known};
    const entry={...data,key,price:data.price??null,state:'prepared',createdAt:now};tx.put(entry);return {ok:true,entry};
   }),
+  // Le prix Vinted a changé avant l’envoi : l’offre repart « à valider », tout accord précédent tombe. Sans nouvelle offre possible, elle expire.
+  revise:(key,offer,now=Date.now())=>change(key,['prepared','approved'],(tx,e)=>{const {approvedAt,approvedBy,message,...rest}=e;tx.put(offer?{...rest,...offer,state:'prepared',createdAt:now}:{...rest,state:'expired'});return {ok:true};}),
   // L’accord porte sur un prix et un texte précis. Les favoris et les lots exigent celui de Kevin.
   approve:(key,{price=null,text,by,message=null},now=Date.now())=>change(key,['prepared'],(tx,e)=>{
    if(by!=='kevin'&&by!=='auto')return no('Origine de l’accord inconnue.');
