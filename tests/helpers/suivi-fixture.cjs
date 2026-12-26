@@ -52,6 +52,22 @@ function fakeSheet(rows) {
   } sheet.compute();};
   sheet.compute(); return sheet;
 }
+// « Bilan mensuel » and « Déclarations trimestrielles » of an invented sheet, added up here without the code of the app.
+function books(sheet, year = new Date().getFullYear()) {
+  const at = name => HEADER.indexOf(name), sales = sheet.lines.slice(1).filter(l => l[at('Article / lot')]), past = sheet.tabs['Historique transactions'].lines.slice(1), spent = sheet.tabs['Dépenses'].lines.slice(1);
+  const sum = (rows, value, date, from, to, keep = () => true) => Math.round(rows.filter(l => typeof l[date] === 'number' && l[date] >= from && l[date] < to && keep(l)).reduce((s, l) => s + (Number(l[value]) || 0), 0) * 100) / 100;
+  const start = m => dayOf(new Date(year, m, 1)), round = v => Math.round(v * 100) / 100, add = lines => lines.reduce((s, l) => s.map((v, i) => round(v + l[i])), Array(10).fill(0));
+  const months = Array.from({length: 12}, (_, m) => {
+    const a = start(m), b = start(m + 1), income = sum(sales, at('Prix de vente (€)'), at('Date d’encaissement'), a, b) + sum(past, 2, 4, a, b), refunds = sum(sales, at('Montant remboursé (€)'), at('Date de remboursement'), a, b) + sum(past, 5, 6, a, b);
+    const cost = sum(sales, at('Coût d’achat (€)'), at('Date d’encaissement'), a, b), bought = sum(sales, at('Coût d’achat (€)'), at('Date d’achat'), a, b), all = sum(spent, 3, 0, a, b), ads = sum(spent, 3, 0, a, b, l => ['Boost', 'Vitrine', 'Publicité'].includes(l[2])), net = income - refunds;
+    return [income, refunds, net, cost, net - cost, bought, ads, all - ads, net - cost - all, net - bought - all].map(round);
+  });
+  const quarters = [0, 3, 6, 9].map(m => add(months.slice(m, m + 3))), head = balance()[4];
+  const declared = quarters.map((q, i) => ['T' + (i + 1), start(i * 3), start(i * 3 + 3) - 1, q[0], q[1], round(q[0] - q[1]), '']);
+  return {months, quarters, total: add(months),
+    balance: [['Année', year], ['Montants'], ['Ventes'], [], head, ...months.map(m => ['mois', ...m]), ['Total annuel', ...add(months)], [], [], ['Récapitulatif trimestriel'], head, ...quarters.map((q, i) => ['T' + (i + 1), ...q]), ['Total annuel', ...add(months)]],
+    declared: [['Année', year], ['Articles vendus sans encaissement', '', '', 1], ['Hors des recettes'], ['Trimestre', 'Du', 'Au', 'CA encaissé (€)', 'Remboursements liés (€)', 'Solde après remboursements (€)', 'Vérification'], ...declared, [], ['Total annuel encaissé'], ['Encaissements sans prix de vente', '', '', 0]]};
+}
 // The empty lines the sheet keeps ready below the last article.
 const blank = () => row({});
-module.exports = {blank, fakeSheet, HEADER, article, answer, balance, dayOf};
+module.exports = {blank, books, fakeSheet, HEADER, article, answer, balance, dayOf};

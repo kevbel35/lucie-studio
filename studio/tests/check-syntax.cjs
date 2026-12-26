@@ -7,7 +7,7 @@ const root = path.resolve(__dirname, '..');
 for (const file of ['core.js', 'photos.js', 'queue.js', 'studio.js', 'lucie-ui.js', 'zip-worker.js', 'sw.js']) {
   new vm.Script(fs.readFileSync(path.join(root, file), 'utf8'), {filename: file});
 }
-for (const file of ['offers.mjs', 'suivi.mjs', 'suivi-data.mjs', 'suivi-ecriture.mjs', 'suivi-gestes.mjs', 'suivi-registres.mjs', 'suivi-dossiers.mjs', 'relay-client.mjs', 'offer-messages.mjs']) {
+for (const file of ['offers.mjs', 'suivi.mjs', 'suivi-data.mjs', 'suivi-ecriture.mjs', 'suivi-gestes.mjs', 'suivi-registres.mjs', 'suivi-dossiers.mjs', 'comptes-data.mjs', 'comptes.mjs', 'relay-client.mjs', 'offer-messages.mjs']) {
   const result = spawnSync(process.execPath, ['--check', path.join(root, file)], {stdio: 'inherit', windowsHide: true});
   if (result.error || result.status !== 0) throw result.error || Error('Syntax: ' + file);
 }

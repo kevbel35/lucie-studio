@@ -1,6 +1,6 @@
 # Lucie Studio
 
-Version préparée : **Studio 1.5.1 et Publication 1.2.0** (achats en série, dépenses, ventes de plusieurs articles, retours et fiches à compléter ; vente, encaissement, mise en ligne et prix notés dans le tableau de suivi depuis l'iPhone ; stock complet et nouvel Accueil ; avant cela : annonces reliées depuis l'iPhone, favoris lus à la demande de l'iPhone, pseudo de l'acheteur sur les offres). Les fichiers `lucie-ui.js`, `lucie.css`, `relay-client.mjs` et `offer-messages.mjs` existent en double, un par application : les deux copies doivent rester identiques.
+Version préparée : **Studio 1.6.0 et Publication 1.2.0** (écran Comptes : mois, trimestre, année, montant à déclarer, ce qui rapporte, ce qui dort et fichier pour tableur ; achats en série, dépenses, ventes de plusieurs articles, retours et fiches à compléter ; vente, encaissement, mise en ligne et prix notés dans le tableau de suivi depuis l'iPhone ; stock complet et nouvel Accueil ; avant cela : annonces reliées depuis l'iPhone, favoris lus à la demande de l'iPhone, pseudo de l'acheteur sur les offres). Les fichiers `lucie-ui.js`, `lucie.css`, `relay-client.mjs` et `offer-messages.mjs` existent en double, un par application : les deux copies doivent rester identiques.
 
 Version de production auditée : **v0.4.6**. Le chantier local regroupe désormais Studio et Publication dans un monorepo, sans déploiement. La refonte fonctionnelle V1.0 reste à réaliser après l'audit.
 

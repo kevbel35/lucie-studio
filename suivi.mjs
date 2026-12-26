@@ -1,8 +1,8 @@
 // The tracking sheet on the phone. The last copy opens at once, then it is read again when Google allows it.
-import {RANGES,STATES,LISTS,SORTS,parseStock,monthTotals,monthName,since,age,dateOfDay,dayOf,shownPrice,profitOf,incomplete,counts,pick,tasks} from './suivi-data.mjs';
+import {RANGES,STATES,LISTS,SORTS,parseStock,monthTotals,monthName,since,age,dateOfDay,dayOf,shownPrice,profitOf,incomplete,counts,pick,tasks,quarterDue,quarterName} from './suivi-data.mjs';
 import {createGestures} from './suivi-gestes.mjs';
 const $=id=>document.getElementById(id),UI=LucieUI,G=window.lucieGoogle,node=UI.node;
-const KEYS={sheet:'lucieSheet',stock:'lucieStock',sort:'lucieStockSort'},FRESH=3e5,FIRST=10,STEP=40;
+const KEYS={sheet:'lucieSheet',stock:'lucieStock',sort:'lucieStockSort',accounts:'lucieComptes'},REMIND='lucieRappel',FRESH=3e5,FIRST=10,STEP=40;
 const read=key=>{try{return JSON.parse(localStorage.getItem(key))}catch{return null}},write=(key,value)=>{try{if(value==null)localStorage.removeItem(key);else localStorage.setItem(key,JSON.stringify(value));return true}catch{return false}};
 const euros=(v,cents=!Number.isInteger(v))=>v.toLocaleString('fr-FR',{minimumFractionDigits:cents?2:0,maximumFractionDigits:2})+' €';
 const plural=(n,one,many=one+'s')=>n+' '+(n>1?many:one),days=d=>d===0?'aujourd’hui':plural(d,'jour');
@@ -39,14 +39,14 @@ function refreshIfOld(){if(G.valid()&&gestures.pending().some(o=>o.state==='atte
 async function choose(){
   try{await G.pickSheet(file=>{
     if(file.id!==sheet?.id&&gestures.pending().length){toast('Termine d’abord les saisies en attente du tableau actuel.',true);return}
-    if(file.id!==sheet?.id){base=stock=null;write(KEYS.stock,null)}
+    if(file.id!==sheet?.id){base=stock=accounts=null;write(KEYS.stock,null);write(KEYS.accounts,null)}
     sheet={id:file.id,name:file.name||'Tableau'};write(KEYS.sheet,sheet);problem=null;refresh();
   })}catch(error){toast(error.message,true)}
 }
 function forget(){
   if(gestures.pending().length){toast('Des saisies attendent encore. Envoie-les ou annule-les avant d’effacer la copie.',true);return}
   if(!confirm('Effacer de cet iPhone la copie du tableau et l’historique de tes saisies ? Le tableau et tes photos ne changent pas.'))return;
-  gestures.forget();sheet=base=stock=problem=null;for(const key of Object.values(KEYS))write(key,null);list='tous';mode='photos';show();
+  gestures.forget();accounts=null;sheet=base=stock=problem=null;for(const key of Object.values(KEYS))write(key,null);list='tous';mode='photos';show();
 }
 
 // ---- Articles: the whole stock, or the photos waiting on this phone ----
@@ -142,7 +142,7 @@ const showPhotos=window.showArticles;window.showArticles=kind=>{showPhotos(kind)
 const sheetLink=r=>'https://docs.google.com/spreadsheets/d/'+encodeURIComponent(sheet.id)+'/edit'+(r?.row?'#gid=708878175&range=A'+r.row:'');
 let opened=null,backTo=0,from='queue';
 window.openStockArticle=n=>{const r=stock?.rows.find(x=>x.n===n);if(r)openArticle(r);else toast('Le n° '+n+' n’est plus dans le tableau.',true)};
-function openArticle(r){backTo=window.scrollY;from='queue';opened={row:r.row,n:r.n};drawArticle();studioNavigate('article')}
+function openArticle(r,origin='queue'){backTo=window.scrollY;from=origin;opened={row:r.row,n:r.n};drawArticle();studioNavigate('article')}
 function closeArticle(){opened=null;studioNavigate(from);window.scrollTo(0,backTo)}
 function pair(name,value,kind=''){const line=node('div','pair '+kind);line.append(node('dt','',name),node('dd','',value));return line}
 function drawArticle(){
@@ -195,6 +195,9 @@ window.homeStock=()=>{
   if(sheet)drawSync();
   if(!on){for(const el of document.querySelectorAll('[data-stock]'))el.hidden=true;document.querySelector('[data-home=todo]').hidden=document.querySelector('[data-home=offers]').hidden=false;return}
   const month=monthTotals(stock),now=new Date(),t=tasks(stock);
+  $('homeMoney').onclick=openAccounts;
+  const due=quarterDue(now),remind=read(REMIND),late=due&&remind?.on&&!remind.done?.includes(due.year+'-'+due.quarter),declare=rowOf('declare');
+  declare.querySelector('.home-count').textContent=late?'1':'0';if(late)declare.querySelector('small').textContent=quarterName(due.quarter)+' '+due.year+', au plus tard le '+due.end.toLocaleDateString('fr-FR',{day:'numeric',month:'long'});declare.onclick=()=>openAccounts(due);
   $('homeMoneyTitle').textContent='Encaissé en '+monthName(now.getMonth());
   $('homeMoneyNet').textContent=month?euros(month.net):'—';
   $('homeMoneyMargin').textContent=month?month.margin===null?'':euros(Math.round(month.margin))+' de marge après frais':'Le bilan du tableau est réglé sur '+(stock.balance?.year||'une autre année')+'. Change l’année dans Bilan mensuel.';
@@ -203,7 +206,7 @@ window.homeStock=()=>{
   put('retour',t.retour.count,(t.retour.count>1?'Articles ':'Article ')+t.retour.numbers.slice(0,3).join(', ').replace(/, (\d+)$/,t.retour.count>3?', $1…':' et $1'));
   put('pret',t.pret.count);put('revoir',t.revoir.count,'En ligne depuis '+(stock.delay.vinted===stock.delay.ebay?stock.delay.vinted+' jours ou plus':'plus longtemps que prévu'));put('completer',t.completer.count,'Une information manque dans le tableau');
   document.querySelector('[data-home=ready]').hidden=true;
-  const order=['retry','offers','encaisser','todo','retour','pret','revoir','completer'];let room=5;
+  const order=['retry','offers','declare','encaisser','todo','retour','pret','revoir','completer'];let room=5;
   for(const key of order){const el=rowOf(key);el.hidden=el.querySelector('.home-count').textContent==='0'||room<1;if(!el.hidden)room--}
   // Same order on screen as in this list, without touching rows already in place.
   let previous=$('homeTitle');for(const key of order){const el=rowOf(key);if(previous.nextElementSibling!==el)previous.after(el);previous=el}
@@ -219,6 +222,19 @@ for(const b of document.querySelectorAll('[data-stock]'))b.onclick=()=>{select(b
 $('homeSync').onclick=()=>{if(gestures.pending().some(o=>o.state!=='attente')||problem?.access||problem?.disabled)studioNavigate('settings');else reload()};
 $('homeNote').onclick=gestures.menu;
 $('homeSheet').onclick=()=>studioNavigate('settings');
+
+// ---- Accounts: loaded only when they are opened ----
+let accounts=null;
+async function openAccounts(due){
+  studioNavigate('comptes');
+  try{
+    if(!accounts){
+      const {createAccounts}=await import('./comptes.mjs');
+      accounts=createAccounts({G,sheet:()=>sheet,base:()=>base,waiting:()=>gestures.pending().length,euros,plural,clock,nameOf,read,write,key:KEYS.accounts,remind:REMIND,reading:()=>reading,reload,back:()=>studioNavigate('home'),openArticle:r=>openArticle(r,'comptes'),openList:list=>{select(list,false);studioNavigate('queue')}});
+    }
+    accounts.open(due?.quarter?due:null);
+  }catch(error){toast('Les comptes ne se sont pas ouverts. Réessaie avec Internet.',true);console.error(error)}
+}
 
 // ---- Connections: one line each, with the button that repairs it ----
 function drawLinks(){
@@ -242,7 +258,7 @@ function drawLinks(){
 }
 
 // ---- One place that redraws what is on screen ----
-function show(){window.homeHint?.();drawArticles();if(!$('articlePanel').hidden)drawArticle();drawLinks();gestures.drawBuy();if(!$('settingsPanel').hidden)gestures.drawHistory($('gestureLog'));window.showStockHint()}
+function show(){window.homeHint?.();drawArticles();if(!$('articlePanel').hidden)drawArticle();drawLinks();gestures.drawBuy();if(!$('accountsPanel').hidden)accounts?.draw();if(!$('settingsPanel').hidden)gestures.drawHistory($('gestureLog'));window.showStockHint()}
 let wasValid=G.valid();
 window.googleChanged=()=>{const now=G.valid();if(now&&!wasValid)refreshIfOld();wasValid=now;show()};
 window.addEventListener('lucie-offers',e=>{pc=e.detail;drawLinks()});
