@@ -1,7 +1,7 @@
 import test from 'node:test';
 import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
-import {prepareFavourites,suggestNumbers,syncRelay,offerText} from '../messaging.mjs';
+import {itemsToPrice,prepareFavourites,suggestNumbers,syncRelay,offerText} from '../messaging.mjs';
 import {createSendLog,LOG_DEFAULTS} from '../send-log.mjs';
 import {SEND_HOURS,sendingNow} from '../offer-messages.mjs';
 import {pairingCode,readPairing} from '../relay-client.mjs';
@@ -9,7 +9,7 @@ const NOW=new Date(2026,11,22,14).getTime(),H=36e5;
 const memoryLog=()=>{const map=new Map();return createSendLog({transact:async fn=>fn({get:k=>map.get(k),all:()=>[...map.values()],put:e=>map.set(e.key,e),remove:k=>map.delete(k)})});};
 const row=(number,extra={})=>({number,name:'Schott — parka bleue',price:40,cost:15,vinted:true,ebay:false,sold:false,reason:'',check:'',...extra});
 const fav=(buyer,item,hours=2)=>({buyer,who:'pseudo_'+buyer.slice(-2),item,title:'Parka Schott bleue',at:NOW-hours*H});
-const prepare=(log,favourites,extra={})=>prepareFavourites({favourites,links:{1:'69',2:'70'},rows:[row('69'),row('70')],sheetAt:NOW,log,now:NOW,...extra});
+const prepare=(log,favourites,extra={})=>prepareFavourites({favourites,links:{1:'69',2:'70'},prices:{1:40,2:40},rows:[row('69'),row('70')],sheetAt:NOW,log,now:NOW,...extra});
 function fakeRelay(tree){
  return {tree,read:async path=>structuredClone(tree[path]??null),write:async(path,value)=>{const [a,b]=path.split('/');if(b)(tree[a]??={})[b]=value;else tree[a]=value;},remove:async path=>{const [a,b]=path.split('/');delete tree[a]?.[b];}};
 }
@@ -26,6 +26,34 @@ test('favoris : vendu, suivi ancien, eBay ou deuxième article du même acheteur
   const log=memoryLog(),r=await prepare(log,[fav('a','1')],extra);assert.equal(r.prepared,0);assert.match(r.skipped[0].reason,re);assert.equal((await log.list()).length,0);
  }
  const r=await prepare(memoryLog(),[fav('a','1'),fav('a','2')]);assert.equal(r.prepared,1);assert.match(r.skipped[0].reason,/Même acheteur/);
+});
+test('prix : l’offre part du prix Vinted, jamais de celui du tableau',async()=>{
+ const rows=[row('69',{price:15,cost:5})],log=memoryLog();await prepare(log,[fav('a','1')],{rows,prices:{1:9}});
+ const [e]=await log.list();assert.deepEqual([e.shown,e.sheetPrice,e.price,e.profit],[9,15,8.1,3.1]);
+ for(const [prices,re] of [[{},/Prix non lu/],[{1:6},/minimum/]]){const empty=memoryLog(),r=await prepare(empty,[fav('a','1')],{rows,prices});assert.match(r.skipped[0].reason,re);assert.equal((await empty.list()).length,0);}
+ assert.equal((await prepare(memoryLog(),[fav('a','1')],{rows:[row('69',{price:null})]})).prepared,1);
+});
+test('prix : une offre déjà prête est recalculée, et tout ancien accord tombe',async()=>{
+ const rows=[row('69',{price:15,cost:5})],log=memoryLog(),go=(prices,extra)=>prepare(log,[fav('a','1')],{rows,prices,...extra}),one=async()=>(await log.list())[0];
+ // Offre d’une version plus ancienne, calculée sur le tableau.
+ await log.prepare({kind:'favori',buyer:'a',number:'69',item:'1',shown:15,price:13.5,profit:8.5,text:'x',ref:'r'},NOW);
+ assert.equal((await go({1:9})).revised,1);let e=await one();assert.deepEqual([e.shown,e.price,e.state,e.ref],[9,8.1,'prepared','r']);
+ assert.equal((await log.approve(e.key,{price:13.5,text:'x',by:'kevin'},NOW)).ok,false);
+ assert.equal((await log.approve(e.key,{price:8.1,text:e.text,by:'kevin'},NOW)).ok,true);
+ await go({1:9});await go({});assert.equal((await one()).state,'approved');
+ await go({1:10});e=await one();assert.deepEqual([e.price,e.state,e.approvedAt],[9,'prepared',undefined]);assert.equal((await log.claim(e.key,NOW)).ok,false);
+ assert.match((await go({1:6})).skipped[0].reason,/minimum/);assert.equal((await one()).state,'expired');
+ assert.equal((await go({1:9})).prepared,1);e=await one();await log.approve(e.key,{price:e.price,text:e.text,by:'kevin'},NOW);await log.claim(e.key,NOW);
+ assert.equal((await go({1:10})).revised,0);assert.equal((await one()).state,'sending');
+});
+test('prix : ancienne offre au prix du tableau, Vinted illisible : retirée',async()=>{
+ const log=memoryLog();await log.prepare({kind:'favori',buyer:'a',number:'69',item:'1',shown:15,price:13.5,text:'x',ref:'r'},NOW);
+ assert.match((await prepare(log,[fav('a','1')],{prices:{}})).skipped[0].reason,/Prix non lu/);assert.equal((await log.list())[0].state,'expired');
+});
+test('prix : seules les annonces reliées, récentes et pas encore traitées sont ouvertes',async()=>{
+ const log=memoryLog(),links={1:'69',2:'70',3:'71'},ask=list=>itemsToPrice({favourites:list,links,log,now:NOW});
+ assert.deepEqual(await ask([fav('a','1'),fav('b','1'),fav('c','9'),fav('d','2',.2),fav('e','3',99)]),['1']);
+ await prepare(log,[fav('a','1')]);assert.deepEqual(await ask([fav('a','1')]),['1']);await log.cancel((await log.list())[0].key,NOW);assert.deepEqual(await ask([fav('a','1')]),[]);
 });
 test('correspondance : les plus ressemblants d’abord, jamais un article vendu',()=>{
  const s=suggestNumbers('Parka Schott bleue taille L',[row('1',{name:'Levis — jean'}),row('2'),row('3',{sold:true}),row('4',{reason:'vendu'})]);assert.deepEqual(s.map(x=>x.number),['2','1']);

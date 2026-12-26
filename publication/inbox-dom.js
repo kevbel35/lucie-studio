@@ -1,7 +1,7 @@
 /* Lecture seule de la messagerie affichée par Vinted. Aucun clic, aucune saisie, ni cookies ni API interne.
    Tous les repères de la page sont ici ; l’interprétation est dans inbox.mjs. */
 (() => {
-  if(globalThis.LucieInbox?.version==='1')return;
+  if(globalThis.LucieInbox?.version==='2')return;
   const by=(id,root=document)=>root.querySelector(`[data-testid="${id}"]`);
   const text=e=>e?.textContent.replace(/\s+/g,' ').trim()||'';
   // Date exacte « 22/12/2026 07:16:03 », portée par l’infobulle de la date relative.
@@ -53,5 +53,22 @@
     }
     return {id,buyerHref:by('user-photo-container',content)?.getAttribute('href')||'',itemHref:by('hero-message')?.getAttribute('href')||'',price:text(by('hero-message-price')),events};
   }
-  globalThis.LucieInbox={version:'1',unread,notifications,conversations,conversation};
+
+  // Prix demandé sur la page d’une annonce. Le total « Frais Vinted inclus », affiché juste après, n’est jamais retenu.
+  function listing(){
+    const item=location.pathname.match(/^\/items\/(\d+)/)?.[1];
+    if(!item)throw new Error('Page de l’annonce non affichée.');
+    const title=need(document.querySelector('h1'),'Annonce non chargée, ou retirée de Vinted.');
+    const own=text(by('item-price'));if(own)return {item,price:own};
+    // Sans repère connu : le montant placé juste avant ce total. Aucun autre montant n’est deviné.
+    const FEES=/^(frais vinted inclus|(inclut la )?protection acheteurs( incluse)?)$/i,PRICE=/^\d[\d\s]*(,\d{1,2})?\s?€$/;
+    const walk=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT),amounts=[];
+    for(let n;(n=walk.nextNode());){
+      const t=n.data.replace(/\s+/g,' ').trim();
+      if(PRICE.test(t)&&(title.compareDocumentPosition(n)&Node.DOCUMENT_POSITION_FOLLOWING)&&!n.parentElement.closest('s,del'))amounts.push(t);
+      else if(FEES.test(t)){if(amounts.length===2)return {item,price:amounts[0]};break;}
+    }
+    throw new Error('Prix de l’annonce introuvable sur la page.');
+  }
+  globalThis.LucieInbox={version:'2',unread,notifications,conversations,conversation,listing};
 })();

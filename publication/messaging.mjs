@@ -4,6 +4,7 @@ import {euros} from './today.mjs';
 import {lapsed} from './send-log.mjs';
 import {messageText} from './offer-messages.mjs';
 import {publicOffer,readOrder,validID,newID} from './relay.mjs';
+const UNREAD='Prix non lu sur Vinted : relance « Lire mes favoris ».';
 export const PREPARE_DEFAULTS={waitMinutes:30,maxDays:3};
 const MINUTE=6e4,DAY=864e5,SHOWN=DAY;
 const words=text=>new Set(String(text??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().match(/[a-z0-9]{2,}/g)||[]);
@@ -18,21 +19,40 @@ export const offerText=price=>`Offre Vinted à ${euros(price)}.`;
 export const DEFAULT_MESSAGE={type:'aucun',day:null};
 export const expired=lapsed;
 
-// `links` : numéro d’annonce Vinted → numéro d’article, confirmé par Kevin.
-export async function prepareFavourites({favourites,links,rows,sheetAt,log,now=Date.now()},settings=PREPARE_DEFAULTS){
- const result={prepared:0,waiting:0,unlinked:[],skipped:[],old:0,others:[]},byNumber=new Map(rows.map(r=>[r.number,r])),known=await log.list(),toLink=[];
+// Annonces dont le prix Vinted est à lire : favoris reliés et assez récents, sauf ceux dont l’offre est partie ou écartée.
+export async function itemsToPrice({favourites,links,log,now=Date.now()},settings=PREPARE_DEFAULTS){
+ const done=(await log.list()).filter(e=>e.kind==='favori'&&!['prepared','approved'].includes(e.state)&&!expired(e,now));
+ return [...new Set(favourites.filter(f=>links[f.item]&&now-f.at<=settings.maxDays*DAY&&now-f.at>=settings.waitMinutes*MINUTE&&!done.some(e=>e.buyer===f.buyer&&e.number===links[f.item])).map(f=>f.item))];
+}
+// L’offre se calcule sur le prix affiché par Vinted ; le tableau ne donne que le coût d’achat et la disponibilité.
+function pricedOffer(row,shown){
+ const offer=favouriteOffer({...row,price:shown});if(offer.action!=='propose')return offer;
+ return {...offer,fields:{shown,sheetPrice:row.price,onVinted:true,price:offer.price,profit:offer.profit,text:offerText(offer.price)}};
+}
+
+// `links` : numéro d’annonce Vinted → numéro d’article, confirmé par Kevin. `prices` : numéro d’annonce → prix lu sur Vinted.
+export async function prepareFavourites({favourites,links,prices={},rows,sheetAt,log,now=Date.now()},settings=PREPARE_DEFAULTS){
+ const result={prepared:0,revised:0,waiting:0,unlinked:[],skipped:[],old:0,others:[]},byNumber=new Map(rows.map(r=>[r.number,r])),known=await log.list(),toLink=[];
  const busy=new Set(known.filter(e=>e.kind==='favori'&&['prepared','approved','sending','uncertain'].includes(e.state)&&!expired(e,now)).map(e=>e.buyer));
  for(const f of favourites){
   const age=now-f.at,other=why=>result.others.push({title:f.title,who:f.who,why});if(age>settings.maxDays*DAY){result.old++;continue;}
   const number=links[f.item];
   if(!number){if(!result.unlinked.some(x=>x.item===f.item)){result.unlinked.push({item:f.item,title:f.title,who:f.who});toLink.push({title:f.title,who:f.who,why:'À relier à un article.',item:f.item,best:suggestNumbers(f.title,rows).filter(r=>r.score>=1).slice(0,5).map(r=>r.number)});}continue;}
-  if(known.some(e=>e.kind==='favori'&&e.buyer===f.buyer&&e.number===number&&!expired(e,now)))continue;
+  const mine=known.find(e=>e.kind==='favori'&&e.buyer===f.buyer&&e.number===number&&!expired(e,now)),shown=prices[f.item];
+  if(mine&&(!['prepared','approved'].includes(mine.state)||mine.item!==f.item||(shown?shown===mine.shown:mine.onVinted)))continue;
   if(age<settings.waitMinutes*MINUTE){result.waiting++;other('Trop récent : offre possible 30 minutes après le favori.');continue;}
   const skip=reason=>{result.skipped.push({number,title:f.title,who:f.who,reason});other(reason);},row=byNumber.get(number),gate=articleGate(row,{sheetAt,now});
+  if(mine){
+   // Offre préparée à un autre prix que celui de Vinted : recalculée, ou retirée si elle n’est plus possible.
+   const offer=gate.state!=='ok'?gate:shown?pricedOffer(row,shown):{reason:UNREAD},{ok}=await log.revise(mine.key,offer.fields??null,now);
+   if(ok)if(offer.fields)result.revised++;else{busy.delete(f.buyer);skip(offer.reason);}
+   continue;
+  }
   if(gate.state!=='ok'){skip(gate.reason);continue;}
   if(busy.has(f.buyer)){skip('Même acheteur que pour une autre offre : à regrouper en lot, à voir toi-même.');continue;}
-  const offer=favouriteOffer(row);if(offer.action!=='propose'){skip(offer.reason);continue;}
-  const {ok}=await log.prepare({kind:'favori',buyer:f.buyer,who:f.who,number,item:f.item,title:f.title,favAt:f.at,name:row.name,shown:row.price,price:offer.price,profit:offer.profit,text:offerText(offer.price),ref:newID()},now);
+  if(!shown){skip(UNREAD);continue;}
+  const offer=pricedOffer(row,shown);if(offer.action!=='propose'){skip(offer.reason);continue;}
+  const {ok}=await log.prepare({kind:'favori',buyer:f.buyer,who:f.who,number,item:f.item,title:f.title,favAt:f.at,name:row.name,...offer.fields,ref:newID()},now);
   if(ok){result.prepared++;busy.add(f.buyer);}
  }
  // Les annonces à relier d’abord : l’iPhone n’affiche que les premières.
