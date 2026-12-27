@@ -209,3 +209,7 @@ i.bar0,.bar.bar0{background:var(--bar1)}i.bar1,.bar.bar1{background:var(--bar2)}
 .switch{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;font-size:15px}.switch input{flex-shrink:0;width:24px;height:24px;accent-color:var(--accent)}
 .export .facts,.sleep .facts{margin:0;padding:0}.export .pair,.sleep .pair{padding:8px 0}
 .rank{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;padding:7px 0;border:0;border-top:1px solid var(--line);background:transparent;text-align:left}.rank .home-text strong{overflow:hidden;font-size:15px;text-overflow:ellipsis;white-space:nowrap}.rank-value{text-align:right;white-space:nowrap}.rank-value strong,.rank-value small{display:block}.rank-value strong{font-size:16px;font-variant-numeric:tabular-nums}.rank-value small{font-size:13px;color:var(--muted)}.rank>.icon{color:var(--muted)}
+
+/* En ligne, publications du PC */
+.online-boxes{margin-bottom:12px;padding:4px 15px}.online-boxes .switch{min-height:58px;padding:6px 0}.online-boxes .switch+.switch{border-top:1px solid var(--line)}.online-boxes .home-text strong{font-size:16px}
+.home-published{margin-bottom:12px;padding:12px 14px}.home-published h2{margin-bottom:4px}.home-published .cash-line{gap:8px}.home-published .home-text strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.home-published .btn.wide{margin-top:8px}

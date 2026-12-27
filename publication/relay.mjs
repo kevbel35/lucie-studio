@@ -17,6 +17,8 @@ export function publicOffer(entry,article,details=false){
 }
 // Une annonce à relier est désignée par son numéro Vinted, public et propre à Kevin. Jamais celui de l’acheteur.
 export const linkRef=item=>'annonce-'+String(item).padStart(12,'0');
+// Annonce que Kevin a confirmée publiée : un numéro et une heure, rangés avec les résultats pour garder les mêmes règles Firebase.
+export const PUBLISHED_LIFE=14*864e5,publishedRef=number=>'publication-'+String(number).padStart(12,'0');
 const linkItem=ref=>String(ref??'').match(/^annonce-0*(\d{1,20})$/)?.[1]||null;
 // Articles proposés sur l’iPhone pour relier une annonce.
 export const publicArticles=rows=>Object.fromEntries(rows.map(r=>[String(r.number),{name:cut(r.name,120)||'Article',...(r.price>0?{price:r.price}:{})}]));

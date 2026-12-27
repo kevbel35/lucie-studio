@@ -3,7 +3,7 @@ import {SEND_HOURS,sendingNow,MESSAGE_TYPES,chosenDay,dateOf,depositDays,message
 import {createRelay,newID,readPairing} from './relay-client.mjs';
 const $=id=>document.getElementById(id),panel=$('offersPanel'),state=$('offersState'),UI=LucieUI;
 const el=(tag,text,className)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(className)n.className=className;return n;};
-const EVERY=15000,EVERY_READING=5000,READ_WAIT=16*6e4,SEND_WAIT=16*6e4,EVERY_HOME=60000,FOLLOW_EVERY=3e5,PC_SILENT=90000,ANSWER_KEPT=864e5,KEYS={config:'lucieRelay',token:'lucieRelayToken',sent:'lucieRelaySent',message:'lucieRelayMessage'};
+const EVERY=15000,EVERY_READING=5000,READ_WAIT=16*6e4,SEND_WAIT=16*6e4,EVERY_HOME=60000,EVERY_LIVE=60000,FOLLOW_EVERY=3e5,PC_SILENT=90000,ANSWER_KEPT=864e5,KEYS={config:'lucieRelay',token:'lucieRelayToken',sent:'lucieRelaySent',message:'lucieRelayMessage',published:'luciePublications'};
 const read=key=>{try{return JSON.parse(localStorage.getItem(key))}catch{return null}},write=(key,value)=>{if(value==null)localStorage.removeItem(key);else localStorage.setItem(key,JSON.stringify(value))};
 const memory={get:async()=>read(KEYS.token),set:async value=>write(KEYS.token,value)};
 const euros=n=>Number(n).toLocaleString('fr-FR',{style:'currency',currency:'EUR'}),clock=at=>new Date(at).toLocaleString('fr-FR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
@@ -32,7 +32,7 @@ function showMessage(){
 $('offersType').onchange=$('offersDay').onchange=()=>{message={type:$('offersType').value,day:$('offersDay').value||null,on:dateOf()};write(KEYS.message,message);showMessage()};
 showMessage();
 
-let relay=null,timer=null,running=false,again=false,home=!$('homePanel').hidden,visible=home||!panel.hidden,data=null;
+let relay=null,timer=null,running=false,stream=null,live=false,soon=null,again=false,home=!$('homePanel').hidden,visible=home||!panel.hidden,data=null;
 // Offer or « stop » → the order sent from this phone, until the PC answers.
 let sent=read(KEYS.sent)||{};
 const remember=()=>write(KEYS.sent,sent);
@@ -45,6 +45,13 @@ function tell(){
 }
 const reachable=()=>!!data?.status?.seenAt&&Date.now()-data.status.seenAt<PC_SILENT;
 const chosen=()=>message.type?{message:message.type,...(messageType(message.type).day&&chosenDay(message)?{day:chosenDay(message)}:{})}:{};
+// The buyer says yes on Vinted: the owner notes the sale here, at the price of the offer. Lucie does not read the answer.
+function accepted(offer){
+  const r=window.stockOffer?.(offer.number);if(!r)return [];
+  const row=el('div',undefined,'row'),button=(text,kind,run)=>{const b=el('button',text,kind);b.type='button';b.setAttribute('aria-label',text+' : article '+offer.number);b.onclick=run;return b};
+  row.append(button('Voir la fiche','btn',r.open));if(r.sell)row.append(button('Acceptée, noter la vente','btn primary',()=>r.sell(offer.price)));
+  return r.sold?[el('p','Vente déjà notée dans ton tableau.'),row]:[row];
+}
 function card(ref,offer){
   const box=el('article',undefined,'offer'),order=sent[ref],answer=order&&data.results[order.id];
   const top=el('div',undefined,'offer-top'),price=el('p',euros(offer.price)+' ','price');
@@ -54,7 +61,7 @@ function card(ref,offer){
   if(typeof offer.profit==='number')box.append(el('p','Il te reste '+euros(offer.profit),'left'));
   if(order&&!answer&&['prepared','approved'].includes(offer.state)){box.append(el('p','Demande envoyée à '+clock(order.at)+'. En attente du PC…'));return box}
   const approved=offer.state==='approved';
-  if(!approved&&offer.state!=='prepared'){box.append(el('p',(LABELS[offer.state]||offer.state)+(offer.note?' '+offer.note:'')));return box}
+  if(!approved&&offer.state!=='prepared'){box.append(el('p',(LABELS[offer.state]||offer.state)+(offer.note?' '+offer.note:'')));if(offer.state==='sent')box.append(...accepted(offer));return box}
   if(approved&&offer.note)box.append(el('p','Pas envoyée : '+offer.note));
   else if(approved&&order?.action==='partir'&&answer?.state==='ok'&&Date.now()-order.at<SEND_WAIT){box.append(el('p','Le PC envoie l’offre sur Vinted…'));return box}
   else if(approved)box.append(el('p',LABELS.approved));
@@ -118,16 +125,41 @@ async function refresh(){
     const [status,offers,results,reading,articles]=await Promise.all([relay.read('etat'),relay.read('offres'),relay.read('resultats'),relay.read('lecture'),relay.read('articles')]);
     if(current!==relay)return;data={status,offers:offers||{},results:results||{},reading,articles};
     for(const [key,order] of Object.entries(sent))if(Date.now()-order.at>ANSWER_KEPT)delete sent[key];
-    remember();render();readFollow(current);
+    remember();render();readPublished();readFollow(current);
   }catch(error){
     if(current!==relay)return;
     if(read(KEYS.token))state.textContent=navigator.onLine===false?'Pas de réseau.':error.message;
     else{relay=null;layout();state.textContent=error.message}
   }finally{
     running=false;
-    if(again){again=false;refresh()}else if(relay&&visible&&document.visibilityState==='visible')timer=setTimeout(refresh,home?EVERY_HOME:data&&(reading()?.done===false||Object.entries(sent).some(([ref,o])=>(ref.startsWith('annonce-')?!data.results[o.id]:o.action==='partir'&&['prepared','approved'].includes(data.offers[ref]?.state)&&data.results[o.id]?.state!=='refuse'&&!data.offers[ref].note)&&Date.now()-o.at<READ_WAIT))?EVERY_READING:EVERY);
+    if(again){again=false;refresh()}else if(relay&&visible&&document.visibilityState==='visible')timer=setTimeout(refresh,home?EVERY_HOME:live?EVERY_LIVE:data&&(reading()?.done===false||Object.entries(sent).some(([ref,o])=>(ref.startsWith('annonce-')?!data.results[o.id]:o.action==='partir'&&['prepared','approved'].includes(data.offers[ref]?.state)&&data.results[o.id]?.state!=='refuse'&&!data.offers[ref].note)&&Date.now()-o.at<READ_WAIT))?EVERY_READING:EVERY);
   }
 }
+// Firebase tells at once that something changed; it is then read as usual. The regular readings stay, slower, as a safety net.
+function listen(){
+  if(stream||!relay||!visible||document.visibilityState!=='visible')return;
+  const current=relay;
+  stream=relay.listen('',{state:on=>{const lost=live&&!on;live=on;if(lost&&visible)refresh()},change:(path,value)=>{
+    if(current!==relay||path==='/'||/^\/(ordres|suivi)/.test(path))return;
+    // The PC says « I am here » every 20 seconds: nothing else to read.
+    if(path==='/etat'&&data){data.status=value;render();return}
+    clearTimeout(soon);soon=setTimeout(refresh,120);
+  }});
+}
+function hush(){stream?.();stream=null;live=false;clearTimeout(soon);clearTimeout(timer)}
+// Listings confirmed as published on the PC: a number and a time, offered to be noted in the sheet.
+const PUBLISHED=/^publication-0*(\d{1,8})$/;
+function tellPublished(){window.dispatchEvent(new CustomEvent('lucie-publications',{detail:Object.entries(read(KEYS.published)||{}).map(([n,at])=>({n:Number(n),at})).sort((a,b)=>b.at-a.at)}))}
+function readPublished(){
+  const next=Object.fromEntries(Object.entries(data.results).filter(([id,r])=>PUBLISHED.test(id)&&r?.state==='publie'&&r.at>0&&!gone[id+r.at]).map(([id,r])=>[PUBLISHED.exec(id)[1],r.at]));
+  if(JSON.stringify(next)!==JSON.stringify(read(KEYS.published)||{})){write(KEYS.published,next);tellPublished()}
+}
+const gone={};
+window.forgetPublications=numbers=>{
+  const list=read(KEYS.published)||{};let some=false;
+  for(const n of numbers)if(list[n]){const id='publication-'+String(n).padStart(12,'0');const known=id+list[n];some=true;gone[known]=true;delete list[n];relay?.remove('resultats/'+id).catch(()=>{delete gone[known]})}
+  if(some){write(KEYS.published,list);setTimeout(tellPublished)}
+};
 // Where each article stands after ChatGPT: a number and one of three words, sent by the extension.
 let followAt=0;
 async function readFollow(current){
@@ -144,14 +176,14 @@ async function send(key,order,button){
 }
 form.onsubmit=async event=>{
   event.preventDefault();const submit=form.querySelector('button'),password=$('offersPassword').value;$('offersPassword').value='';submit.disabled=true;state.textContent='Connexion…';
-  try{const config=readPairing($('offersCode').value),next=createRelay(config,memory);await next.signIn($('offersMail').value.trim(),password);write(KEYS.config,config);$('offersCode').value='';relay=next;layout();state.textContent='iPhone relié. Lecture des offres…';refresh()}
+  try{const config=readPairing($('offersCode').value),next=createRelay(config,memory);await next.signIn($('offersMail').value.trim(),password);write(KEYS.config,config);$('offersCode').value='';relay=next;layout();state.textContent='iPhone relié. Lecture des offres…';hush();refresh();listen()}
   catch(error){state.textContent=error.message}finally{submit.disabled=false}
 };
 $('offersRead').onclick=event=>send('lire',{action:'lire'},event.currentTarget);
 $('offersRefresh').onclick=()=>{state.textContent='Lecture des offres…';refresh()};
 $('offersStop').onclick=event=>{if(confirm('Arrêter toute la messagerie de Lucie ? Tu la reprendras depuis le PC.'))send('stop',{action:'arreter'},event.currentTarget)};
-$('offersLeave').onclick=async()=>{if(!confirm('Oublier la liaison sur cet iPhone ? Les photos et la file ne changent pas.'))return;clearTimeout(timer);const old=relay;relay=null;data=null;sent={};for(const key of [KEYS.config,KEYS.sent,KEYS.message,'lucieSuivi'])write(key,null);message={type:'',day:null};showMessage();await old.signOut();layout()};
-window.addEventListener('lucie-view',event=>{home=event.detail==='home';visible=home||event.detail==='offers';if(visible){showMessage();refresh()}else clearTimeout(timer)});
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&visible)refresh();else clearTimeout(timer)});
+$('offersLeave').onclick=async()=>{if(!confirm('Oublier la liaison sur cet iPhone ? Les photos et la file ne changent pas.'))return;hush();const old=relay;relay=null;data=null;sent={};for(const key of [KEYS.config,KEYS.sent,KEYS.message,KEYS.published,'lucieSuivi'])write(key,null);message={type:'',day:null};showMessage();tellPublished();await old.signOut();layout()};
+window.addEventListener('lucie-view',event=>{home=event.detail==='home';visible=home||event.detail==='offers';if(visible){showMessage();refresh();listen()}else hush()});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&visible){refresh();listen()}else hush()});
 try{const config=read(KEYS.config);if(config&&read(KEYS.token))relay=createRelay(config,memory)}catch{}
-layout();if(relay&&visible)refresh();
+layout();tellPublished();if(relay&&visible){refresh();listen()}

@@ -1,7 +1,7 @@
 // Section « Favoris » du panneau : lecture, correspondance des articles, validation et liaison avec l’iPhone.
 import {amount,favourites} from './inbox.mjs';
 import {createSendLog,openSendStore} from './send-log.mjs';
-import {createRelay,relayConfig,pairingCode,publicArticles,publicReading,READ_LIFE} from './relay.mjs';
+import {createRelay,relayConfig,pairingCode,publicArticles,publicReading,publishedRef,READ_LIFE} from './relay.mjs';
 import {itemsToPrice,prepareFavourites,suggestNumbers,syncRelay,expired,DEFAULT_MESSAGE} from './messaging.mjs';
 import {HOURS_NOTE,SEND_HOURS,sendingNow,MESSAGE_TYPES,chosenDay,dateOf,depositDays,messageText,messageType} from './offer-messages.mjs';
 import {checkArticle,deliver,offerURL,vintedPage} from './delivery.mjs';
@@ -37,8 +37,8 @@ async function readPrice(api,item){
 
 export async function mountMessaging({api,$,el,run,runVinted,status,sheet,picture,badge}){
  const log=createSendLog(openSendStore());await log.recover();await log.purge();
- const saved=await api.storage.local.get(['lucieVintedLinks','lucieRelay','lucieAutoSend','lucieMessage']);
- const links=saved.lucieVintedLinks||{};let found=[],prices={},last=null,relay=null,timer=null,syncing=false,auto=saved.lucieAutoSend||0,message=saved.lucieMessage||{type:'rapide',day:null,on:null};
+ const saved=await api.storage.local.get(['lucieVintedLinks','lucieRelay','lucieAutoSend','lucieMessage','luciePublished']);
+ const links=saved.lucieVintedLinks||{};let found=[],prices={},last=null,relay=null,timer=null,syncing=false,again=false,stream=null,published=saved.luciePublished||{},auto=saved.lucieAutoSend||0,message=saved.lucieMessage||{type:'rapide',day:null,on:null};
  const blocked=new Map();
  // Lecture demandée par l’iPhone, dernière lecture, et heure avant laquelle les détails ne sont pas renvoyés (anciennes règles).
  let asked=null,readAt=0,plainUntil=0,shared={},linked=false;const toSend=new Map();
@@ -204,14 +204,27 @@ export async function mountMessaging({api,$,el,run,runVinted,status,sheet,pictur
   try{await current.write('suivi',follow);await api.storage.local.set({lucieFollowSent:follow});$('followState').textContent='Suivi des articles à jour sur l’iPhone.';}
   catch{followAt=Date.now()+36e5;$('followState').textContent='Le suivi des articles n’a pas pu partir vers l’iPhone : republie les règles Firebase. Les offres ne sont pas touchées.';}
  }
+ // Publications confirmées sur ce PC, gardées jusqu’à leur départ vers l’iPhone.
+ async function sendPublished(current){
+  for(const [number,at] of Object.entries(published)){
+   await current.write('resultats/'+publishedRef(number),{state:'publie',at});
+   if(published[number]===at)delete published[number];await api.storage.local.set({luciePublished:published});
+  }
+ }
+ async function tellPublished(number,at=Date.now()){
+  published[number]=at;await api.storage.local.set({luciePublished:published});if(relay)sync();return Boolean(relay);
+ }
+ // Un ordre de l’iPhone arrive en direct. Sans l’écoute, le tour toutes les 20 secondes le trouve quand même.
+ function listen(){stream?.();stream=relay?.listen('ordres',{change:(path,value)=>{if(value)sync();}})||null;}
  async function sync(){
-  clearTimeout(timer);if(syncing)return;
+  clearTimeout(timer);if(syncing){again=true;return;}
   if(!relay){if(auto){timer=setTimeout(sync,EVERY);await sendNext();}return;}
   syncing=true;const current=relay;
-  try{const r=await syncRelay({relay:current,log,message,askRead,askLink,askSend,enrich,details:Date.now()>=plainUntil});if(!r.details&&Date.now()>=plainUntil)plainUntil=Date.now()+36e5;if(current===relay){tell(`iPhone relié · ${r.offers} offre(s) visibles${r.details?'':' sans le pseudo, republie les règles Firebase'} · ${new Date().toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'})}`);if(r.orders)await render();await sendFollow(current);}}
-  catch(e){if(current===relay){tell(e.message);if(!await memory.get()){relay=null;show();tell(e.message);}}}
+  try{const r=await syncRelay({relay:current,log,message,askRead,askLink,askSend,enrich,details:Date.now()>=plainUntil});if(!r.details&&Date.now()>=plainUntil)plainUntil=Date.now()+36e5;if(current===relay){tell(`iPhone relié · ${r.offers} offre(s) visibles${r.details?'':' sans le pseudo, republie les règles Firebase'} · ${new Date().toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'})}`);if(r.orders)await render();await sendPublished(current);await sendFollow(current);}}
+  catch(e){if(current===relay){tell(e.message);if(!await memory.get()){relay=null;listen();show();tell(e.message);}}}
   finally{syncing=false;if(relay||auto)timer=setTimeout(sync,EVERY);}
   await sendAsked();await readAsked();await prepareLinked();await sendNext();
+  if(again){again=false;sync();}
  }
  $('messageAuto').checked=Boolean(auto);
  $('messageAuto').onchange=async()=>{auto=$('messageAuto').checked?Date.now():0;await api.storage.local.set({lucieAutoSend:auto});status(auto?'Envoi automatique activé pour les prochaines offres validées.':'Envoi automatique désactivé.');sync();};
@@ -220,12 +233,12 @@ export async function mountMessaging({api,$,el,run,runVinted,status,sheet,pictur
   const {apiKey,origin}=relayConfig({databaseURL:$('relayURL').value.trim(),apiKey:$('relayKey').value.trim()}),config={databaseURL:origin,apiKey};
   if(!$('relayMail').value.trim()||!password)throw Error('Saisis ton adresse et ton mot de passe Firebase.');
   const next=createRelay(config,memory);await next.signIn($('relayMail').value.trim(),password);
-  await api.storage.local.set({lucieRelay:config});await api.storage.local.remove('lucieFollowSent');followAt=0;relay=next;show();tell('Connexion en cours…');status('PC relié. Copie maintenant le code de liaison pour ton iPhone.');sync();
+  await api.storage.local.set({lucieRelay:config});await api.storage.local.remove('lucieFollowSent');followAt=0;relay=next;listen();show();tell('Connexion en cours…');status('PC relié. Copie maintenant le code de liaison pour ton iPhone.');sync();
  });
  $('relayCopy').onclick=()=>run(async()=>{const {lucieRelay}=await api.storage.local.get('lucieRelay');await navigator.clipboard.writeText(pairingCode(lucieRelay));status('Code de liaison copié. Colle-le dans l’appli, onglet Offres.');});
- $('relayDisconnect').onclick=()=>run(async()=>{clearTimeout(timer);const old=relay;relay=null;await old?.signOut();show();status('Liaison fermée sur ce PC.');});
+ $('relayDisconnect').onclick=()=>run(async()=>{clearTimeout(timer);const old=relay;relay=null;listen();await old?.signOut();show();status('Liaison fermée sur ce PC.');});
  $('relayURL').value=saved.lucieRelay?.databaseURL||'';$('relayKey').value=saved.lucieRelay?.apiKey||'';
  if(saved.lucieRelay&&await memory.get())try{relay=createRelay(saved.lucieRelay,memory);}catch{}
- show();await render();sync();
- return {sync};
+ show();listen();await render();sync();
+ return {sync,published:tellPublished};
 }

@@ -145,6 +145,15 @@ let browser;const servers=[];
   await pc.evaluate(()=>{window.keep=chrome.tabs.create;chrome.tabs.create=async()=>{throw Error('Onglet refusé.');};});phone.on('dialog',accept);await offer(74).getByRole('button',{name:/^Envoyer/}).click();await offer(74).getByText('Pas envoyée : Onglet refusé.').waitFor({timeout:40000});
   await pc.evaluate(()=>{chrome.tabs.create=keep;});await free();await offer(74).getByRole('button',{name:/^Envoyer/}).click();await offer(74).getByText('Envoyée sur Vinted.').waitFor({timeout:40000});phone.off('dialog',accept);
   assert.deepEqual(await vinted.evaluate(()=>sentOffers),[36]);await pc.bringToFront();await pc.evaluate(()=>{opened.pop();closings--;});
+  // Annonce publiée par le propriétaire : seuls le numéro et l’heure partent, l’iPhone les garde pour proposer de la noter.
+  await free();await pc.locator('[data-go="articles"]').click();
+  await pc.locator('#importFile').setInputFiles({name:'fiche.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({format:'lucie-republication',version:1,records:[{article:'70',title:'Jean publié',description:'Texte.',price:'20',photos:[],details:{},status:'À préparer'}]}))});
+  await status(/1 fiche\(s\) importée/);await free();await pc.locator('#list').getByText('Jean publié').click();await free();
+  // Le bouton n’apparaît qu’après le remplissage, essayé dans fill-browser.
+  pc.once('dialog',d=>d.accept());await pc.locator('#mark').evaluate(b=>b.click());await status(/iPhone te propose de noter le 70 en ligne/);await free();
+  await pc.waitForFunction(()=>!Object.keys(store.luciePublished||{70:1}).length,null,{timeout:30000});const sent=tree.resultats['publication-000000000070'];assert.deepEqual(Object.keys(sent).sort(),['at','state']);
+  await phone.locator('#offersRefresh').evaluate(b=>b.click());await phone.waitForFunction(()=>JSON.parse(localStorage.getItem('luciePublications')||'{}')[70]>0);
+  await phone.evaluate(()=>window.forgetPublications([70]));await phone.waitForTimeout(300);assert.equal('publication-000000000070' in tree.resultats,false);await pc.locator('[data-go="offers"]').click();
   // Envoi automatique : l’accord donné ensuite suffit.
   await free();await pc.evaluate(()=>{favs.push(['4444','503','Chemise Lee']);});await pc.locator('#messageRead').click();await status(/3 favori\(s\) lu/);await free();
   await pc.locator('#messageLinks select').selectOption('71');await pc.locator('#messageLinks button').click();await status(/reliée à l’article #71/);await free();

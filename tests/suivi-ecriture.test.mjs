@@ -110,3 +110,14 @@ test('a value missing after writing is reported, never announced as saved', asyn
   const q = phone([article(1, 'ligne')]), no = q.note('vente', 1, sale); q.fail = name => name === 'write' ? Object.assign(Error('Google a refusé'), {refused: true}) : null; q.sheet.write = () => {}; await assert.rejects(q.queue.flush('s')); assert.equal(q.queue.get(no.id).state, 'refus');
   assert.equal(examine(no, all(q.sheet)[0].values).result, 'ecrire');
 });
+
+test('unticked then ticked again: a new publication today, the first date kept, and undo restores the former one', async () => {
+  const p = phone([article(1, 'ligne', {'Date publication Vinted': today - 40, 'Date de mise en ligne': today - 90})]);
+  p.note('retrait', 1, {where: ['vinted']}); await p.queue.flush('s'); assert.deepEqual([p.row(1).state, p.row(1).onVinted], ['preparer', today - 40]);
+  const op = p.note('republication', 1, {where: 'vinted', day: today}); await p.queue.flush('s');
+  assert.deepEqual([p.row(1).state, p.row(1).onVinted, p.row(1).first], ['ligne', today, today - 90]);
+  p.queue.undo(op.id); await p.queue.flush('s'); assert.deepEqual([!!p.row(1).vinted, p.row(1).onVinted], [false, today - 40]);
+  // Republished without unticking first, and both boxes in a row without network: only the last state counts.
+  p.note('retrait', 1, {where: ['vinted']});
+  p.note('republication', 1, {where: 'vinted', day: today}); await p.queue.flush('s'); assert.deepEqual([p.row(1).state, p.row(1).onVinted], ['ligne', today]);
+});

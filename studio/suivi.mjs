@@ -143,6 +143,8 @@ const sheetLink=r=>'https://docs.google.com/spreadsheets/d/'+encodeURIComponent(
 let opened=null,backTo=0,from='queue';
 window.openStockArticle=n=>{const r=stock?.rows.find(x=>x.n===n);if(r)openArticle(r);else toast('Le n° '+n+' n’est plus dans le tableau.',true)};
 function openArticle(r,origin='queue'){backTo=window.scrollY;from=origin;opened={row:r.row,n:r.n};drawArticle();studioNavigate('article')}
+// An accepted offer: the record of the article, with the sale ready at the price of the offer.
+window.stockOffer=n=>{const r=stock?.rows.find(x=>x.n===Number(n));return r?{open:()=>openArticle(r,'offers'),sold:['encaisser','encaisse','retour'].includes(r.state),sell:gestures.sellable(r)?price=>{openArticle(r,'offers');gestures.sell(r,price)}:null}:null};
 function closeArticle(){opened=null;studioNavigate(from);window.scrollTo(0,backTo)}
 function pair(name,value,kind=''){const line=node('div','pair '+kind);line.append(node('dt','',name),node('dd','',value));return line}
 function drawArticle(){
@@ -172,7 +174,7 @@ function drawArticle(){
   const more=node('button','icon-btn');more.type='button';more.setAttribute('aria-label','Autres actions');more.append(UI.icon('more'));head.append(more);
   more.onclick=()=>UI.sheet('Article '+r.n,[...others,{label:'Ouvrir dans le tableau',icon:'sheet',href:sheetLink(r)}]);
   const waiting=gestures.notice(r.n);
-  $('articlePanel').replaceChildren(...[head,waiting,hero,steps,facts,bar].filter(Boolean));
+  $('articlePanel').replaceChildren(...[head,waiting,hero,steps,gestures.boxes(r),facts,bar].filter(Boolean));
 }
 function photograph(n){
   if(photos.length&&number()!==n){toast('Termine d’abord la capture du n° '+(number()||'en cours')+'.',true);studioNavigate('capture');return}
@@ -223,6 +225,24 @@ $('homeSync').onclick=()=>{if(gestures.pending().some(o=>o.state!=='attente')||p
 $('homeNote').onclick=gestures.menu;
 $('homeSheet').onclick=()=>studioNavigate('settings');
 
+// ---- Published on the PC: one tap to note it in the sheet ----
+let published=[];
+window.addEventListener('lucie-publications',e=>{published=e.detail;drawPublished()});
+function drawPublished(){
+  const box=$('homePublished');box.hidden=true;if(!stock||!published.length)return;
+  const known=published.map(p=>({...p,day:dayOf(new Date(p.at)),r:stock.rows.find(r=>r.n===p.n)})),news=known.filter(p=>p.r&&gestures.toNote(p.r,p.day));
+  // Sold since, or already noted in the sheet read after the publication: nothing left to ask.
+  const done=known.filter(p=>!news.includes(p)&&!p.r?.sync&&base.at>p.at);if(done.length)window.forgetPublications?.(done.map(p=>p.n));
+  if(!news.length)return;
+  box.hidden=false;const button=(text,kind,run)=>{const b=node('button','btn small '+kind,text);b.type='button';b.onclick=run;return b},list=node('div');
+  for(const p of news.slice(0,5)){
+    const line=node('div','cash-line'),text=node('span','home-text');text.append(node('strong','',nameOf(p.r)),node('small','',(p.r.onVinted?'Republié':'Publié')+' sur le PC '+clock(p.at)));
+    const no=button('Non','quiet',()=>window.forgetPublications([p.n])),yes=button('Noter','soft',()=>gestures.noteOnline([p]));yes.setAttribute('aria-label','Noter le '+p.n+' en ligne');no.setAttribute('aria-label','Ne pas noter le '+p.n);line.append(UI.numberTag(p.n),text,no,yes);list.append(line);
+  }
+  const ready=news.filter(p=>p.r.price!==undefined);
+  box.replaceChildren(node('h2','',news.length>1?'Noter ces '+news.length+' annonces en ligne ?':'Noter le '+news[0].n+' en ligne ?'),list);if(ready.length>1)box.append(button(ready.length===news.length?'Tout noter':'Noter les '+ready.length+' qui ont un prix','soft wide',()=>gestures.noteOnline(ready)));
+}
+
 // ---- Accounts: loaded only when they are opened ----
 let accounts=null;
 async function openAccounts(due){
@@ -258,7 +278,7 @@ function drawLinks(){
 }
 
 // ---- One place that redraws what is on screen ----
-function show(){window.homeHint?.();drawArticles();if(!$('articlePanel').hidden)drawArticle();drawLinks();gestures.drawBuy();if(!$('accountsPanel').hidden)accounts?.draw();if(!$('settingsPanel').hidden)gestures.drawHistory($('gestureLog'));window.showStockHint()}
+function show(){window.homeHint?.();drawPublished();drawArticles();if(!$('articlePanel').hidden)drawArticle();drawLinks();gestures.drawBuy();if(!$('accountsPanel').hidden)accounts?.draw();if(!$('settingsPanel').hidden)gestures.drawHistory($('gestureLog'));window.showStockHint()}
 let wasValid=G.valid();
 window.googleChanged=()=>{const now=G.valid();if(now&&!wasValid)refreshIfOld();wasValid=now;show()};
 window.addEventListener('lucie-offers',e=>{pc=e.detail;drawLinks()});

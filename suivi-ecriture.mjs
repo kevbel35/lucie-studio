@@ -16,7 +16,8 @@ const WATCH={
   ligne:['sold','vinted','ebay','price','first','onVinted','onEbay'],retrait:['sold','vinted','ebay'],prix:['sold','price'],
   retour:['sold','soldAt','sale','paidAt','back','refund','refundAt'],fiche:[]
 };
-export const KINDS={vente:'Vente',encaissement:'Encaissement',ligne:'Mise en ligne',retrait:'Retrait',prix:'Prix',annulation:'Annulation',fiche:'Fiche',retour:'Retour',achat:'Achat',depense:'Dépense',lot:'Vente en lot',credit:'Encaissement du lot',stock:'Remise en stock'};
+WATCH.republication=WATCH.ligne;
+export const KINDS={vente:'Vente',encaissement:'Encaissement',ligne:'Mise en ligne',republication:'Republication',retrait:'Retrait',prix:'Prix',annulation:'Annulation',fiche:'Fiche',retour:'Retour',achat:'Achat',depense:'Dépense',lot:'Vente en lot',credit:'Encaissement du lot',stock:'Remise en stock'};
 const pick=(from,keys)=>Object.fromEntries(keys.map(k=>[k,from[k]??null]));
 // ---- What each gesture fills, including what the script of the sheet would have added ----
 export const fill={
@@ -27,6 +28,8 @@ export const fill={
   prix:(r,{price})=>({price}),fiche:(r,values)=>values,
   retour:(r,{back,refund,day})=>({back,...(refund===undefined?{}:{refund,refundAt:day})})
 };
+// Ticked again, like in the sheet: the publication date becomes the day of the tick, the very first date stays.
+fill.republication=fill.ligne;
 export function gesture(kind,r,values,{sheet,name='',now=Date.now(),id=now.toString(36)+Math.random().toString(36).slice(2,8)}){
   const set=fill[kind](r,values);
   return {id,kind,n:r.n,name,sheet,at:now,set,seen:pick(r,[...new Set([...WATCH[kind],...Object.keys(set)])]),state:'attente'};
@@ -50,7 +53,7 @@ function forbidden(op,raw){
       if(op.set.refundAt<v('paidAt'))return 'Le remboursement est avant l’encaissement.';
     }
   }
-  if(['ligne','retrait','prix'].includes(op.kind)&&v('sold'))return 'Cet article est noté vendu dans le tableau.';
+  if(['ligne','republication','retrait','prix'].includes(op.kind)&&v('sold'))return 'Cet article est noté vendu dans le tableau.';
   return '';
 }
 export function examine(op,sales,at=locate(sales)){

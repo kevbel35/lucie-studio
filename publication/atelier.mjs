@@ -11,7 +11,7 @@ import * as db from './db.mjs';
 import {MAX_PHOTOS,MAX_PHOTO_BYTES,vintedURL,imageURL,driveURL,priceNumber,cleanText,fromCSV,validateRecord} from './core.mjs';
 const api=globalThis.browser||chrome, $=id=>document.getElementById(id);
 const UI=globalThis.LucieUI;UI.installIcons();
-let records=[],current=null,dirty=false,draftTimer=null,history=[],googleSession=null,archiveCache=null;
+let messaging=null,records=[],current=null,dirty=false,draftTimer=null,history=[],googleSession=null,archiveCache=null;
 const labels={category:'Catégorie',brand:'Marque',size:'Taille',condition:'État',color:'Couleur',material:'Matière',package:'Colis'};
 const todayStore=await api.storage.local.get(['lucieToday','lucieTodayMarks','lucieTodaySettings','lucieFollow']);
 let todayData=Array.isArray(todayStore.lucieToday?.rows)?todayStore.lucieToday:null,todayMarks=todayStore.lucieTodayMarks||{},todayFresh=false;
@@ -248,7 +248,9 @@ $('ficheMenu').onclick=()=>{
 $('openSheet').onclick=()=>api.tabs.create({url:'https://docs.google.com/spreadsheets/d/1KZrlg6nCGEzTm616shZ-q1CU4Zqb6Vyv1-h0toiKMDM/edit'});
 async function markPublished(){
   if(!confirm('As-tu publié cette annonce toi-même sur Vinted ? Ce statut concerne uniquement Lucie.'))return;
-  const r=await persist();r.status='Publié manuellement';r.updated=new Date().toISOString();await db.save(r);await logPublication(r);await reload();show(r);status('Marquée publiée dans Lucie. Pense à cocher « En ligne sur Vinted » dans ton suivi.');
+  const r=await persist();r.status='Publié manuellement';r.updated=new Date().toISOString();await db.save(r);await logPublication(r);await reload();show(r);
+  const number=normalizeNumber(r.article),told=number&&await messaging?.published(number).catch(()=>false);
+  status(told?'Marquée publiée. Ton iPhone te propose de noter le '+number+' en ligne dans ton suivi.':'Marquée publiée dans Lucie. Pense à cocher « En ligne sur Vinted » dans ton suivi.');
 }
 $('mark').onclick=()=>run(markPublished);
 async function deleteFiche(){
@@ -417,7 +419,7 @@ history=Array.isArray(appearance.lucieHistory)?appearance.lucieHistory:[];render
 $('themeChoice').value=UI.theme();$('themeChoice').onchange=()=>UI.setTheme($('themeChoice').value);
 $('version').textContent=api.runtime?.getManifest?.().version||'';
 const runOffers=(action,quiet)=>runIn(['offres'],action,quiet),runVinted=(action,quiet)=>runIn(['fiche','offres'],action,quiet);
-await mountMessaging({api,$,el,run:runOffers,runVinted,status,picture,badge:n=>{$('offersCount').textContent=String(n);$('offersCount').hidden=!n;},sheet:()=>({rows:todayData?.rows||[],follow,at:todayFresh?new Date(todayData.at).getTime():NaN,refresh:refreshToday})}).catch(e=>{$('messageSummary').textContent='Offres indisponibles : '+e.message;});
+messaging=await mountMessaging({api,$,el,run:runOffers,runVinted,status,picture,badge:n=>{$('offersCount').textContent=String(n);$('offersCount').hidden=!n;},sheet:()=>({rows:todayData?.rows||[],follow,at:todayFresh?new Date(todayData.at).getTime():NaN,refresh:refreshToday})}).catch(e=>{$('messageSummary').textContent='Offres indisponibles : '+e.message;});
 if(googleSettings.googleKeep&&googleSettings.googleClient&&await googleKeeper.restore())await refreshToday().catch(e=>{$('todaySummary').textContent='Liste non actualisée : '+e.message;});
 // Le suivi est relu de temps en temps tant que le panneau reste ouvert ; les résumés manquants se complètent sans bruit.
 setInterval(()=>{if(document.visibilityState==='visible'&&googleSession?.expiresAt>Date.now()&&!active.size)refreshToday().catch(()=>{});},9e5);
