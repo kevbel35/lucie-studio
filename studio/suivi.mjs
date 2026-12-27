@@ -1,10 +1,10 @@
 // The tracking sheet on the phone. The last copy opens at once, then it is read again when Google allows it.
-import {RANGES,STATES,LISTS,SORTS,parseStock,monthTotals,monthName,since,age,dateOfDay,dayOf,shownPrice,profitOf,incomplete,counts,pick,tasks,quarterDue,quarterName} from './suivi-data.mjs';
+import {RANGES,STATES,LISTS,SORTS,plain,parseStock,monthTotals,monthName,since,age,dateOfDay,dayOf,shownPrice,profitOf,incomplete,counts,pick,tasks,quarterDue,quarterName} from './suivi-data.mjs';
 import {createGestures} from './suivi-gestes.mjs';
 const $=id=>document.getElementById(id),UI=LucieUI,G=window.lucieGoogle,node=UI.node;
-const KEYS={sheet:'lucieSheet',stock:'lucieStock',sort:'lucieStockSort',accounts:'lucieComptes'},REMIND='lucieRappel',FRESH=3e5,FIRST=10,STEP=40;
+const KEYS={sheet:'lucieSheet',stock:'lucieStock',sort:'lucieStockSort',filter:'lucieFiltre',accounts:'lucieComptes'},REMIND='lucieRappel',FRESH=3e5,FIRST=10,STEP=40;
 const read=key=>{try{return JSON.parse(localStorage.getItem(key))}catch{return null}},write=(key,value)=>{try{if(value==null)localStorage.removeItem(key);else localStorage.setItem(key,JSON.stringify(value));return true}catch{return false}};
-const euros=(v,cents=!Number.isInteger(v))=>v.toLocaleString('fr-FR',{minimumFractionDigits:cents?2:0,maximumFractionDigits:2})+' €';
+const euros=UI.euros;
 const plural=(n,one,many=one+'s')=>n+' '+(n>1?many:one),days=d=>d===0?'aujourd’hui':plural(d,'jour');
 const shortDate=day=>dateOfDay(day).toLocaleDateString('fr-FR',{day:'numeric',month:'short',timeZone:'UTC',...(dateOfDay(day).getUTCFullYear()===new Date().getFullYear()?{}:{year:'numeric'})});
 const clock=at=>{const d=new Date(at),time=d.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'}).replace(':',' h ');return (d.toDateString()===new Date().toDateString()?'à ':'le '+d.toLocaleDateString('fr-FR',{day:'2-digit',month:'2-digit'})+' à ')+time};
@@ -50,20 +50,22 @@ function forget(){
 }
 
 // ---- Articles: the whole stock, or the photos waiting on this phone ----
-let mode=stock?'stock':'photos',list='tous',query='',sort=read(KEYS.sort)||'',limit=FIRST,found=[];
+let mode=stock?'stock':'photos',list=read(KEYS.filter)?.day===dayOf()&&LISTS.some(([k])=>k===read(KEYS.filter).list)?read(KEYS.filter).list:'tous',query='',sort=read(KEYS.sort)||'',limit=FIRST,found=[];
 const cards=new Map(),covers=new Map();
 const SHAPES={
   haut:'<path d="M30 28l12-8q8 7 16 0l12 8 12 16-11 7-5-6v36H34V45l-5 6-11-7z" fill="currentColor"/>',
   pantalon:'<path d="M32 18h36l5 66H56l-6-44-6 44H27z" fill="currentColor"/>',
   manteau:'<path d="M38 18h24l14 12 8 34-10 3-5-18v37H31V49l-5 18-10-3 8-34z" fill="currentColor"/><path d="M50 20v66" stroke="var(--shot)" stroke-width="3"/>',
   chaussure:'<path d="M18 46l20-8 14 14 26 7q7 3 5 11H18z" fill="currentColor"/><path d="M17 74h67v5H17z" fill="currentColor"/>',
+  vetement:'<path d="M50 34v-6a7 7 0 1 1 7-7M50 34L16 62q-5 6 3 6h62q8 0 3-6z" fill="none" stroke="currentColor" stroke-width="6" stroke-linejoin="round" stroke-linecap="round"/>',
   autre:'<path d="M50 20l28 13v33L50 80 22 66V33z" fill="currentColor"/><path d="M22 33l28 14 28-14M50 47v33" fill="none" stroke="var(--shot)" stroke-width="3"/>'
 };
+const kinds=new Map(),kindOf=cat=>{let k=kinds.get(cat);if(!k){k=plain(cat);kinds.set(cat,k=Object.hasOwn(SHAPES,k)?k:'autre')}return k};
 function picture(r){
-  const box=node('div','stock-shot'),kind=(r.cat||'').toLowerCase();
+  const box=node('div','stock-shot'),kind=kindOf(r.cat);box.dataset.cat=kind;
   // Fixed drawings above, never built from the content of the sheet.
-  box.innerHTML='<svg viewBox="0 0 100 100" aria-hidden="true">'+(SHAPES[kind]||SHAPES.autre)+'</svg>';
-  cover(r.n).then(url=>{if(!url)return;const im=document.createElement('img');im.alt='';im.decoding='async';im.src=url;box.replaceChildren(im)});
+  box.innerHTML='<svg viewBox="0 0 100 100" aria-hidden="true">'+SHAPES[kind]+'</svg>';box.append(node('span','',r.cat||'Sans photo'));
+  cover(r.n).then(url=>{if(!url)return;const im=document.createElement('img');im.alt='';im.decoding='async';im.src=url;box.classList.add('photo-in');box.style.setProperty('--photo','url('+url+')');box.replaceChildren(im)});
   return box;
 }
 // An address found once is kept; a missing photo is looked for again, because it may be taken today.
@@ -77,26 +79,31 @@ const stateTag=r=>UI.badge(STATES[r.state].kind,STATES[r.state].label,STATES[r.s
 function card(r,today){
   const line=node('article','stockRow'),open=node('button','queueOpen'),label=node('div','stock-label'),top=node('div'),low=node('div'),d=age(r,today),price=shownPrice(r);
   open.type='button';open.setAttribute('aria-label','Article '+r.n+', '+nameOf(r));open.onclick=()=>openArticle(r);
-  top.append(UI.numberTag(r.n),node('span','stock-name',nameOf(r)));low.append(stateTag(r));
-  if(d!==null)low.append(node('small','',(r.state==='pret'||r.state==='preparer'?'acheté '+(d?'il y a ':''):'')+days(d)));
-  if(r.sync)low.append(node('small','stock-sync '+r.sync,r.sync==='attente'?'à synchroniser':'saisie à vérifier'));
-  if(incomplete(r))low.append(node('small','stock-check','à compléter'));
-  label.append(top,low);line.append(picture(r),label);if(price!==null)line.append(node('strong','stock-price',euros(price)));line.append(open);return line;
+  top.append(node('span','stock-name',nameOf(r)));low.append(UI.numberTag(r.n),stateTag(r));
+  // The line runs under the price: the state is always whole, only the days may leave.
+  if(d!==null&&r.state!=='pret'&&r.state!=='preparer')low.append(node('small','',days(d)));
+  label.append(top,low);
+  if(r.sync)label.append(node('small','stock-sync '+r.sync,r.sync==='attente'?'à synchroniser':'saisie à vérifier'));
+  if(incomplete(r))label.append(node('small','stock-check','à compléter'));
+  if(price!==null){const text=euros(price);top.append(node('strong','stock-price'+(text.length>7?' long':''),text))}line.append(picture(r),label,open);return line;
 }
 function cardOf(r,today){
   const key=r.row+':'+r.n,sign=JSON.stringify(r)+today,old=cards.get(key);if(old?.sign===sign){old.row=r;return old.line}
   const line=card(r,today);cards.set(key,{sign,line});return line;
 }
-const chips=new Map();
+const chips=new Map(),FRONT=['tous','photos','ligne','encaisser'],ICONS={tous:'box',photos:'img',revoir:'clock',completer:'edit'};
+// Every list with its count, the photos of this phone included.
+function filters(){const c=counts(stock),waiting=$('queueBadge').hidden?0:Number($('queueBadge').textContent)||0;return [['tous','Tous',c.tous],['photos','Photos',waiting],...LISTS.slice(1).map(([k,label])=>[k,label,c[k]])]}
+const isOn=key=>mode==='photos'?key==='photos':key===list;
+$('stockFilter').onclick=()=>UI.sheet('Filtrer',filters().filter(([k,,count])=>count||isOn(k)||k==='photos').map(([key,label,count])=>({label:key==='photos'?'Photos sur cet iPhone':label,icon:isOn(key)?'check':ICONS[key]||STATES[key]?.icon,count,on:isOn(key),run:()=>select(key)})));
 function drawChips(){
-  const c=counts(stock),waiting=Number($('queueBadge').textContent)||0,entries=[['tous','Tous',c.tous],['photos','Photos',$('queueBadge').hidden?0:waiting],...LISTS.slice(1).map(([k,label])=>[k,label,c[k]])];
-  for(const [key,label,count] of entries){
-    let b=chips.get(key);
-    if(!b){b=node('button');b.type='button';b.onclick=()=>select(key);chips.set(key,b);$('stockChips').append(b)}
-    const text=label+(key==='photos'&&!count?'':' '+count);if(b.textContent!==text)b.textContent=text;
-    // An empty list is not worth a stop, except the one on screen.
-    const on=mode==='photos'?key==='photos':key===list;b.hidden=!count&&!on&&!['tous','photos'].includes(key);b.setAttribute('aria-pressed',String(on));
-  }
+  // In front: the useful ones, and always the one on screen. The others wait behind « Filtrer ».
+  const front=filters().filter(([key,,count])=>isOn(key)||key==='tous'||FRONT.includes(key)&&count).sort(([a],[b])=>(b==='tous')-(a==='tous')||(isOn(b)&&!FRONT.includes(b))-(isOn(a)&&!FRONT.includes(a))),box=$('stockChips');
+  const shown=front.map(([key,label,count])=>{
+    let b=chips.get(key);if(!b){b=node('button');b.type='button';b.onclick=()=>select(key);chips.set(key,b)}
+    const text=label+(key==='tous'||key==='photos'&&!count?'':' '+count);if(b.textContent!==text)b.textContent=text;b.setAttribute('aria-pressed',String(isOn(key)));return b;
+  });
+  if(shown.length!==box.children.length||shown.some((b,i)=>box.children[i]!==b))box.replaceChildren(...shown);
 }
 function drawList(){
   const today=dayOf(),box=$('stockList');found=pick(stock,{list,query,sort,today});
@@ -119,7 +126,7 @@ function drawArticles(){
   drawChips();if(on)drawList();
 }
 function select(key,keepSearch=true){
-  mode=key==='photos'?'photos':'stock';if(mode==='stock')list=key;
+  mode=key==='photos'?'photos':'stock';if(mode==='stock'){list=key;write(KEYS.filter,{list,day:dayOf()})}
   if(!keepSearch){query='';$('stockSearch').value=''}
   limit=FIRST;drawArticles();window.scrollTo(0,0);chips.get(key)?.scrollIntoView({block:'nearest',inline:'center'});
 }
@@ -150,22 +157,23 @@ function pair(name,value,kind=''){const line=node('div','pair '+kind);line.appen
 function drawArticle(){
   if(!opened)return;
   const r=stock?.rows.find(x=>x.n===opened.n&&x.row===opened.row)||stock?.rows.find(x=>x.n===opened.n);if(!r)return closeArticle();
-  const head=node('div','view-head'),back=node('button','icon-btn'),name=node('h1'),hero=node('div','card article-hero'),text=node('div'),d=age(r),price=shownPrice(r),s=STATES[r.state];
+  const head=node('div','view-head'),back=node('button','icon-btn'),name=node('h1'),title=node('div','article-title'),line=node('div'),d=age(r),price=shownPrice(r),s=STATES[r.state];
   back.type='button';back.setAttribute('aria-label','Retour à la liste');back.append(UI.icon('back'));back.onclick=closeArticle;name.append(UI.numberTag(r.n));head.append(back,name);
-  text.append(node('h2','',nameOf(r)));if(price!==null)text.append(node('strong','article-price',euros(price)));text.append(stateTag(r));
-  if(d!==null)text.append(node('small','',r.state==='ligne'?'depuis '+(d?days(d):'aujourd’hui'):s.from+(d?' il y a ':' ')+days(d)));
-  hero.append(picture(r),text);
-  const steps=node('ol','card steps');
+  if(price!==null)line.append(node('strong','article-price',euros(price)));line.append(stateTag(r));
+  if(d!==null)line.append(node('small','',r.state==='ligne'?'depuis '+(d?days(d):'aujourd’hui'):s.from.toLowerCase()+(d?' il y a ':' ')+days(d)));
+  title.append(node('h2','',nameOf(r)),line);
+  const steps=node('ol','steps');
   for(const [label,day,done] of [['Acheté',r.bought,true],['En ligne',r.online,!!r.online||!!r.vinted||!!r.ebay],['Vendu',r.soldAt,!!r.soldAt||r.sale!==undefined],['Encaissé',r.paidAt,!!r.paidAt]]){
     const li=node('li',done?'done':''),dot=node('span','step-dot');if(done)dot.append(UI.icon('check',15));li.append(dot,node('strong','',label),node('small','',day?shortDate(day):''));li.setAttribute('aria-label',label+' : '+(done?day?shortDate(day):'fait':'pas encore'));steps.append(li);
   }
-  const facts=node('dl','card facts'),profit=profitOf(r),fact=(label,value,kind)=>{if(value!==undefined&&value!==null&&value!=='')facts.append(pair(label,value,kind))};
-  if(incomplete(r))fact('À compléter',r.twice?'Ce numéro est sur deux lignes du tableau':r.state==='inconnu'?'Statut du tableau non reconnu : '+(r.status||'vide'):r.check.replace(/^à vérifier\s*:\s*/i,''),'warn');
-  if(r.back&&r.back!=='Aucun')fact('Retour',r.back,'warn');
-  fact('Coût d’achat',r.cost!==undefined?euros(r.cost,true):null);
-  if(r.sale!==undefined&&r.price!==undefined&&r.price!==r.sale)fact('Prix annoncé',euros(r.price,true));
-  fact(r.sale!==undefined?'Bénéfice':'Bénéfice prévu',profit===null?null:euros(profit,true),profit<0?'warn':'');
-  if(r.refund)fact('Remboursé',euros(r.refund,true),'warn');
+  // What must be looked at comes before the details of the purchase.
+  const facts=node('dl','facts'),alerts=node('dl','facts alerts'),profit=profitOf(r),fact=(label,value,kind,box=facts)=>{if(value!==undefined&&value!==null&&value!=='')box.append(pair(label,value,kind))};
+  if(incomplete(r))fact('À compléter',r.twice?'Ce numéro est sur deux lignes du tableau':r.state==='inconnu'?'Statut du tableau non reconnu : '+(r.status||'vide'):r.check.replace(/^à vérifier\s*:\s*/i,''),'warn',alerts);
+  if(r.back&&r.back!=='Aucun')fact('Retour',r.back,'warn',alerts);
+  fact('Coût d’achat',r.cost!==undefined?euros(r.cost):null);
+  if(r.sale!==undefined&&r.price!==undefined&&r.price!==r.sale)fact('Prix annoncé',euros(r.price));
+  fact(r.sale!==undefined?'Bénéfice':'Bénéfice prévu',profit===null?null:euros(profit),profit<0?'warn':'');
+  if(r.refund)fact('Remboursé',euros(r.refund),'warn');
   fact('Taille',r.size);fact('État',r.cond);fact('Catégorie',r.cat);fact('Acheté à',r.place);fact('Vendu sur',r.site);fact('Lot',r.lot);fact('Notes',r.notes);
   const bar=node('div','action-bar'),action=(text,icon,run)=>{const b=node('button','btn primary');b.type='button';b.append(UI.icon(icon),node('span','',text));b.onclick=run;return b},next=gestures.mainAction(r),others=gestures.others(r);
   if(r.state==='preparer')bar.append(action('Photographier','cam',()=>photograph(r.n)));
@@ -174,7 +182,7 @@ function drawArticle(){
   const more=node('button','icon-btn');more.type='button';more.setAttribute('aria-label','Autres actions');more.append(UI.icon('more'));head.append(more);
   more.onclick=()=>UI.sheet('Article '+r.n,[...others,{label:'Ouvrir dans le tableau',icon:'sheet',href:sheetLink(r)}]);
   const waiting=gestures.notice(r.n);
-  $('articlePanel').replaceChildren(...[head,waiting,hero,steps,gestures.boxes(r),facts,bar].filter(Boolean));
+  $('articlePanel').replaceChildren(...[head,waiting,picture(r),title,steps,alerts.childElementCount&&alerts,gestures.boxes(r),node('h3','','Achat et détails'),facts,bar].filter(Boolean));
 }
 function photograph(n){
   if(photos.length&&number()!==n){toast('Termine d’abord la capture du n° '+(number()||'en cours')+'.',true);studioNavigate('capture');return}
@@ -190,18 +198,35 @@ window.showStockHint=()=>{
 };
 
 // ---- Home: money first, then five things to do at most ----
+// The name of the tile, then the sentence of the first task, for one and for several.
+const HOME={retry:['À reprendre','article à reprendre','articles à reprendre'],offers:['Offres à valider','offre à valider','offres à valider'],declare:['Chiffre d’affaires à déclarer'],encaisser:['À encaisser','vente à encaisser','ventes à encaisser'],todo:['À envoyer','article à envoyer','articles à envoyer'],
+  retour:['Retours à suivre','retour à suivre','retours à suivre'],pret:['Prêts à publier','article prêt à publier','articles prêts à publier'],revoir:['Annonces à revoir','annonce à revoir','annonces à revoir'],completer:['Fiches à compléter','fiche à compléter','fiches à compléter']};
+const thumbs=node('span','home-thumbs');thumbs.setAttribute('aria-hidden','true');
+// The first task is a large card with its photos, the others are tiles.
+function arrange(rows){
+  const [first]=rows;
+  for(const [key,[name,one,many]] of Object.entries(HOME)){
+    const el=rowOf(key),count=Number(el.querySelector('.home-count').textContent),title=el.querySelector('.home-text strong'),text=el===first&&one?plural(count,one,many):name;
+    if(title.textContent!==text)title.textContent=text;el.classList.toggle('first',el===first);el.classList.toggle('wide',el===rows.at(-1)&&rows.length>1&&rows.length%2===0);
+  }
+  const key=first?.dataset.stock,shown=key?pick(stock,{list:key}).slice(0,4):[],sign=shown.map(r=>r.n+r.cat).join();
+  if(!shown.length){thumbs.remove();return}
+  if(thumbs.parentElement!==first)first.append(thumbs);
+  if(thumbs.dataset.sign!==sign){thumbs.dataset.sign=sign;thumbs.replaceChildren(...shown.map(picture))}
+}
+UI.tint=dark=>{const view=document.body.dataset.view;return view==='home'&&stock?dark?'#153a34':'#12443d':!dark&&['queue','article'].includes(view)?'#ffffff':''};
 const rowOf=key=>document.querySelector('[data-stock='+key+'],[data-home='+key+']');
 window.homeStock=()=>{
-  const on=!!stock;
+  const on=!!stock;$('homePanel').classList.toggle('linked',on);UI.applyTheme();
   $('homeMoney').hidden=$('homeTitle').hidden=!on;document.querySelector('[data-home=today]').hidden=on;document.querySelector('.home-links').hidden=on;$('homeSheet').hidden=!!sheet;$('homeNote').hidden=!on;$('homeSync').hidden=!sheet;$('homeCalm').hidden=true;
   if(sheet)drawSync();
-  if(!on){for(const el of document.querySelectorAll('[data-stock]'))el.hidden=true;document.querySelector('[data-home=todo]').hidden=document.querySelector('[data-home=offers]').hidden=false;return}
+  if(!on){arrange([]);for(const el of document.querySelectorAll('[data-stock]'))el.hidden=true;document.querySelector('[data-home=todo]').hidden=document.querySelector('[data-home=offers]').hidden=false;return}
   const month=monthTotals(stock),now=new Date(),t=tasks(stock);
   $('homeMoney').onclick=openAccounts;
   const due=quarterDue(now),remind=read(REMIND),late=due&&remind?.on&&!remind.done?.includes(due.year+'-'+due.quarter),declare=rowOf('declare');
   declare.querySelector('.home-count').textContent=late?'1':'0';if(late)declare.querySelector('small').textContent=quarterName(due.quarter)+' '+due.year+', au plus tard le '+due.end.toLocaleDateString('fr-FR',{day:'numeric',month:'long'});declare.onclick=()=>openAccounts(due);
   $('homeMoneyTitle').textContent='Encaissé en '+monthName(now.getMonth());
-  $('homeMoneyNet').textContent=month?euros(month.net):'—';
+  $('homeMoneyNet').textContent=month?euros(month.net):'—';$('homeMoneyNet').classList.toggle('long',$('homeMoneyNet').textContent.length>7);
   $('homeMoneyMargin').textContent=month?month.margin===null?'':euros(Math.round(month.margin))+' de marge après frais':'Le bilan du tableau est réglé sur '+(stock.balance?.year||'une autre année')+'. Change l’année dans Bilan mensuel.';
   const put=(key,count,text)=>{const el=rowOf(key);el.querySelector('.home-count').textContent=count;if(text!==undefined)el.querySelector('small').textContent=text};
   put('encaisser',t.encaisser.count,euros(t.encaisser.total)+(t.encaisser.oldest?', la plus ancienne a '+days(t.encaisser.oldest):''));
@@ -212,7 +237,7 @@ window.homeStock=()=>{
   for(const key of order){const el=rowOf(key);el.hidden=el.querySelector('.home-count').textContent==='0'||room<1;if(!el.hidden)room--}
   // Same order on screen as in this list, without touching rows already in place.
   let previous=$('homeTitle');for(const key of order){const el=rowOf(key);if(previous.nextElementSibling!==el)previous.after(el);previous=el}
-  $('homeCalm').hidden=room<5;
+  $('homeCalm').hidden=room<5;arrange(order.map(rowOf).filter(el=>!el.hidden));
 };
 const trial=()=>/test|essai|copie/i.test(sheet?.name||'');
 function drawSync(){
@@ -250,7 +275,7 @@ async function openAccounts(due){
   try{
     if(!accounts){
       const {createAccounts}=await import('./comptes.mjs');
-      accounts=createAccounts({G,sheet:()=>sheet,base:()=>base,waiting:()=>gestures.pending().length,euros,plural,clock,nameOf,read,write,key:KEYS.accounts,remind:REMIND,reading:()=>reading,reload,back:()=>studioNavigate('home'),openArticle:r=>openArticle(r,'comptes'),openList:list=>{select(list,false);studioNavigate('queue')}});
+      accounts=createAccounts({G,sheet:()=>sheet,base:()=>base,waiting:()=>gestures.pending().length,euros:v=>euros(v,true),plural,clock,nameOf,read,write,key:KEYS.accounts,remind:REMIND,reading:()=>reading,reload,back:()=>studioNavigate('home'),openArticle:r=>openArticle(r,'comptes'),openList:list=>{select(list,false);studioNavigate('queue')}});
     }
     accounts.open(due?.quarter?due:null);
   }catch(error){toast('Les comptes ne se sont pas ouverts. Réessaie avec Internet.',true);console.error(error)}
@@ -278,11 +303,12 @@ function drawLinks(){
 }
 
 // ---- One place that redraws what is on screen ----
-function show(){window.homeHint?.();drawPublished();drawArticles();if(!$('articlePanel').hidden)drawArticle();drawLinks();gestures.drawBuy();if(!$('accountsPanel').hidden)accounts?.draw();if(!$('settingsPanel').hidden)gestures.drawHistory($('gestureLog'));window.showStockHint()}
+function show(){UI.applyTheme();window.homeHint?.();drawPublished();drawArticles();if(!$('articlePanel').hidden)drawArticle();drawLinks();gestures.drawBuy();if(!$('accountsPanel').hidden)accounts?.draw();if(!$('settingsPanel').hidden)gestures.drawHistory($('gestureLog'));window.showStockHint()}
 let wasValid=G.valid();
 window.googleChanged=()=>{const now=G.valid();if(now&&!wasValid)refreshIfOld();wasValid=now;show()};
 window.addEventListener('lucie-offers',e=>{pc=e.detail;drawLinks()});
-window.addEventListener('lucie-view',()=>{show();refreshIfOld()});
+// Coming back to a screen, a photo taken meanwhile may replace a drawing.
+window.addEventListener('lucie-view',()=>{delete thumbs.dataset.sign;show();refreshIfOld()});
 document.addEventListener('visibilitychange',refreshIfOld);
 // The « Photos » count follows the badge of the tab.
 new MutationObserver(()=>{if(stock&&!$('queuePanel').hidden)drawChips()}).observe($('queueBadge'),{childList:true,attributes:true});

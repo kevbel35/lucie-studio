@@ -31,6 +31,7 @@
     drive:'<path d="M9 4h6l6 11-3 5H6l-3-5z"/><path d="M9 4l6 11h6M15 4L6 20M3 15h12"/>',
     copy:'<rect x="8" y="8" width="11" height="12" rx="2"/><path d="M5 16V6a2 2 0 0 1 2-2h8"/>',
     euro:'<path d="M17 6.500a7 7 0 1 0 0 11M4 10.500h9M4 13.500h8"/>',
+    filter:'<path d="M4 7h16M7 12h10M10 17h4"/>',
     sheet:'<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 10h16M4 15h16M10 4v16"/>'
   };
   const NS='http://www.w3.org/2000/svg';
@@ -46,13 +47,15 @@
   // L’étiquette de l’article : « Article » reste lu par VoiceOver, seul le numéro est affiché.
   function numberTag(number,label='Article '){const tag=node('strong','numtag'),hidden=node('span','sr-only',label);tag.append(hidden,String(number));return tag}
   function badge(kind,text,name){const b=node('span','state');b.dataset.kind=kind;if(name)b.append(icon(name,15));b.append(node('span','',text));return b}
+  // Une seule écriture des montants : « 12 € » s’il est rond, « 9,50 € » sinon, toujours deux décimales avec « cents ».
+  function euros(value,cents=false){const v=Math.round(value*100)/100,digits=cents||!Number.isInteger(v)?2:0;return v.toLocaleString('fr-FR',{minimumFractionDigits:digits,maximumFractionDigits:digits})+'\u00a0€'}
   // ---- Thème : celui de l’appareil, sauf choix contraire ----
   const media=root.matchMedia?.('(prefers-color-scheme: dark)');
   const theme=()=>{try{const t=localStorage.getItem('lucieTheme');if(t)return t;const old=localStorage.getItem('lucieDark');return old==='1'?'dark':old==='0'?'light':'auto'}catch{return 'auto'}};
   function applyTheme(){
     const choice=theme(),dark=choice==='dark'||choice==='auto'&&!!media?.matches;
     document.documentElement.classList.toggle('dark',dark);
-    document.querySelector('meta[name=theme-color]')?.setAttribute('content',dark?'#0e1816':'#f2f5f3');
+    document.querySelector('meta[name=theme-color]')?.setAttribute('content',root.LucieUI?.tint?.(dark)||(dark?'#0e1816':'#f2f5f3'));
   }
   function setTheme(choice){try{localStorage.setItem('lucieTheme',choice)}catch{}applyTheme()}
   media?.addEventListener?.('change',applyTheme);
@@ -67,10 +70,11 @@
     sheetBox.replaceChildren(node('h2','',title),...items.filter(Boolean).map(item=>{
       const el=node(item.href?'a':'button','sheet-item'+(item.danger?' danger':''));
       if(item.href){el.href=item.href;el.target='_blank';el.rel='noopener'}else{el.type='button';el.disabled=!!item.disabled;el.onclick=item.run}
-      if(item.icon)el.append(icon(item.icon,21));el.append(node('span','',item.label));return el;
+      if(item.icon)el.append(icon(item.icon,21));el.append(node('span','',item.label));
+      if(item.count!==undefined)el.append(node('strong','sheet-count',String(item.count)));if(item.on)el.setAttribute('aria-current','true');return el;
     }),Object.assign(node('button','sheet-item quiet','Fermer'),{type:'button'}));
     sheetBox.showModal();
   }
-  root.LucieUI={icon,installIcons,node,numberTag,badge,theme,setTheme,applyTheme,sheet,installSheet};
+  root.LucieUI={icon,installIcons,node,numberTag,badge,euros,tint:null,theme,setTheme,applyTheme,sheet,installSheet};
   applyTheme();
 })(globalThis);

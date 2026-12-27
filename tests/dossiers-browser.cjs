@@ -3,7 +3,7 @@
 const {test, before, after, beforeEach, afterEach} = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
-const {root, serve, launch} = require('./helpers/browser.cjs');
+const {root, serve, launch, chip} = require('./helpers/browser.cjs');
 const {article, balance, blank, dayOf, fakeSheet} = require('./helpers/suivi-fixture.cjs');
 let browser, hosted, context, page, sheet, google;
 const today = dayOf(new Date()), shots = process.env.LUCIE_SHOTS;
@@ -53,18 +53,18 @@ test('one price for everything, a wrong number, and a list kept after closing', 
   await menu('Des achats'); await page.fill('#gesture label:has-text("Lieu") input', 'Brocante'); await page.fill('#gesture label:has-text("Prix pour le tout") input', '10'); await page.click('#gestureSave'); await buy('Lot A', ''); await buy('Lot B', '');
   await page.fill('#buyPanel label:has-text("Numéro") input', '7'); await buy('Lot C', ''); assert.match(await page.innerText('.gesture-note'), /ne doit pas être réutilisé/); await page.fill('#buyPanel label:has-text("Numéro") input', '12');
   await page.reload(); await page.evaluate(() => window.draftReady); await page.waitForFunction(() => !document.getElementById('homeNote').hidden); await menu('Reprendre les achats, 2 articles'); assert.equal(await page.inputValue('#buyPanel label:has-text("Nom") input'), 'Lot C'); await tap('Noter et passer au suivant');
-  assert.match(await page.innerText('.buy-list'), /3 articles notés[\s\S]*3,34 €[\s\S]*3,33 €[\s\S]*3,33 €/); await page.click('#buySave'); await bar('3 achats enregistrés'); assert.deepEqual([10, 11, 12].map(n => sheet.cell(n, 'Coût d’achat (€)')), [3.34, 3.33, 3.33]);
+  assert.match(await page.innerText('.buy-list'), /3 articles notés[\s\S]*3,34 €[\s\S]*3,33 €[\s\S]*3,33 €/); await page.click('#buySave'); await bar('3 achats enregistrés'); assert.deepEqual([10, 11, 12].map(n => sheet.cell(n, 'Coût d’achat (€)')), [3.34, 3.33, 3.33]);
 });
 
 test('an answer lost while creating: nothing is created twice', async () => {
   google.lost = true; await menu('Une dépense'); await page.fill('.price-field input', '3,04'); await page.fill('#gesture label:has-text("Article concerné") input', '1'); await shot('depense'); assert.ok(await wide()); await page.click('#gestureSave'); await bar('à synchroniser');
   await page.click('#homeSync'); await page.waitForFunction(() => JSON.parse(localStorage.getItem('lucieGestes'))[0].state === 'fait'); assert.equal(google.posts, 1); assert.deepEqual(sheet.tabs['Dépenses'].lines.slice(2), [[today, 'Vinted', 'Boost', 3.04, 'Solde Vinted', '', 1, 'Boost — article 1']]);
-  await page.click('#openSettings'); assert.match(await page.innerText('#gestureLog'), /Dépense 3,04 €, boost/);
+  await page.click('#openSettings'); assert.match(await page.innerText('#gestureLog'), /Dépense 3,04 €, boost/);
 });
 
 test('a parcel from the sale panel, then its payment in one tap', async () => {
   await open(1); await tap('Vendu'); await tap('Plusieurs articles dans ce colis'); assert.equal(await page.isDisabled('#gestureSave'), true); await page.fill('#gesture label:has-text("Ajouter un article") input', '5'); await tap('Ajouter'); assert.match(await page.innerText('.gesture-note'), /déjà vendu/);
-  await page.fill('#gesture label:has-text("Ajouter un article") input', '2'); await tap('Ajouter'); await page.fill('.price-field input', '36'); assert.match(await page.innerText('.cash-list'), /16,00 €[\s\S]*20,00 €/); await shot('colis'); assert.ok(await wide()); await page.click('#gestureSave'); await bar('Vente du lot L002 : enregistrée');
+  await page.fill('#gesture label:has-text("Ajouter un article") input', '2'); await tap('Ajouter'); await page.fill('.price-field input', '36'); assert.match(await page.innerText('.cash-list'), /16 €[\s\S]*20 €/); await shot('colis'); assert.ok(await wide()); await page.click('#gestureSave'); await bar('Vente du lot L002 : enregistrée');
   await tap('Lot encaissé'); await page.click('#gestureSave'); await bar('Encaissement du lot L002 : enregistré'); assert.deepEqual([1, 2].map(n => sheet.cell(n, 'Statut')), ['Encaissée', 'Encaissée']); assert.equal(sheet.tabs['Registre lots'].lines[2][4], 'Encaissé'); assert.equal(google.posts, 2);
 });
 
@@ -75,7 +75,7 @@ test('a paid sale comes back: received, refunded, in stock again', async () => {
 });
 
 test('records one after the other, asking only for what is missing', async () => {
-  await page.click('[data-view=queue]'); await page.locator('#stockChips').getByRole('button', {name: /^À compléter/}).click(); await tap('Compléter une fiche après l’autre'); const first = await page.innerText('#gesture'); assert.match(first, /Fiche du 4[\s\S]*État/); assert.doesNotMatch(first, /Taille/);
+  await page.click('[data-view=queue]'); await chip(page, /^Fiches à compléter/); await tap('Compléter une fiche après l’autre'); const first = await page.innerText('#gesture'); assert.match(first, /Fiche du 4[\s\S]*État/); assert.doesNotMatch(first, /Taille/);
   await tap('Très bon état'); await page.click('#gestureSave'); await page.waitForFunction(() => /Fiche du 3/.test(document.getElementById('gesture').textContent)); await tap('M'); await shot('fiche'); assert.ok(await wide()); await page.click('#gestureSave'); await page.waitForFunction(() => JSON.parse(localStorage.getItem('lucieGestes')).filter(o => o.state === 'fait').length === 2);
   assert.equal(sheet.cell(4, 'État'), 'Très bon état'); assert.equal(sheet.cell(3, 'Taille'), 'M'); assert.match(await page.innerText('#stockCount'), /Aucun article/);
 });

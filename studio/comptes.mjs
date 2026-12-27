@@ -70,7 +70,7 @@ export function createAccounts({G,sheet,base,waiting,euros,plural,clock,nameOf,r
     const row=node('div','row even'),save=next=>{if(!write(remind,next))toast('Réglage non enregistré sur cet iPhone.',true);window.homeHint?.();draw()};
     if(left!==null)row.append(button('Copier le montant','btn soft',()=>copy(left.toLocaleString('fr-FR',{useGrouping:false,minimumFractionDigits:Number.isInteger(left)?0:2,maximumFractionDigits:2})).catch(e=>toast(e.message,true)),'copy'));
     if(over)row.append(button(made?'Pas encore déclaré':'C’est déclaré','btn',()=>save({...choice,done:made?choice.done.filter(x=>x!==id):[...(choice.done||[]).slice(-11),id]}),made?'rot':'check'));
-    const label=node('label','switch'),tick=node('input');tick.type='checkbox';tick.checked=!!choice.on;tick.dataset.key='rappel';tick.onchange=()=>save({...choice,on:tick.checked});label.append(node('span','','Me le rappeler sur l’Accueil à la fin de chaque trimestre'),tick);
+    const label=node('label','switch'),tick=node('input');tick.type='checkbox';tick.setAttribute('role','switch');tick.checked=!!choice.on;tick.dataset.key='rappel';tick.onchange=()=>save({...choice,on:tick.checked});label.append(node('span','','Me le rappeler sur l’Accueil à la fin de chaque trimestre'),tick);
     box.append(row,label);return box;
   }
 

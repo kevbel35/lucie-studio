@@ -46,7 +46,7 @@ export function createDossiers({kit,sheet,stock,euros,shortDate,nameOf,read,writ
       const p=parts();split.hidden=!priced()||rows.length<2;
       list.replaceChildren(...rows.map((r,i)=>{
         const el=node('div','cash-line'),text=node('span','home-text'),out=button('','icon-btn',()=>{rows=rows.filter(x=>x!==r);draw()},'close');out.className='icon-btn';out.setAttribute('aria-label','Retirer le '+r.n);
-        text.append(node('strong','','n° '+r.n+' · '+nameOf(r)),node('small','',r.price?'annoncé '+euros(r.price):'sans prix annoncé'));el.append(text,node('strong','',p?euros(p[i],true):'—'),out);return el;
+        text.append(node('strong','','n° '+r.n+' · '+nameOf(r)),node('small','',r.price?'annoncé '+euros(r.price):'sans prix annoncé'));el.append(text,node('strong','',p?euros(p[i]):'—'),out);return el;
       }));
       shown.go.lastChild.textContent=rows.length>1?'Vendre ces '+rows.length+' articles':'Ajoute au moins deux articles';shown.go.disabled=rows.length<2;
     }
@@ -60,7 +60,7 @@ export function createDossiers({kit,sheet,stock,euros,shortDate,nameOf,read,writ
   const lotReady=r=>r.state==='encaisser'&&!!r.lot&&mates(r).length>1&&mates(r).every(x=>x.state==='encaisser'&&!x.sync&&x.sale!==undefined);
   function credit(r){
     const rows=mates(r),day=dayChoice(),list=node('div','cash-list'),sum=rows.reduce((s,x)=>s+cents(x.sale),0)/100;
-    for(const x of rows){const el=node('div','cash-line'),text=node('span','home-text');text.append(node('strong','','n° '+x.n+' · '+nameOf(x)));el.append(text,node('strong','',euros(x.sale,true)));list.append(el)}
+    for(const x of rows){const el=node('div','cash-line'),text=node('span','home-text');text.append(node('strong','','n° '+x.n+' · '+nameOf(x)));el.append(text,node('strong','',euros(x.sale)));list.append(el)}
     open('Encaissement du lot '+r.lot,[list,part('Argent reçu le',day.box)],'Encaissé, '+euros(sum),()=>{
       const d=day.value();if(d===null)return badDay;if(d<r.soldAt)return 'Le lot a été vendu le '+shortDate(r.soldAt)+', après cette date.';
       if(!record([newCredit(rows,r.lot,d,id())]))return 'Saisie non gardée.';
@@ -75,18 +75,18 @@ export function createDossiers({kit,sheet,stock,euros,shortDate,nameOf,read,writ
     const partial=()=>price.value()!==null&&price.value()<r.sale;
     function draw(){
       const s=step.value();money.hidden=s!=='rembourse';
-      text.textContent=s===PLANNED?'L’argent de cette vente n’est plus attendu tant que le retour est ouvert.':s===RECEIVED?paid&&!refunded?'Il restera à noter le remboursement.':'Tu pourras ensuite remettre l’article en stock.':s===CANCELLED?'La vente ne sera jamais payée. Tu pourras ensuite remettre l’article en stock.':partial()?'L’acheteur garde l’article. La vente reste comptée pour '+euros(r.sale-price.value(),true)+'.':'La vente ne comptera plus dans tes gains.';
+      text.textContent=s===PLANNED?'L’argent de cette vente n’est plus attendu tant que le retour est ouvert.':s===RECEIVED?paid&&!refunded?'Il restera à noter le remboursement.':'Tu pourras ensuite remettre l’article en stock.':s===CANCELLED?'La vente ne sera jamais payée. Tu pourras ensuite remettre l’article en stock.':partial()?'L’acheteur garde l’article. La vente reste comptée pour '+euros(r.sale-price.value())+'.':'La vente ne comptera plus dans tes gains.';
     }
     open('Retour du '+r.n,[part('Où en est-il ?',step.box),money,text],'Enregistrer',()=>{
       const s=step.value();if(s!=='rembourse'){if(s===now)return 'C’est déjà l’étape notée dans le tableau.';return save(r,{back:s})}
-      if(price.value()===null)return badPrice;if(price.value()>r.sale)return 'Le remboursement dépasse le prix de vente, '+euros(r.sale,true)+'.';if(day.value()===null)return badDay;if(day.value()<r.paidAt)return 'L’argent est arrivé le '+shortDate(r.paidAt)+', après cette date.';
+      if(price.value()===null)return badPrice;if(price.value()>r.sale)return 'Le remboursement dépasse le prix de vente, '+euros(r.sale)+'.';if(day.value()===null)return badDay;if(day.value()<r.paidAt)return 'L’argent est arrivé le '+shortDate(r.paidAt)+', après cette date.';
       return save(r,{back:partial()?NONE:now||PLANNED,refund:price.value(),day:day.value()});
     });
     draw();
   }
   const save=(r,values)=>record([gesture('retour',r,values,{sheet:id(),name:nameOf(r)})])?'':'Saisie non gardée.';
   function restock(r){
-    const online=r.vinted||r.ebay,again=choice([['non','Non, à refaire'],['oui','Oui, déjà en ligne']],'non'),facts=node('p','mini',(r.paidAt?'Tu as reçu puis remboursé '+euros(r.sale,true)+'.':'Tu n’as jamais reçu les '+euros(r.sale,true)+' de cette vente.')+' La vente sera rangée dans Historique transactions et l’article gardera le n°\u00a0'+r.n+'.');
+    const online=r.vinted||r.ebay,again=choice([['non','Non, à refaire'],['oui','Oui, déjà en ligne']],'non'),facts=node('p','mini',(r.paidAt?'Tu as reçu puis remboursé '+euros(r.sale)+'.':'Tu n’as jamais reçu les '+euros(r.sale)+' de cette vente.')+' La vente sera rangée dans Historique transactions et l’article gardera le n°\u00a0'+r.n+'.');
     open('Remettre le '+r.n+' en stock',[facts,online&&part('L’annonce est-elle déjà republiée ?',again.box),node('p','mini','Vérifie que tu as bien l’article. Ce rangement ne s’annule pas depuis Lucie.')],'Remettre en stock',()=>{
       const wrong=notRestockable(r);if(wrong)return wrong;if(!record([newRestock(r,again.value()==='oui',id())]))return 'Saisie non gardée.';
     });
@@ -96,7 +96,7 @@ export function createDossiers({kit,sheet,stock,euros,shortDate,nameOf,read,writ
   const fixable=r=>!r.twice&&!r.sync&&missing(r).fields.length>0;
   function editor(r,{label,keys}){
     const k=keys[0];
-    if(k==='wallet'){const f=priceField(r.wallet,'Part payée avec le solde Vinted');return {box:part('Payé avec le solde Vinted, sur '+euros(r.cost??0,true),f.label),get(){const v=costOf(f.input.value);return v===null||r.cost===undefined||v>r.cost?null:{wallet:v,card:Math.round((r.cost-v)*100)/100}}}}
+    if(k==='wallet'){const f=priceField(r.wallet,'Part payée avec le solde Vinted');return {box:part('Payé avec le solde Vinted, sur '+euros(r.cost??0),f.label),get(){const v=costOf(f.input.value);return v===null||r.cost===undefined||v>r.cost?null:{wallet:v,card:Math.round((r.cost-v)*100)/100}}}}
     if(['bought','first','soldAt','onVinted','onEbay'].includes(k)){const d=dayChoice();return {box:part(label,d.box),get:()=>d.value()===null?null:{[k]:d.value()}}}
     if(['cost','price','sale'].includes(k)){const f=priceField(undefined,label+' en euros');return {box:part(label,f.label),get(){const v=k==='cost'?costOf(f.input.value):priceOf(f.input.value);return v===null?null:{[k]:v}}}}
     if(['cat','cond','site'].includes(k)){const c=choice((k==='cat'?CATEGORIES:k==='cond'?CONDITIONS:['Vinted','eBay','Autre']).map(x=>[x,x]),'');c.box.className='chips';return {box:part(label,c.box),get:()=>c.value()?{[k]:c.value()}:null}}
@@ -126,9 +126,9 @@ export function createDossiers({kit,sheet,stock,euros,shortDate,nameOf,read,writ
   const waiting=()=>phone().photos.filter(n=>n>topNumber(stock())&&!rowOf(n)&&!draft.items.some(x=>x.n===n)).sort((a,b)=>a-b);
   function costs(){
     const known=draft.items.filter(x=>x.cost!==null),blank=draft.items.length-known.length,sum=known.reduce((s,x)=>s+cents(x.cost),0)/100;
-    if(!blank)return draft.total!==null&&cents(draft.total)!==cents(sum)?{wrong:'Les articles font '+euros(sum,true)+', pas '+euros(draft.total,true)+'.'}:{list:draft.items.map(x=>x.cost),sum};
+    if(!blank)return draft.total!==null&&cents(draft.total)!==cents(sum)?{wrong:'Les articles font '+euros(sum)+', pas '+euros(draft.total)+'.'}:{list:draft.items.map(x=>x.cost),sum};
     if(draft.total===null)return {wrong:'Il manque le prix de '+several(blank,'article')+', ou le prix payé pour le tout.',sum};
-    if(draft.total<sum)return {wrong:'Le prix du tout, '+euros(draft.total,true)+', est sous celui des articles.'};
+    if(draft.total<sum)return {wrong:'Le prix du tout, '+euros(draft.total)+', est sous celui des articles.'};
     const parts=share((cents(draft.total)-cents(sum))/100,Array(blank).fill(1));return {list:draft.items.map(x=>x.cost===null?parts.shift():x.cost),sum:draft.total};
   }
   function common(first=false){
@@ -157,13 +157,13 @@ export function createDossiers({kit,sheet,stock,euros,shortDate,nameOf,read,writ
   function drawBuy(){
     const box=$('buyPanel');if(box.hidden||!draft||!stock())return;
     const head=node('div','view-head'),back=button('','icon-btn',()=>studioNavigate('home'),'back');back.className='icon-btn';back.setAttribute('aria-label','Retour');head.append(back,node('h1','','Achats du jour'));
-    const top=button('','card home-link',()=>common());top.className='card home-link';top.replaceChildren(Object.assign(node('span','home-icon'),{}),(()=>{const t=node('span','home-text');t.append(node('strong','',draft.place||'Où et quand ?'),node('small','',draft.day?(draft.day===dayOf()?'Aujourd’hui':'Le '+shortDate(draft.day))+', '+draft.pay.toLowerCase().replace('vinted','Vinted')+(draft.total!==null?', '+euros(draft.total,true)+' pour le tout':''):'À remplir une seule fois'));return t})(),UI.icon('edit',20));top.firstChild.append(UI.icon('box'));top.setAttribute('aria-label','Changer la date, le lieu ou le paiement');
+    const top=button('','card home-link',()=>common());top.className='card home-link';top.replaceChildren(Object.assign(node('span','home-icon'),{}),(()=>{const t=node('span','home-text');t.append(node('strong','',draft.place||'Où et quand ?'),node('small','',draft.day?(draft.day===dayOf()?'Aujourd’hui':'Le '+shortDate(draft.day))+', '+draft.pay.toLowerCase().replace('vinted','Vinted')+(draft.total!==null?', '+euros(draft.total)+' pour le tout':''):'À remplir une seule fois'));return t})(),UI.icon('edit',20));top.firstChild.append(UI.icon('box'));top.setAttribute('aria-label','Changer la date, le lieu ou le paiement');
     const sum=costs(),list=node('div','card buy-list');list.hidden=!draft.items.length;
     if(draft.items.length){
       list.append(node('h2','',draft.items.length>1?draft.items.length+' articles notés':'1 article noté'));
       draft.items.forEach((x,i)=>{
         const el=node('div','cash-line'),text=node('span','home-text'),more=button('','icon-btn',()=>UI.sheet('Article '+x.n,[{label:'Corriger',icon:'edit',run:()=>{draft.items.splice(i,1);draft.form={...x,cost:x.cost===null?'':String(x.cost).replace('.',',')};keepDraft();drawBuy()}},{label:'Retirer de la liste',icon:'trash',danger:true,run:()=>{draft.items.splice(i,1);keepDraft();drawBuy()}}]),'more');
-        more.className='icon-btn';more.setAttribute('aria-label','Modifier le '+x.n);text.append(node('strong','',x.name),node('small','',bought(x)));el.append(UI.numberTag(x.n),text,node('strong','',sum.list?euros(sum.list[i],true):x.cost===null?'—':euros(x.cost,true)),more);list.append(el);
+        more.className='icon-btn';more.setAttribute('aria-label','Modifier le '+x.n);text.append(node('strong','',x.name),node('small','',bought(x)));el.append(UI.numberTag(x.n),text,node('strong','',sum.list?euros(sum.list[i]):x.cost===null?'—':euros(x.cost)),more);list.append(el);
       });
     }
     const f=draft.form,ahead=waiting(),free=f.n||freeNumber(stock(),taken());

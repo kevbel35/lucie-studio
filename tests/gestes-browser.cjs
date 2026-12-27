@@ -44,23 +44,23 @@ const tap = name => page.getByRole('button', {name, exact: true}).click();
 const bar = text => page.waitForFunction(t => {const b = document.getElementById('gestureBar'); return !b.hidden && new RegExp(t).test(b.textContent);}, text);
 
 test('a sale: three taps, the money left before saving, then undo', async () => {
-  await open(3); await tap('Vendu'); assert.equal(await page.inputValue('.price-field input'), '12'); assert.match(await page.innerText('.gesture-result'), /Il te reste\s+9,00 €/);
-  await page.fill('.price-field input', '10,5'); assert.match(await page.innerText('.gesture-result'), /7,50 €/); await tap('Hier'); await page.click('#gestureSave');
+  await open(3); await tap('Vendu'); assert.equal(await page.inputValue('.price-field input'), '12'); assert.match(await page.innerText('.gesture-result'), /Il te reste\s+9 €/);
+  await page.fill('.price-field input', '10,5'); assert.match(await page.innerText('.gesture-result'), /7,50 €/); await tap('Hier'); await page.click('#gestureSave');
   await bar('Vente du 3 : enregistré'); assert.deepEqual(['Vendu', 'Plateforme de vente', 'Date de vente', 'Prix de vente (€)'].map(k => sheet.cell(3, k)), [true, 'Vinted', today - 1, 10.5]);
-  assert.match(await page.innerText('#articlePanel'), /À encaisser[\s\S]*7,50 €/); await page.locator('#gestureBar').getByRole('button', {name: 'Annuler'}).click();
+  assert.match(await page.innerText('#articlePanel'), /À encaisser[\s\S]*7,50 €/); await page.locator('#gestureBar').getByRole('button', {name: 'Annuler'}).click();
   await bar('Annulation du 3 : enregistré'); assert.equal(sheet.cell(3, 'Vendu'), false); assert.equal(sheet.cell(3, 'Prix de vente (€)'), ''); assert.match(await page.innerText('#articlePanel'), /En ligne/);
 });
 
 test('a wrong price or date never leaves the panel, a loss is announced', async () => {
   await open(3); await tap('Vendu');
   for (const wrong of ['', '0', 'abc', '12,345', '-4']) {await page.fill('.price-field input', wrong); await page.click('#gestureSave'); assert.match(await page.innerText('.gesture-note'), /Écris un prix/);}
-  await page.fill('.price-field input', '2'); assert.match(await page.innerText('.gesture-result'), /Sous le coût d’achat\s+-1,00 €/);
+  await page.fill('.price-field input', '2'); assert.match(await page.innerText('.gesture-result'), /Sous le coût d’achat\s+-1 €/);
   await tap('Autre date'); await page.click('#gestureSave'); assert.match(await page.innerText('.gesture-note'), /Choisis une date/); assert.equal(google.posts, 0); assert.equal(await page.isVisible('#gesture'), true);
 });
 
 test('several payments at once, lots left aside, one request', async () => {
   await page.locator('#stockChips').getByRole('button', {name: /À encaisser/}).click(); await tap('Encaisser plusieurs ventes'); assert.equal(await page.locator('.cash-list label').count(), 2, 'The lot stays in the sheet');
-  assert.equal(await page.isDisabled('#gestureSave'), true); for (const box of await page.locator('.cash-list input').all()) await box.check(); assert.equal(await page.innerText('#gestureSave'), 'Encaisser 2 ventes, 20 €'); await page.click('#gestureSave');
+  assert.equal(await page.isDisabled('#gestureSave'), true); for (const box of await page.locator('.cash-list input').all()) await box.check(); assert.equal(await page.innerText('#gestureSave'), 'Encaisser 2 ventes, 20 €'); await page.click('#gestureSave');
   await bar('2 encaissements enregistrés'); assert.equal(google.posts, 1); assert.deepEqual([4, 5, 6].map(n => sheet.cell(n, 'Date d’encaissement')), [today, today, '']);
   await page.locator('#stockChips').getByRole('button', {name: /Tous/}).click(); await open(6); assert.equal(await page.getByRole('button', {name: 'Encaissé', exact: true}).count(), 0);
 });
@@ -94,12 +94,12 @@ test('Google session expired: kept, then one tap reconnects and sends', async ()
 
 test('sheet changed meanwhile: both values are shown and the choice is respected', async () => {
   sheet.write([{range: "'Ventes'!O11", values: [[20]]}]); await open(3); await tap('Autres actions'); await tap('Changer le prix'); await page.fill('.price-field input', '9'); await page.click('#gestureSave'); await bar('à vérifier');
-  assert.match(await page.innerText('.gesture-wait'), /Prix annoncé : 20,00 € dans le tableau, 9,00 € dans ta saisie/); assert.equal(google.posts, 0); await tap('Mettre ma saisie'); await bar('Prix du 3 : enregistré'); assert.equal(sheet.cell(3, 'Prix annoncé (€)'), 9);
+  assert.match(await page.innerText('.gesture-wait'), /Prix annoncé : 20 € dans le tableau, 9 € dans ta saisie/); assert.equal(google.posts, 0); await tap('Mettre ma saisie'); await bar('Prix du 3 : enregistré'); assert.equal(sheet.cell(3, 'Prix annoncé (€)'), 9);
 });
 
 test('settings keep the history, and what waits protects the copy from being erased', async () => {
   await open(3); await tap('Vendu'); await page.click('#gestureSave'); await bar('enregistré'); google.down = true; await tap('Encaissé'); await page.click('#gestureSave'); await bar('à synchroniser');
-  await page.click('[data-view=home]'); assert.match(await page.innerText('#homeSync'), /1 saisie à synchroniser/); await page.click('#openSettings'); assert.match(await page.innerText('#gestureLog'), /n° 3 · Encaissement[\s\S]*À synchroniser[\s\S]*n° 3 · Vente 12,00 €/);
+  await page.click('[data-view=home]'); assert.match(await page.innerText('#homeSync'), /1 saisie à synchroniser/); await page.click('#openSettings'); assert.match(await page.innerText('#gestureLog'), /n° 3 · Encaissement[\s\S]*À synchroniser[\s\S]*n° 3 · Vente 12 €/);
   await tap('Effacer la copie'); assert.match(await page.textContent('#toast'), /saisies attendent/); assert.notEqual(await page.evaluate(() => localStorage.getItem('lucieGestes')), null);
 });
 
@@ -138,7 +138,7 @@ test('a live signal shows the offer at once, a cut falls back to readings, an ac
   tree.offres['offre-0123456789abcdef'] = {number: '3', price: 9.5, shown: 12, state: 'sent', createdAt: Date.now()}; const start = Date.now(); await signal('/offres', tree.offres); await page.locator('.offer').waitFor(); assert.ok(Date.now() - start < 2000);
   // Cut: read at once, then as before.
   reads.length = 0; await page.evaluate(() => window.streams.findLast(s => !s.closed).on.error({})); await page.waitForFunction(() => window.streams.every(s => s.closed)); await page.waitForTimeout(300); assert.ok(reads.includes('offres'));
-  await page.getByRole('button', {name: 'Acceptée, noter la vente : article 3'}).click(); assert.equal(await page.inputValue('.price-field input'), '9,5'); assert.match(await page.innerText('.gesture-result'), /6,50 €/); assert.equal(google.posts, 0, 'Nothing is written before the last tap');
+  await page.getByRole('button', {name: 'Acceptée, noter la vente : article 3'}).click(); assert.equal(await page.inputValue('.price-field input'), '9,5'); assert.match(await page.innerText('.gesture-result'), /6,50 €/); assert.equal(google.posts, 0, 'Nothing is written before the last tap');
   await page.click('#gestureSave'); await bar('Vente du 3 : enregistré'); assert.equal(sheet.cell(3, 'Prix de vente (€)'), 9.5);
   await tap('Retour à la liste'); await page.locator('.offer', {hasText: 'Vente déjà notée'}).waitFor();
   assert.doesNotMatch(JSON.stringify(tree), /profit|cost|9\.00/);

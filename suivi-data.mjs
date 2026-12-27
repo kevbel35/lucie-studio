@@ -114,7 +114,7 @@ export const shownPrice=r=>r.sale??r.price??null;
 export const profitOf=r=>r.sale!==undefined?r.profit??null:r.price!==undefined&&r.cost!==undefined?Math.round((r.price-r.cost)*100)/100:null;
 export const incomplete=r=>!!r.twice||/^à vérifier/i.test(r.check||'')||r.state==='inconnu';
 export const toReview=(r,delay,today=dayOf())=>r.state==='ligne'&&(!!r.vinted&&today-r.onVinted>=delay.vinted||!!r.ebay&&today-r.onEbay>=delay.ebay);
-export const LISTS=[['tous','Tous'],['preparer','À préparer'],['pret','Prêts'],['ligne','En ligne'],['encaisser','À encaisser'],['encaisse','Encaissés'],['retour','Retours'],['revoir','À revoir'],['completer','À compléter']];
+export const LISTS=[['tous','Tous'],['preparer','À préparer'],['pret','Prêts à publier'],['ligne','En ligne'],['encaisser','À encaisser'],['encaisse','Encaissés'],['retour','Retours à suivre'],['revoir','Annonces à revoir'],['completer','Fiches à compléter']];
 export const inList=(r,list,delay,today)=>list==='tous'||(list==='revoir'?toReview(r,delay,today):list==='completer'?incomplete(r):r.state===list);
 export function counts(stock,today=dayOf()){
   const c=Object.fromEntries(LISTS.map(([k])=>[k,0]));

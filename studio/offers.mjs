@@ -6,7 +6,7 @@ const el=(tag,text,className)=>{const n=document.createElement(tag);if(text!==un
 const EVERY=15000,EVERY_READING=5000,READ_WAIT=16*6e4,SEND_WAIT=16*6e4,EVERY_HOME=60000,EVERY_LIVE=60000,FOLLOW_EVERY=3e5,PC_SILENT=90000,ANSWER_KEPT=864e5,KEYS={config:'lucieRelay',token:'lucieRelayToken',sent:'lucieRelaySent',message:'lucieRelayMessage',published:'luciePublications'};
 const read=key=>{try{return JSON.parse(localStorage.getItem(key))}catch{return null}},write=(key,value)=>{if(value==null)localStorage.removeItem(key);else localStorage.setItem(key,JSON.stringify(value))};
 const memory={get:async()=>read(KEYS.token),set:async value=>write(KEYS.token,value)};
-const euros=n=>Number(n).toLocaleString('fr-FR',{style:'currency',currency:'EUR'}),clock=at=>new Date(at).toLocaleString('fr-FR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+const euros=n=>UI.euros(Number(n)),clock=at=>new Date(at).toLocaleString('fr-FR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
 const LABELS={approved:'Validée. Pas encore envoyée sur Vinted.',cancelled:'Ignorée.',sending:'Envoi en cours…',sent:'Envoyée sur Vinted.',uncertain:'À vérifier sur Vinted.',failed:'Non envoyée.',expired:'Expirée.'};
 
 const form=el('form');form.id='offersForm';form.hidden=true;
