@@ -45,14 +45,14 @@ test('the accounts load only when opened, then month, quarter and year say what 
   assert.equal(google.asked.length, 1); assert.equal(await page.evaluate(() => performance.getEntriesByType('resource').some(r => /comptes/.test(r.name))), false);
   await open(); assert.equal(google.asked.length, 2); await shot('comptes');
   assert.match(await panel('.money'), /Encaissé\s+152,50 €\s+115,00 € en novembre\s+Coût des articles vendus\s+− 15,00 €\s+Frais\s+− 4,50 €\s+Marge après frais\s+133,00 €\s+100,00 € en novembre\s+Achats de stock\s+6,00 €\s+Trésorerie\s+142,00 €/);
-  await page.getByRole('button', {name: /^Novembre : 115 € encaissés/}).click(); assert.match(await panel('.money'), /Encaissé\s+115,00 €/); assert.match(await panel('.segments'), /Novembre/);
+  await page.getByRole('button', {name: /^Novembre : 115,00 € encaissés/}).click(); assert.match(await panel('.money'), /Encaissé\s+115,00 €/); assert.match(await panel('.segments'), /Novembre/);
   await tap('Trimestre'); assert.match(await panel('.money'), /Encaissé\s+267,50 €/); await tap('Année'); assert.match(await panel('.money'), /Marge après frais\s+233,00 €/); assert.equal(await page.locator('.declare').count(), 0);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); if (shots) {await tap('Novembre'); await page.getByRole('button', {name: /^Décembre :/}).click(); await shot('comptes-entier', true);}
 });
 
 test('the amount to declare: copied as it is, with the sales that are missing', async () => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], {origin: hosted.origin}); await open(); await tap('Trimestre');
-  assert.match(await panel('.declare'), /4e trimestre, en cours\s+267,50 €\s+1 vente pas encore encaissée n’y est pas \(10 €\)\.\s+Au plus tard le 31 janvier 2027/);
+  assert.match(await panel('.declare'), /4e trimestre, en cours\s+267,50 €\s+1 vente pas encore encaissée n’y est pas \(10,00 €\)\.\s+Au plus tard le 31 janvier 2027/);
   await tap('Copier le montant'); await page.waitForFunction(() => /Copié/.test(document.body.innerText)); assert.equal(await page.evaluate(() => navigator.clipboard.readText()), '267,50');
 });
 

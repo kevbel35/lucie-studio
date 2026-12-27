@@ -17,4 +17,6 @@ async function launch() {
   return chromium.launch({executablePath: process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe', timeout:20000,
     args: process.env.LUCIE_SOFTWARE_RENDERING==='1'?['--disable-gpu','--in-process-gpu']:[]});
 }
-module.exports = {root, serve, launch};
+// A list in front, or behind « Filtrer ».
+const chip = async (page, name) => {const front = page.locator('#stockChips').getByRole('button', {name}); if (await front.count()) return front.click(); await page.click('#stockFilter'); await page.locator('#sheet').getByRole('button', {name}).click();};
+module.exports = {chip, root, serve, launch};

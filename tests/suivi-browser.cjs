@@ -3,7 +3,7 @@
 const {test, before, after, beforeEach, afterEach} = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
-const {root, serve, launch} = require('./helpers/browser.cjs');
+const {root, serve, launch, chip} = require('./helpers/browser.cjs');
 const {article, answer, dayOf} = require('./helpers/suivi-fixture.cjs');
 let browser, hosted, context, page, google;
 const today = dayOf(new Date());
@@ -38,13 +38,12 @@ async function open({linked = true, session = true} = {}) {
   return p;
 }
 const shown = p => p.evaluate(() => [...document.querySelectorAll('#stockList .numtag')].map(e => +e.lastChild.textContent));
-const chip = (p, name) => p.locator('#stockChips').getByRole('button', {name}).click();
 
 test('home: the money of the month, then only what waits, each line opening its list', async () => {
-  assert.match(await page.innerText('#homeMoney'), /100 €\s+80 € de marge après frais/);
+  assert.match(await page.innerText('#homeMoney'), /100 €\s+80 € de marge après frais/);
   const lines = await page.evaluate(() => [...document.querySelectorAll('.home-row')].filter(r => !r.hidden).map(r => r.querySelector('.home-text strong').textContent + ' ' + r.querySelector('.home-count').textContent));
-  assert.deepEqual(lines, ['À encaisser 1', 'Retours à suivre 1', 'Prêts à publier 1', 'Annonces à revoir 1', 'Fiches à compléter 1']);
-  assert.match(await page.innerText('[data-stock=encaisser]'), /10 €, la plus ancienne a 8 jours/);
+  assert.deepEqual(lines, ['1 vente à encaisser 1', 'Retours à suivre 1', 'Prêts à publier 1', 'Annonces à revoir 1', 'Fiches à compléter 1']);
+  assert.match(await page.innerText('[data-stock=encaisser]'), /10 €, la plus ancienne a 8 jours/);
   await page.click('[data-stock=encaisser]'); assert.deepEqual(await shown(page), [5]);
   assert.equal(await page.locator('#stockChips [aria-pressed=true]').textContent(), 'À encaisser 1');
   assert.deepEqual(page.failures, []);
@@ -61,7 +60,7 @@ test('articles: states, search, order, and the photos of this phone as one more 
   await chip(page, 'Tous'); await page.fill('#stockSearch', 'pull 4'); assert.deepEqual(await shown(page), [4]);
   await page.fill('#stockSearch', 'rien'); assert.match(await page.textContent('#stockCount'), /Aucun article ne correspond à « rien »/); await page.fill('#stockSearch', '');
   await page.click('#queueMore'); await page.getByRole('button', {name: 'Prix le plus élevé'}).click(); assert.match(await page.textContent('#stockCount'), /7 articles · prix le plus élevé/);
-  await chip(page, 'Photos'); assert.equal(await page.isVisible('#queueEmpty'), true); assert.equal(await page.isVisible('#stockList'), false);
+  await chip(page, /^Photos/); assert.equal(await page.isVisible('#queueEmpty'), true); assert.equal(await page.isVisible('#stockList'), false);
   await page.click('#queueMore'); assert.equal(await page.isVisible('#queueMenu'), true); assert.deepEqual(page.failures, []);
 });
 
@@ -79,7 +78,7 @@ test('one article: facts, dates, link to its row, then back to the same place', 
   await page.evaluate(() => scrollTo(0, 3000)); await page.waitForFunction(() => document.querySelectorAll('.stockRow').length > 40);
   await page.waitForTimeout(100); const at = await page.evaluate(() => scrollY);
   await page.evaluate(() => [...document.querySelectorAll('.stockRow')].find(r => /Article 96$/.test(r.querySelector('.numtag').textContent)).querySelector('.queueOpen').click());
-  const text = await page.innerText('#articlePanel'); for (const part of ['pull 96', '12 €', 'En ligne', 'depuis 5 jours', '3,00 €', '9,00 €', 'Brocante']) assert.ok(text.includes(part), part);
+  const text = await page.innerText('#articlePanel'); for (const part of ['pull 96', '12 €', 'En ligne', 'depuis 5 jours', '3 €', '9 €', 'Brocante']) assert.ok(text.includes(part), part);
   await page.getByRole('button', {name: 'Autres actions'}).click(); assert.match(await page.getAttribute('#sheet a', 'href'), /spreadsheets\/d\/essai\/edit#gid=\d+&range=A104$/); await page.getByRole('button', {name: 'Fermer'}).click();
   await page.getByRole('button', {name: 'Retour à la liste'}).click(); assert.equal(await page.evaluate(() => scrollY), at); assert.deepEqual(page.failures, []);
 });
@@ -141,4 +140,32 @@ test('500 articles: search answers in under 0.1 s, nothing overflows, cover kept
     const bytes = await (await new Promise(r => c.toBlob(r, 'image/jpeg'))).arrayBuffer(); await new Promise(ok => {const tx = db.transaction('jobs', 'readwrite'); tx.objectStore('jobs').put(bytes, 'thumb:500'); tx.oncomplete = ok;}); db.close(); return bytes.byteLength;
   }); await page.reload(); await page.click('[data-view=queue]'); await page.waitForSelector('.stockRow img');
   assert.equal(await page.evaluate(async () => (await articleThumb(500)).size), kept);
+});
+
+// The hard cases of every width: a long name, a price in thousands, a number of four digits.
+test('from 320 to 430 px nothing leaves its frame, and six whole articles fit on one screen', async () => {
+  const name = 'veste en laine épaisse à double boutonnage et col de velours x', hard = {'Article / lot': name, 'Prix annoncé (€)': 1234.5, 'Coût d’achat (€)': 1000.25, 'Catégorie': 'Chaussure', 'Contrôle': 'À vérifier : Taille · Mesures · Matière'};
+  google.rows = [...Array.from({length: 9}, (_, i) => article(1200 + i, 'ligne', {...hard, 'Date publication Vinted': today - 40 - i})), article(1230, 'encaisser', {...hard, 'Prix de vente (€)': 1234.5, 'Net reçu (€)': 1234.5, 'Date de vente': today - 100}), article(1231, 'retour', hard)];
+  await page.evaluate(() => lucieStock.refresh());
+  const out = () => page.evaluate(() => {
+    const scrolls = e => {for (let p = e.parentElement; p && p !== document.body; p = p.parentElement) if (['auto', 'scroll', 'hidden'].includes(getComputedStyle(p).overflowX) && p.clientWidth < p.scrollWidth) return true; return false;};
+    return [...document.querySelectorAll('main *')].filter(e => e.offsetParent && !e.closest('.sr-only, svg')).map(e => [e, e.getBoundingClientRect()]).filter(([e, r]) => r.width > 1 && (r.right > innerWidth + .5 || r.left < -.5 || e.closest('.card') && r.right > e.closest('.card').getBoundingClientRect().right + .5) && !scrolls(e)).map(([e]) => (e.id || e.className) + ' ' + e.textContent.slice(0, 30));
+  });
+  for (const width of [320, 390, 430]) {
+    await page.setViewportSize({width, height: 844});
+    await page.click('[data-view=home]'); assert.deepEqual(await out(), [], 'home ' + width);
+    await page.click('[data-view=queue]'); await chip(page, 'Tous'); assert.deepEqual(await out(), [], 'articles ' + width);
+    await page.locator('.queueOpen').first().click(); assert.deepEqual(await out(), [], 'article ' + width);
+    await page.click('[data-view=home]'); await page.click('#homeMoney'); await page.waitForSelector('.sleep .rank'); assert.deepEqual(await out(), [], 'accounts ' + width);
+  }
+  google.rows = Array.from({length: 20}, (_, i) => article(i + 1, 'ligne', {'Article / lot': 'manteau long en laine noire doublé'})); await page.evaluate(() => lucieStock.refresh());
+  await page.setViewportSize({width: 390, height: 844}); await page.click('[data-view=queue]');
+  assert.ok(await page.evaluate(() => {const end = document.querySelector('.studio-nav').getBoundingClientRect().top; return [...document.querySelectorAll('.stockRow')].filter(r => r.getBoundingClientRect().bottom <= end).length;}) >= 6);
+});
+
+test('the last list is kept for the day only, and is always in front', async () => {
+  await page.click('[data-view=queue]'); await chip(page, /^Retours à suivre/); await page.reload(); await page.evaluate(() => window.draftReady); await page.click('[data-view=queue]');
+  assert.deepEqual(await shown(page), [6]); assert.equal(await page.locator('#stockChips [aria-pressed=true]').textContent(), 'Retours à suivre 1');
+  await page.evaluate(() => {const f = JSON.parse(localStorage.getItem('lucieFiltre')); f.day--; localStorage.setItem('lucieFiltre', JSON.stringify(f));}); await page.reload(); await page.evaluate(() => window.draftReady); await page.click('[data-view=queue]');
+  assert.equal((await shown(page)).length, 7); assert.deepEqual(page.failures, []);
 });

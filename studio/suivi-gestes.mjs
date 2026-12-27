@@ -15,7 +15,7 @@ export function createGestures({G,sheet,stock,euros,shortDate,nameOf,received,ch
   let barTimer,last=[],sending=0;const busy=()=>sending>0;
   function hideBar(){clearTimeout(barTimer);bar.hidden=true;last=[]}
   const FEMININE=['vente','ligne','republication','annulation','fiche','depense','lot','stock'];
-  const label=o=>o.kind==='annulation'?'Annulation'+(o.n?' du '+(o.code||o.of==='credit'&&o.data.code||o.n):' de la dépense'):o.kind==='depense'?'Dépense de '+euros(o.data.amount,true):o.kind==='lot'?'Vente du lot '+(o.code||'de '+o.name):o.kind==='credit'?'Encaissement du lot '+o.data.code:KINDS[o.kind]+' du '+o.n;
+  const label=o=>o.kind==='annulation'?'Annulation'+(o.n?' du '+(o.code||o.of==='credit'&&o.data.code||o.n):' de la dépense'):o.kind==='depense'?'Dépense de '+euros(o.data.amount):o.kind==='lot'?'Vente du lot '+(o.code||'de '+o.name):o.kind==='credit'?'Encaissement du lot '+o.data.code:KINDS[o.kind]+' du '+o.n;
   function tell(ids){
     const ops=ids.map(id=>queue.get(id)).filter(Boolean);if(!ops.length)return hideBar();
     const one=ops[0],what=ops.length>1?ops.length+' '+(one.kind==='annulation'?'annulations':KINDS[one.kind].toLowerCase()+'s'):label(one);
@@ -83,7 +83,7 @@ export function createGestures({G,sheet,stock,euros,shortDate,nameOf,received,ch
   }
   function result(r,name,price){
     const box=node('p','gesture-result'),amountText=node('strong');box.append(node('span','',name),amountText);
-    const draw=()=>{const v=price(),left=v===null||r.cost===undefined?null:Math.round((v-r.cost)*100)/100;box.classList.toggle('loss',left!==null&&left<0);box.firstChild.textContent=r.cost===undefined?'Coût d’achat inconnu':left<0?'Sous le coût d’achat':name;amountText.textContent=left===null?'—':euros(left,true)};
+    const draw=()=>{const v=price(),left=v===null||r.cost===undefined?null:Math.round((v-r.cost)*100)/100;box.classList.toggle('loss',left!==null&&left<0);box.firstChild.textContent=r.cost===undefined?'Coût d’achat inconnu':left<0?'Sous le coût d’achat':name;amountText.textContent=left===null?'—':euros(left)};
     draw();return {box,draw};
   }
   const badPrice='Écris un prix en euros, par exemple 12,50.',badDay='Choisis une date, aujourd’hui au plus tard.';
@@ -129,10 +129,10 @@ export function createGestures({G,sheet,stock,euros,shortDate,nameOf,received,ch
   }
   function boxes(r){
     if(!allowed(r)||!['preparer','pret','ligne'].includes(r.state))return null;
-    const card=node('div','card online-boxes'),today=dayOf(),used=stock().rows.some(x=>x.ebay||x.onEbay);
+    const card=node('div','online-boxes'),today=dayOf(),used=stock().rows.some(x=>x.ebay||x.onEbay);
     for(const where of used?['vinted','ebay']:['vinted']){
       const line=node('label','switch'),text=node('span','home-text'),tick=node('input'),on=!!r[where],day=r[dated[where]],known=typeof day==='number';
-      tick.type='checkbox';tick.checked=on;tick.dataset.online=where;
+      tick.type='checkbox';tick.setAttribute('role','switch');tick.checked=on;tick.dataset.online=where;
       text.append(node('strong','','En ligne sur '+PLATFORM[where]),node('small','',on?known?'Publié le '+shortDate(day)+(today>day?', il y a '+(today-day)+' jour'+(today-day>1?'s':''):''):'Date de publication absente':known?'Dernière publication le '+shortDate(day)+'. Recoche après avoir republié.':'Pas encore publié'));
       tick.onchange=()=>{const wanted=tick.checked;tick.checked=on;setOnline(r,where,wanted)};line.append(text,tick);card.append(line);
     }
@@ -174,10 +174,10 @@ export function createGestures({G,sheet,stock,euros,shortDate,nameOf,received,ch
       r.state==='ligne'&&{label:'Noter retiré de la vente',icon:'close',run:()=>remove(r)},r.state!=='ligne'&&!r.lot&&{label:'Noter la vente',icon:'check',run:()=>sell(r)},spend].filter(Boolean);
   }
   // ---- Waiting, refused and past gestures, in words ----
-  const said=(k,v)=>{v=cellValue(k,v)??(isTick(k)?false:v===null||v===undefined||v===''?null:v);return v===null?'vide':v===true?'oui':v===false?'non':typeof v==='string'?v:['price','sale'].includes(k)?euros(v,true):shortDate(v)};
+  const said=(k,v)=>{v=cellValue(k,v)??(isTick(k)?false:v===null||v===undefined||v===''?null:v);return v===null?'vide':v===true?'oui':v===false?'non':typeof v==='string'?v:['price','sale'].includes(k)?euros(v):shortDate(v)};
   const main={vente:'sale',encaissement:'paidAt',prix:'price',achat:'cost',retour:'back'};
   function summary(o){
-    if(o.data||o.of==='achat'){const s=o.kind==='annulation'?'Annulation, '+KINDS[o.of].toLowerCase():KINDS[o.kind];return s+(['depense'].includes(o.of||o.kind)?' '+euros(o.data.amount,true)+', '+o.data.type.toLowerCase():['lot','credit'].includes(o.of||o.kind)?' '+(o.code||o.data.code||'')+', '+numbersOf(o).join(', '):'')}
+    if(o.data||o.of==='achat'){const s=o.kind==='annulation'?'Annulation, '+KINDS[o.of].toLowerCase():KINDS[o.kind];return s+(['depense'].includes(o.of||o.kind)?' '+euros(o.data.amount)+', '+o.data.type.toLowerCase():['lot','credit'].includes(o.of||o.kind)?' '+(o.code||o.data.code||'')+', '+numbersOf(o).join(', '):'')}
     const kind=o.kind==='annulation'?o.of:o.kind,k=main[kind];return (o.kind==='annulation'?'Annulation, '+KINDS[kind].toLowerCase():KINDS[kind])+(k&&o.kind!=='annulation'?' '+said(k,o.set[k]):'')}
   const act=(run)=>()=>{try{run()}catch(error){toast(error.message,true)}};
   function notice(n){

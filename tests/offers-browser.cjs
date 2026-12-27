@@ -130,7 +130,7 @@ let browser;const servers=[];
   const offer=n=>phone.locator('.offer',{hasText:'Article '+n});
   await phone.locator('#offersDay').selectOption({index:2});await phone.locator('#offersPreview').getByText('colis demain').waitFor();
   if(process.env.SHOTS)await phone.screenshot({path:process.env.SHOTS+'/offers-phone.png'});
-  hold=true;phone.once('dialog',d=>d.dismiss());await offer(69).getByRole('button',{name:/^Envoyer/}).click();assert.deepEqual(tree.ordres??{},{});phone.once('dialog',d=>{assert.match(d.message(),/36,00\s€ à camille sur Vinted/);d.accept();});await offer(69).getByRole('button',{name:/^Envoyer/}).click();assert.equal(await phone.evaluate(()=>JSON.parse(localStorage.getItem('lucieSuivi'))[72].state),'pret');await offer(69).getByText('En attente du PC').waitFor();
+  hold=true;phone.once('dialog',d=>d.dismiss());await offer(69).getByRole('button',{name:/^Envoyer/}).click();assert.deepEqual(tree.ordres??{},{});phone.once('dialog',d=>{assert.match(d.message(),/36\s€ à camille sur Vinted/);d.accept();});await offer(69).getByRole('button',{name:/^Envoyer/}).click();assert.equal(await phone.evaluate(()=>JSON.parse(localStorage.getItem('lucieSuivi'))[72].state),'pret');await offer(69).getByText('En attente du PC').waitFor();
   await offer(70).getByRole('button',{name:/^Ignorer/}).click();await offer(70).getByText('En attente du PC').waitFor();
   assert.deepEqual(Object.values(tree.ordres).map(o=>o.action).sort(),['ignorer','partir']);assert.equal(Object.values(tree.ordres).find(o=>o.action==='partir').message,'rapide');
   // La demande survit à une fermeture de l’appli avant la réponse du PC.

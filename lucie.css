@@ -5,6 +5,8 @@
   --accent:#176e66;--on:#fff;--accent2:#dcefe8;--softink:#0f5a53;
   --danger:#a8322d;--dangerbg:#fbe7e4;--blue:#1f5b94;--bluebg:#e3eef9;--amber:#7d5200;--amberbg:#fbefd3;
   --shot:#e4ebe7;--veil:#0b1f1bb0;--shadow:0 10px 34px #0b2a2424;
+  /* Sept tailles de texte, pas une de plus. Un champ reste à 17 px : sous 16, l’iPhone agrandit la page. */
+  --t1:13px;--t2:15px;--t3:17px;--t4:22px;--t5:30px;--t6:36px;--t7:56px;
   --radius:18px;--radius-s:13px;--gap:12px}
 .dark{color-scheme:dark;
   --bg:#0e1816;--panel:#182623;--ink:#e9f2ef;--muted:#a3b8b2;--line:#2d403b;--field:#64807a;
@@ -39,7 +41,7 @@ h1,h2,h3,p{margin:0}
 /* Signature : le numéro porté comme une étiquette de vêtement. */
 .numtag{display:inline-flex;align-items:center;gap:.4em;height:1.75em;padding:0 .6em 0 .5em;border-radius:.88em .4em .4em .88em;background:var(--accent2);color:var(--softink);font-weight:750;font-variant-numeric:tabular-nums;white-space:nowrap}
 .numtag::before{content:'';width:.42em;height:.42em;border-radius:50%;background:var(--panel)}
-.state{display:inline-flex;align-items:center;gap:5px;max-width:100%;padding:4px 9px 4px 7px;border-radius:7px;font-size:13px;font-weight:650;line-height:1.3;background:var(--accent2);color:var(--softink)}
+.state{display:inline-flex;align-items:center;gap:5px;max-width:100%;padding:4px 9px 4px 7px;border-radius:7px;font-size:var(--t1);font-weight:650;line-height:1.3;background:var(--accent2);color:var(--softink)}
 .state[data-kind=blue]{background:var(--bluebg);color:var(--blue)}
 .state[data-kind=red]{background:var(--dangerbg);color:var(--danger)}
 .state[data-kind=amber]{background:var(--amberbg);color:var(--amber)}
@@ -48,11 +50,12 @@ h1,h2,h3,p{margin:0}
 .sheet{width:min(480px,100%);max-width:none;margin:auto auto 0;padding:14px 12px calc(12px + env(safe-area-inset-bottom));border:0;border-radius:22px 22px 0 0;background:var(--panel);color:var(--ink);box-shadow:var(--shadow);max-height:88dvh;overflow:auto}
 .sheet[open]{animation:sheet .18s ease-out}
 .sheet::backdrop,dialog::backdrop{background:var(--veil)}
-.sheet h2{padding:4px 10px 10px;font-size:17px}
-.sheet p{padding:0 10px 8px;font-size:14px;color:var(--muted)}
+.sheet h2{padding:4px 10px 10px;font-size:var(--t3)}
+.sheet p{padding:0 10px 8px;font-size:var(--t2);color:var(--muted)}
 .sheet-item{display:flex;align-items:center;gap:13px;width:100%;min-height:52px;padding:8px 10px;border:0;border-radius:12px;background:transparent;color:var(--ink);font-weight:620;text-align:left;text-decoration:none}
 .sheet-item:hover:not(:disabled){background:var(--bg)}
 .sheet-item.danger{color:var(--danger)}
+.sheet-item[aria-current]{background:var(--accent2);color:var(--softink)}.sheet-count{margin-left:auto;font-variant-numeric:tabular-nums}
 .sheet-item.quiet{justify-content:center;margin-top:6px;border-top:1px solid var(--line);border-radius:0;color:var(--muted)}
 @keyframes sheet{from{transform:translateY(24px);opacity:.4}}
 @media(prefers-reduced-motion:reduce){*,::before,::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
