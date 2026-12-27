@@ -5,17 +5,19 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const {root, serve, launch} = require('./helpers/browser.cjs');
 const {article, answer, dayOf, fakeSheet} = require('./helpers/suivi-fixture.cjs');
-let browser, hosted, context, page, sheet, google;
+let browser, hosted, context, page, sheet, google, relay;
 const today = dayOf(new Date());
 before(async () => {hosted = await serve('/', path.join(root, 'studio')); browser = await launch();});
 after(async () => {await browser?.close(); hosted.server.close();});
 beforeEach(async () => {
   sheet = fakeSheet([article(1, 'preparer'), article(2, 'pret', {'Prix annoncé (€)': ''}), article(3, 'ligne'), article(4, 'encaisser', {'Date de vente': today - 9}), article(5, 'encaisser'), article(6, 'encaisser', {'N° de lot': 'L001'}), article(7, 'encaisse')]);
-  google = {posts: 0, down: false, status: 0};
+  relay = null; google = {posts: 0, down: false, status: 0};
   context = await browser.newContext({viewport: {width: 390, height: 844}, serviceWorkers: 'block', reducedMotion: 'reduce'});
   await context.route('**/*', async route => {
     const request = route.request(), url = new URL(request.url()), headers = {'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization,content-type', 'Access-Control-Allow-Methods': 'GET,POST'};
     if (url.origin === hosted.origin) return route.continue();
+    if (relay && url.hostname.endsWith('firebasedatabase.app')) return relay.answer(route, url, request);
+    if (relay && url.hostname === 'securetoken.googleapis.com') return route.fulfill({headers, json: {id_token: 'i', refresh_token: 'r', expires_in: '3600', user_id: 'u'}});
     if (url.hostname !== 'sheets.googleapis.com' || google.down) return route.abort();
     if (request.method() === 'OPTIONS') return route.fulfill({status: 204, headers});
     if (google.status) return route.fulfill({status: google.status, headers, json: {error: {}}});
@@ -99,4 +101,45 @@ test('settings keep the history, and what waits protects the copy from being era
   await open(3); await tap('Vendu'); await page.click('#gestureSave'); await bar('enregistré'); google.down = true; await tap('Encaissé'); await page.click('#gestureSave'); await bar('à synchroniser');
   await page.click('[data-view=home]'); assert.match(await page.innerText('#homeSync'), /1 saisie à synchroniser/); await page.click('#openSettings'); assert.match(await page.innerText('#gestureLog'), /n° 3 · Encaissement[\s\S]*À synchroniser[\s\S]*n° 3 · Vente 12,00 €/);
   await tap('Effacer la copie'); assert.match(await page.textContent('#toast'), /saisies attendent/); assert.notEqual(await page.evaluate(() => localStorage.getItem('lucieGestes')), null);
+});
+
+test('the box « En ligne » works like the sheet: unticked, then ticked again, it is published today', async () => {
+  sheet.write([{range: "'Ventes'!AG11", values: [[today - 30]]}]); await page.click('[data-view=home]'); await page.reload(); await page.evaluate(() => window.draftReady); await page.click('[data-view=queue]'); await open(3);
+  const box = page.locator('[data-online=vinted]'), first = sheet.cell(3, 'Date de mise en ligne'); assert.equal(await box.isChecked(), true); assert.equal(await page.locator('[data-online=ebay]').count(), 0, 'eBay is not used here');
+  await box.click(); await bar('Retrait du 3 : enregistré'); assert.equal(sheet.cell(3, 'En ligne sur Vinted'), false); assert.equal(await box.isChecked(), false); assert.match(await page.innerText('.online-boxes'), /Recoche après avoir republié/);
+  await box.click(); await bar('Republication du 3 : enregistrée?'); assert.equal(await box.isChecked(), true); assert.match(await page.innerText('.online-boxes'), /Publié le/);
+  assert.deepEqual(['En ligne sur Vinted', 'Date publication Vinted', 'Date de mise en ligne'].map(k => sheet.cell(3, k)), [true, today, first]);
+  // Without a price, the panel asks for it; nothing is written before.
+  await tap('Retour à la liste'); const posts = google.posts; await open(2); await box.click(); assert.equal(await page.isVisible('#gesture'), true); assert.equal(google.posts, posts); assert.equal(await box.isChecked(), false);
+});
+
+test('published on the PC: one tap notes it, « Non » forgets it, and what the sheet knows is not asked', async () => {
+  await page.evaluate(() => localStorage.setItem('luciePublications', JSON.stringify({1: Date.now(), 3: Date.now(), 4: Date.now(), 99: Date.now()}))); await page.reload(); await page.evaluate(() => window.draftReady); await page.click('.studio-nav [data-view=home]');
+  await page.locator('#homePublished').waitFor(); assert.match(await page.innerText('#homePublished'), /Noter ces 2 annonces en ligne/);
+  await page.getByRole('button', {name: 'Ne pas noter le 3'}).click(); await page.waitForFunction(() => /Noter le 1 en ligne/.test(document.getElementById('homePublished').textContent));
+  await page.getByRole('button', {name: 'Noter le 1 en ligne'}).click(); await bar('du 1 : enregistré'); assert.equal(google.posts, 1); assert.deepEqual([sheet.cell(1, 'En ligne sur Vinted'), sheet.cell(1, 'Date publication Vinted')], [true, today]);
+  await page.locator('#homePublished').waitFor({state: 'hidden'});
+});
+
+test('a live signal shows the offer at once, a cut falls back to readings, an accepted offer becomes a sale at its price', async () => {
+  const tree = {etat: {state: 'actif', seenAt: Date.now()}, offres: {}, resultats: {}}, reads = [];
+  relay = {answer: (route, url, request) => {
+    const headers = {'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET,PUT,DELETE', 'Access-Control-Allow-Headers': '*'}, [, key, id] = url.pathname.replace('.json', '').split('/').slice(1).length ? url.pathname.replace('.json', '').split('/').slice(1) : [];
+    if (request.method() === 'DELETE') delete tree[key]?.[id]; if (request.method() === 'GET') reads.push(key); return route.fulfill({headers, json: tree[key] ?? null});
+  }};
+  await page.addInitScript(() => {
+    window.streams = []; window.EventSource = class {constructor(url) {this.url = url; this.on = {}; window.streams.push(this);} addEventListener(n, f) {this.on[n] = f;} close() {this.closed = true;}};
+    localStorage.setItem('lucieRelay', JSON.stringify({databaseURL: 'https://lucie-test-default-rtdb.europe-west1.firebasedatabase.app', apiKey: 'k'.repeat(39)})); localStorage.setItem('lucieRelayToken', '"r"');
+  });
+  const signal = (at, value) => page.evaluate(([path, data]) => window.streams.findLast(s => !s.closed).on.put({data: JSON.stringify({path, data})}), [at, value]);
+  await page.reload(); await page.evaluate(() => window.draftReady); await page.click('[data-view=offers]'); await page.waitForFunction(() => /PC joignable/.test(document.getElementById('offersState').textContent) && window.streams.some(s => !s.closed));
+  await signal('/', tree); await page.waitForTimeout(300); reads.length = 0;
+  await signal('/etat', {state: 'arrete', seenAt: Date.now()}); await page.waitForFunction(() => /arrêtée/.test(document.getElementById('offersState').textContent)); await signal('/ordres/x', {a: 1}); await page.waitForTimeout(250); assert.deepEqual(reads, [], 'A heartbeat reads nothing');
+  tree.offres['offre-0123456789abcdef'] = {number: '3', price: 9.5, shown: 12, state: 'sent', createdAt: Date.now()}; const start = Date.now(); await signal('/offres', tree.offres); await page.locator('.offer').waitFor(); assert.ok(Date.now() - start < 2000);
+  // Cut: read at once, then as before.
+  reads.length = 0; await page.evaluate(() => window.streams.findLast(s => !s.closed).on.error({})); await page.waitForFunction(() => window.streams.every(s => s.closed)); await page.waitForTimeout(300); assert.ok(reads.includes('offres'));
+  await page.getByRole('button', {name: 'Acceptée, noter la vente : article 3'}).click(); assert.equal(await page.inputValue('.price-field input'), '9,5'); assert.match(await page.innerText('.gesture-result'), /6,50 €/); assert.equal(google.posts, 0, 'Nothing is written before the last tap');
+  await page.click('#gestureSave'); await bar('Vente du 3 : enregistré'); assert.equal(sheet.cell(3, 'Prix de vente (€)'), 9.5);
+  await tap('Retour à la liste'); await page.locator('.offer', {hasText: 'Vente déjà notée'}).waitFor();
+  assert.doesNotMatch(JSON.stringify(tree), /profit|cost|9\.00/);
 });

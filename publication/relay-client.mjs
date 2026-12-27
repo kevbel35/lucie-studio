@@ -43,6 +43,26 @@ export function createRelay(config,memory,fetcher=fetch,now=Date.now){
    const d=await r.json();await accept(d.idToken,d.refreshToken,d.expiresIn,d.localId);
   },
   async signOut(){live=null;await memory.set(null);},
+  // Écoute en direct documentée par Firebase (EventSource). `change` reçoit le chemin et la valeur, `state` dit si l’écoute marche.
+  // Elle ne remplace rien : si elle coupe, l’appelant continue ses lectures régulières pendant que l’écoute réessaie.
+  listen(path,{change,state=()=>{}},Source=globalThis.EventSource,later=setTimeout,forget=clearTimeout){
+   if(!['','ordres'].includes(path))throw Error('Chemin du relais refusé.');
+   let source=null,timer=null,over=false,tries=0;
+   const close=()=>{source?.close();source=null;};
+   const again=now=>{close();if(over)return;state(false);forget(timer);timer=later(open,now?0:Math.min(6e4,5000*2**tries++));};
+   async function open(){
+    if(over||!Source)return;
+    try{
+     const s=await session();if(over)return;
+     const mine=source=new Source(`${origin}/lucie${path?'/'+path:''}.json?auth=${encodeURIComponent(s.id)}`),on=(name,run)=>mine.addEventListener(name,e=>{if(mine===source)run(e);});
+     const read=e=>{let d;try{d=JSON.parse(e.data);}catch{return;}if(typeof d?.path==='string'){tries=0;state(true);change(d.path,d.data);}};
+     on('put',read);on('patch',read);
+     // Jeton d’une heure terminé : on en prend un nouveau. Refus des règles : on attend avant de réessayer.
+     on('auth_revoked',()=>{live=null;again(tries++===0);});on('cancel',()=>{tries=Math.max(tries,4);again();});on('error',()=>again());
+    }catch{again();}
+   }
+   open();return ()=>{over=true;forget(timer);close();};
+  },
   read:path=>request(path),write:(path,value)=>request(path,'PUT',value),remove:path=>request(path,'DELETE')
  };
 }

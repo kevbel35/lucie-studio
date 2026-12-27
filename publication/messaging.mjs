@@ -3,7 +3,7 @@ import {articleGate,favouriteOffer} from './negotiation.mjs';
 import {euros} from './today.mjs';
 import {lapsed} from './send-log.mjs';
 import {messageText} from './offer-messages.mjs';
-import {publicOffer,readOrder,validID,newID} from './relay.mjs';
+import {publicOffer,readOrder,validID,newID,PUBLISHED_LIFE} from './relay.mjs';
 const UNREAD='Prix non lu sur Vinted : relance « Lire mes favoris ».';
 export const PREPARE_DEFAULTS={waitMinutes:30,maxDays:3};
 const MINUTE=6e4,DAY=864e5,SHOWN=DAY;
@@ -89,7 +89,7 @@ export async function syncRelay({relay,log,message=DEFAULT_MESSAGE,now=Date.now(
   if(!results[id]){const r=await applyOrder(id,value,await mine(),log,now,message,{askRead,askLink,askSend});await relay.write('resultats/'+id,{state:r.ok?'ok':'refuse',...(r.ok?{}:{reason:String(r.reason).slice(0,200)}),at:now});}
   await relay.remove('ordres/'+id);
  }
- for(const [id,r] of Object.entries(results))if(validID(id)&&!(now-r?.at<DAY))await relay.remove('resultats/'+id);
+ for(const [id,r] of Object.entries(results))if(validID(id)&&!(now-r?.at<(r?.state==='publie'?PUBLISHED_LIFE:DAY)))await relay.remove('resultats/'+id);
  const offers=(await mine()).filter(e=>now-(e.finishedAt??e.createdAt)<SHOWN);
  const publish=full=>relay.write('offres',Object.fromEntries(offers.map(e=>[e.ref,publicOffer({...enrich(e),state:expired(e,now)?'expired':e.state},{name:e.name,price:e.shown},full)])));
  // D’anciennes règles refusent les détails : les offres partent quand même, sans eux.

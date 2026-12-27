@@ -14,7 +14,7 @@ export function createGestures({G,sheet,stock,euros,shortDate,nameOf,received,ch
   const bar=node('div'),barText=node('span');bar.id='gestureBar';bar.hidden=true;bar.setAttribute('role','status');document.body.append(bar);
   let barTimer,last=[],sending=0;const busy=()=>sending>0;
   function hideBar(){clearTimeout(barTimer);bar.hidden=true;last=[]}
-  const FEMININE=['vente','ligne','annulation','fiche','depense','lot','stock'];
+  const FEMININE=['vente','ligne','republication','annulation','fiche','depense','lot','stock'];
   const label=o=>o.kind==='annulation'?'Annulation'+(o.n?' du '+(o.code||o.of==='credit'&&o.data.code||o.n):' de la dépense'):o.kind==='depense'?'Dépense de '+euros(o.data.amount,true):o.kind==='lot'?'Vente du lot '+(o.code||'de '+o.name):o.kind==='credit'?'Encaissement du lot '+o.data.code:KINDS[o.kind]+' du '+o.n;
   function tell(ids){
     const ops=ids.map(id=>queue.get(id)).filter(Boolean);if(!ops.length)return hideBar();
@@ -87,8 +87,8 @@ export function createGestures({G,sheet,stock,euros,shortDate,nameOf,received,ch
     draw();return {box,draw};
   }
   const badPrice='Écris un prix en euros, par exemple 12,50.',badDay='Choisis une date, aujourd’hui au plus tard.';
-  function sell(r){
-    const price=priceField(r.price,'Prix de vente en euros',()=>left.draw()),left=result(r,'Il te reste',price.value),day=dayChoice();
+  function sell(r,agreed){
+    const price=priceField(agreed??r.price,'Prix de vente en euros',()=>left.draw()),left=result(r,'Il te reste',price.value),day=dayChoice();
     const sites=[...new Set(['Vinted','eBay',...stock().rows.map(x=>x.site).filter(Boolean)])].slice(0,4),site=choice(sites.map(s=>[s,s]),r.ebay&&!r.vinted?'eBay':'Vinted');
     open('Vente du '+r.n,[part('Prix payé par l’acheteur, hors frais',price.label),part('Vendu le',day.box),part('Sur',site.box),left.box,!r.lot&&!r.sync&&button('Plusieurs articles dans ce colis','quiet',()=>dossiers.parcel(r))],'Enregistrer la vente',()=>{
       if(price.value()===null)return badPrice;if(day.value()===null)return badDay;
@@ -112,12 +112,31 @@ export function createGestures({G,sheet,stock,euros,shortDate,nameOf,received,ch
     });
     draw();
   }
-  function publish(r){
-    const places=Object.keys(PLATFORM).filter(k=>!r[k]),day=dayChoice(),price=r.price===undefined?priceField(undefined,'Prix annoncé en euros',()=>{}):null,where=choice(places.map(k=>[k,PLATFORM[k]]),places[0]);
+  function publish(r,known=null){
+    const places=Object.keys(PLATFORM).filter(k=>!r[k]),day=dayChoice(known),price=r.price===undefined?priceField(undefined,'Prix annoncé en euros',()=>{}):null,where=choice(places.map(k=>[k,PLATFORM[k]]),places[0]);
     open('Mise en ligne du '+r.n,[price&&part('Prix annoncé',price.label),part('En ligne sur',where.box),part('Depuis le',day.box)],'Noter en ligne',()=>{
       if(price&&price.value()===null)return badPrice;if(day.value()===null)return badDay;
       if(!record([make('ligne',r,{where:where.value(),day:day.value(),price:price?price.value():undefined})]))return 'Saisie non gardée.';
     });
+  }
+  // One tap, like the boxes of the sheet: unticked it is no longer online, ticked again it is a new publication dated today.
+  const dated={vinted:'onVinted',ebay:'onEbay'};
+  const listed=(r,where,day)=>make(typeof r[dated[where]]==='number'?'republication':'ligne',r,{where,day});
+  function setOnline(r,where,on,day=dayOf()){
+    if(!on)return record([make('retrait',r,{where:[where]})]);
+    if(r.price===undefined&&!r[where]){publish(r,day);return false}
+    return record([listed(r,where,day)]);
+  }
+  function boxes(r){
+    if(!allowed(r)||!['preparer','pret','ligne'].includes(r.state))return null;
+    const card=node('div','card online-boxes'),today=dayOf(),used=stock().rows.some(x=>x.ebay||x.onEbay);
+    for(const where of used?['vinted','ebay']:['vinted']){
+      const line=node('label','switch'),text=node('span','home-text'),tick=node('input'),on=!!r[where],day=r[dated[where]],known=typeof day==='number';
+      tick.type='checkbox';tick.checked=on;tick.dataset.online=where;
+      text.append(node('strong','','En ligne sur '+PLATFORM[where]),node('small','',on?known?'Publié le '+shortDate(day)+(today>day?', il y a '+(today-day)+' jour'+(today-day>1?'s':''):''):'Date de publication absente':known?'Dernière publication le '+shortDate(day)+'. Recoche après avoir republié.':'Pas encore publié'));
+      tick.onchange=()=>{const wanted=tick.checked;tick.checked=on;setOnline(r,where,wanted)};line.append(text,tick);card.append(line);
+    }
+    return card;
   }
   function reprice(r){
     const price=priceField(r.price,'Prix annoncé en euros',()=>left.draw()),left=result(r,'Bénéfice prévu',price.value);
@@ -151,7 +170,7 @@ export function createGestures({G,sheet,stock,euros,shortDate,nameOf,received,ch
     if(r.state==='retour')return [fill,dossiers.restockable(r)&&{label:'Modifier le retour',icon:'edit',run:()=>dossiers.follow(r)},!r.refundAt&&{label:'Plus de retour, la vente tient',icon:'check',run:()=>dossiers.keepSold(r)},spend].filter(Boolean);
     if(['encaisser','encaisse'].includes(r.state))return [fill,r.sale!==undefined&&!r.refundAt&&{label:r.paidAt?'Noter un retour':'Noter un retour ou une annulation',icon:'rot',run:()=>dossiers.follow(r)},spend].filter(Boolean);
     if(!['preparer','pret','ligne'].includes(r.state))return [];
-    return [fill,{label:'Changer le prix',icon:'tag',run:()=>reprice(r)},(!r.vinted||!r.ebay)&&r.state!=='pret'&&{label:r.state==='ligne'?'En ligne aussi sur '+(r.vinted?'eBay':'Vinted'):'Noter en ligne',icon:'up',run:()=>publish(r)},
+    return [fill,{label:'Changer le prix',icon:'tag',run:()=>reprice(r)},r.state==='ligne'&&{label:'Republié aujourd’hui',icon:'rot',run:()=>setOnline(r,r.vinted?'vinted':'ebay',true)},(!r.vinted||!r.ebay)&&r.state!=='pret'&&{label:r.state==='ligne'?'En ligne aussi sur '+(r.vinted?'eBay':'Vinted'):'Noter en ligne',icon:'up',run:()=>publish(r)},
       r.state==='ligne'&&{label:'Noter retiré de la vente',icon:'close',run:()=>remove(r)},r.state!=='ligne'&&!r.lot&&{label:'Noter la vente',icon:'check',run:()=>sell(r)},spend].filter(Boolean);
   }
   // ---- Waiting, refused and past gestures, in words ----
@@ -189,5 +208,7 @@ export function createGestures({G,sheet,stock,euros,shortDate,nameOf,received,ch
     box.replaceChildren(node('h2','','Tes saisies'),list);
   }
   window.addEventListener('online',()=>sync());
-  return {apply:base=>overlay(base,queue.pending(sheet()?.id)),pending:()=>queue.pending(sheet()?.id),busy,sync,mainAction,others,cash,cashable,notice,drawHistory,fixable:dossiers.fixable,complete:dossiers.complete,menu:dossiers.menu,drawBuy:dossiers.drawBuy,forget(){hideBar();write(KEY,null);dossiers.forget()}};
+  // What the PC published: only what the sheet does not say yet.
+  const toNote=(r,day)=>allowed(r)&&['preparer','pret','ligne'].includes(r.state)&&!(r.vinted&&r.onVinted>=day);
+  return {boxes,sell,toNote,noteOnline:list=>list.length===1?setOnline(list[0].r,'vinted',true,list[0].day):record(list.map(({r,day})=>listed(r,'vinted',day))),sellable:r=>allowed(r)&&['preparer','pret','ligne'].includes(r.state)&&!r.lot,apply:base=>overlay(base,queue.pending(sheet()?.id)),pending:()=>queue.pending(sheet()?.id),busy,sync,mainAction,others,cash,cashable,notice,drawHistory,fixable:dossiers.fixable,complete:dossiers.complete,menu:dossiers.menu,drawBuy:dossiers.drawBuy,forget(){hideBar();write(KEY,null);dossiers.forget()}};
 }

@@ -115,3 +115,7 @@ test('code de liaison : sans mot de passe, refusé s’il est modifié',()=>{
  for(const text of ['','LUCIE1.@@','LUCIE1.'+btoa('["https://exemple.test","'+'k'.repeat(39)+'"]'),'LUCIE1.'+btoa('null')])assert.throws(()=>readPairing(text));
  assert.match(offerText(12.5),/12,50/);
 });
+test('publication du PC : gardée quatorze jours pour l’iPhone, une réponse ordinaire un jour',async()=>{
+ const relay=fakeRelay({resultats:{'publication-000000000154':{state:'publie',at:NOW-13*864e5},'publication-000000000155':{state:'publie',at:NOW-15*864e5},'ordre-0123456789abcdef':{state:'ok',at:NOW-2*864e5}}});
+ await syncRelay({relay,log:memoryLog(),now:NOW});assert.deepEqual(Object.keys(relay.tree.resultats),['publication-000000000154']);
+});
