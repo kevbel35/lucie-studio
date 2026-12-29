@@ -1,10 +1,10 @@
 // The panels that note a sale, a payment, a listing or a price, and what waits to be written.
-import {COLUMNS,amount,cellValue,dateOfDay,dayOf,isTick} from './suivi-data.mjs';
+import {STATES,COLUMNS,amount,cellValue,dateOfDay,dayOf,isTick} from './suivi-data.mjs';
 import {KINDS,gesture,numbersOf,overlay,createQueue} from './suivi-ecriture.mjs';
 import {createDossiers} from './suivi-dossiers.mjs';
 const UI=LucieUI,node=UI.node,KEY='lucieGestes',PLATFORM={vinted:'Vinted',ebay:'eBay'};
 export const priceOf=text=>{const v=amount(text);return v!==null&&v>0&&v<1e5&&Math.abs(v*100-Math.round(v*100))<1e-6?v:null};
-export function createGestures({G,sheet,stock,euros,shortDate,nameOf,received,changed,read,write,photograph}){
+export function createGestures({G,sheet,stock,euros,shortDate,nameOf,received,changed,noted,picture,read,write,photograph}){
   const queue=createQueue({
     load:()=>read(KEY),save:list=>write(KEY,list),received,changed,
     readSheet:async(id,ranges)=>(await G.readRanges(id,ranges)).valueRanges,writeSheet:(id,data)=>G.writeSheet(id,data)
@@ -30,7 +30,8 @@ export function createGestures({G,sheet,stock,euros,shortDate,nameOf,received,ch
     bar.hidden=false;clearTimeout(barTimer);if(!moving)barTimer=setTimeout(hideBar,wrong.length||waiting?15000:10000);
   }
   function undo(ids){
-    try{const made=ids.map(id=>queue.undo(id)).filter(Boolean).map(o=>o.id);if(!made.length){hideBar();toast('Saisie annulée, le tableau n’a pas changé.');return}last=made;sync()}
+    const numbers=ids.map(id=>queue.get(id)).filter(Boolean).flatMap(numbersOf);
+    try{const made=ids.map(id=>queue.undo(id)).filter(Boolean).map(o=>o.id);noted(numbers,false);if(!made.length){hideBar();toast('Saisie annulée, le tableau n’a pas changé.');return}last=made;sync()}
     catch(error){toast(error.message,true)}
   }
   // Two windows of Lucie never send at the same time.
@@ -46,7 +47,7 @@ export function createGestures({G,sheet,stock,euros,shortDate,nameOf,received,ch
   }
   function record(ops){
     try{queue.add(ops)}catch(error){toast(error.message,true);return false}
-    last=ops.map(o=>o.id);tell(last);sync();return true;
+    last=ops.map(o=>o.id);tell(last);noted(ops.flatMap(numbersOf),true);sync();return true;
   }
   const make=(kind,r,values)=>gesture(kind,r,values,{sheet:sheet().id,name:nameOf(r)});
   // ---- Panels ----
@@ -87,14 +88,52 @@ export function createGestures({G,sheet,stock,euros,shortDate,nameOf,received,ch
     draw();return {box,draw};
   }
   const badPrice='Écris un prix en euros, par exemple 12,50.',badDay='Choisis une date, aujourd’hui au plus tard.';
+  const siteOf=r=>r?.ebay&&!r.vinted?'eBay':'Vinted';
+  const siteChoice=(r,change)=>choice([...new Set(['Vinted','eBay',...stock().rows.map(x=>x.site).filter(Boolean)])].slice(0,4).map(s=>[s,s]),siteOf(r),change);
   function sell(r,agreed){
     const price=priceField(agreed??r.price,'Prix de vente en euros',()=>left.draw()),left=result(r,'Il te reste',price.value),day=dayChoice();
-    const sites=[...new Set(['Vinted','eBay',...stock().rows.map(x=>x.site).filter(Boolean)])].slice(0,4),site=choice(sites.map(s=>[s,s]),r.ebay&&!r.vinted?'eBay':'Vinted');
+    const site=siteChoice(r);
     open('Vente du '+r.n,[part('Prix payé par l’acheteur, hors frais',price.label),part('Vendu le',day.box),part('Sur',site.box),left.box,!r.lot&&!r.sync&&button('Plusieurs articles dans ce colis','quiet',()=>dossiers.parcel(r))],'Enregistrer la vente',()=>{
       if(price.value()===null)return badPrice;if(day.value()===null)return badDay;
       if(!record([make('vente',r,{price:price.value(),day:day.value(),site:site.value()})]))return 'Saisie non gardée.';
     });
     if(r.price===undefined)price.input.focus();
+  }
+  // ---- One sale from the home screen: the number, a look at the article, save ----
+  function quick(){
+    let r=null,typed=false,chosen=false,site=siteChoice(null);
+    const input=node('input'),number=node('label','price-field'),day=dayChoice(),seen=node('div','quick-article'),left=node('p','gesture-result'),amountText=node('strong');
+    input.type='text';input.inputMode='numeric';input.autocomplete='off';input.maxLength=6;input.setAttribute('aria-label','Numéro de l’article');number.append(input);
+    const price=priceField(undefined,'Prix de vente en euros',()=>{typed=true;total()}),fields=node('div','quick-fields'),options=node('div','quick-options'),slot=node('div');options.hidden=true;
+    fields.append(part('Numéro',number),part('Prix payé, hors frais',price.label));left.append(node('span','','Il te reste'),amountText);left.setAttribute('aria-live','polite');seen.setAttribute('role','status');
+    const putSite=()=>{site=siteChoice(r,()=>{chosen=true});slot.replaceChildren(site.box)};putSite();options.append(part('Vendu le',day.box),part('Sur',slot));
+    const when=node('div','quick-when'),said=node('span','','Aujourd’hui, sur Vinted'),change=button('Changer','quiet small',()=>{when.hidden=true;options.hidden=false});when.append(said,change);
+    function total(){
+      const v=price.value(),x=v===null||!r||r.cost===undefined?null:Math.round((v-r.cost)*100)/100;left.hidden=!r;left.classList.toggle('loss',x!==null&&x<0);
+      left.firstChild.textContent=r&&r.cost===undefined?'Coût d’achat inconnu':x<0?'Sous le coût d’achat':'Il te reste';amountText.textContent=x===null?'—':euros(x);
+    }
+    const ask=()=>Number(input.value.trim()),line=()=>stock().rows.find(x=>x.n===ask());
+    function wrong(){
+      const n=ask(),x=line();if(!input.value.trim()||!Number.isSafeInteger(n)||n<1)return 'Écris le numéro de l’article.';
+      if(!x)return 'Le n° '+n+' n’est pas dans ton tableau.';if(x.twice)return 'Le n° '+n+' est sur deux lignes du tableau. Corrige-le d’abord.';
+      if(['encaisser','encaisse','retour'].includes(x.state))return 'Le n° '+n+' est déjà vendu'+(x.soldAt?', le '+shortDate(x.soldAt):'')+'.';
+      if(x.lot)return 'Le n° '+n+' fait partie du lot '+x.lot+'.';return sellable(x)?'':'Le n° '+n+' est à vérifier. Ouvre sa fiche dans Articles.';
+    }
+    function look(){
+      const x=line(),no=wrong();r=no?null:x;seen.replaceChildren();
+      if(x){
+        const text=node('div');text.append(node('strong','',nameOf(x)),node('small',no?'late':'',no||STATES[x.state].label+(x.price===undefined?', sans prix annoncé':', annoncé '+euros(x.price))));seen.append(picture(x),text);
+      }else seen.append(node('p','mini',input.value.trim()?no:'Le numéro écrit sur l’étiquette.'));
+      if(!typed)price.input.value=r?.price===undefined?'':String(r.price).replace('.',',');
+      if(!chosen){putSite();said.textContent='Aujourd’hui, sur '+siteOf(r)}total();
+    }
+    input.oninput=look;input.onkeydown=e=>{if(e.key==='Enter')input.blur()};
+    open('Noter une vente',[fields,seen,when,options,left],'Enregistrer la vente',()=>{
+      const no=wrong();if(no)return no;if(price.value()===null)return badPrice;if(day.value()===null)return badDay;
+      // The sheet may have been read again since the number was typed.
+      if(!record([make('vente',line(),{price:price.value(),day:day.value(),site:site.value()})]))return 'Saisie non gardée.';
+    });
+    look();input.focus();
   }
   const cashable=r=>r.state==='encaisser'&&!r.lot&&!r.twice&&!r.sync&&r.sale!==undefined;
   function cash(rows){
@@ -154,7 +193,7 @@ export function createGestures({G,sheet,stock,euros,shortDate,nameOf,received,ch
   }
   const dossiers=createDossiers({kit:{button,open,part,choice,dayChoice,priceField,priceOf,record,badPrice,badDay,panel},sheet,stock,euros,shortDate,nameOf,read,write,photograph});
   // ---- What each state allows ----
-  const allowed=r=>!r.twice&&r.state!=='inconnu'&&r.sync!=='verifier';
+  const allowed=r=>!r.twice&&r.state!=='inconnu'&&r.sync!=='verifier',sellable=r=>allowed(r)&&['preparer','pret','ligne'].includes(r.state)&&!r.lot;
   function mainAction(r){
     if(!allowed(r))return null;
     if(r.state==='pret')return ['Noter en ligne','up',()=>publish(r)];
@@ -210,5 +249,5 @@ export function createGestures({G,sheet,stock,euros,shortDate,nameOf,received,ch
   window.addEventListener('online',()=>sync());
   // What the PC published: only what the sheet does not say yet.
   const toNote=(r,day)=>allowed(r)&&['preparer','pret','ligne'].includes(r.state)&&!(r.vinted&&r.onVinted>=day);
-  return {boxes,sell,toNote,noteOnline:list=>list.length===1?setOnline(list[0].r,'vinted',true,list[0].day):record(list.map(({r,day})=>listed(r,'vinted',day))),sellable:r=>allowed(r)&&['preparer','pret','ligne'].includes(r.state)&&!r.lot,apply:base=>overlay(base,queue.pending(sheet()?.id)),pending:()=>queue.pending(sheet()?.id),busy,sync,mainAction,others,cash,cashable,notice,drawHistory,fixable:dossiers.fixable,complete:dossiers.complete,menu:dossiers.menu,drawBuy:dossiers.drawBuy,forget(){hideBar();write(KEY,null);dossiers.forget()}};
+  return {boxes,sell,toNote,noteOnline:list=>list.length===1?setOnline(list[0].r,'vinted',true,list[0].day):record(list.map(({r,day})=>listed(r,'vinted',day))),sellable,apply:base=>overlay(base,queue.pending(sheet()?.id)),pending:()=>queue.pending(sheet()?.id),busy,sync,mainAction,others,cash,cashable,notice,drawHistory,fixable:dossiers.fixable,complete:dossiers.complete,menu:()=>dossiers.menu({label:'Une vente',icon:'check',run:quick}),drawBuy:dossiers.drawBuy,forget(){hideBar();write(KEY,null);dossiers.forget()}};
 }

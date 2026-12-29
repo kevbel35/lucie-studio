@@ -12,7 +12,7 @@ const nameOf=r=>{const s=[r.brand,r.name].filter(Boolean).join(' · ');return s[
 let sheet=read(KEYS.sheet),base=sheet?read(KEYS.stock):null,stock=null,version=0,reading=false,problem=null,pc={paired:false,pc:'Pas relié'};
 if(!Array.isArray(base?.rows))base=null;
 G.readRanges=(id,ranges=RANGES)=>G.readSheet(encodeURIComponent(id)+'/values:batchGet?'+new URLSearchParams([...ranges.map(r=>['ranges',r]),['valueRenderOption','UNFORMATTED_VALUE'],['dateTimeRenderOption','SERIAL_NUMBER']]));
-const gestures=createGestures({G,sheet:()=>sheet,stock:()=>stock,euros,shortDate,nameOf,read,write,photograph:n=>photograph(n),changed:()=>{stock=gestures.apply(base);show()},received:(ranges,id)=>{if(id===sheet?.id)keep(ranges)}});
+const gestures=createGestures({G,sheet:()=>sheet,stock:()=>stock,euros,shortDate,nameOf,read,write,photograph:n=>photograph(n),picture:r=>picture(r),noted:(numbers,on)=>{if(opened&&numbers.includes(opened.n)){opened.done=on;drawArticle()}},changed:()=>{stock=gestures.apply(base);show()},received:(ranges,id)=>{if(id===sheet?.id)keep(ranges)}});
 stock=gestures.apply(base);
 // « base » is what the sheet said, « stock » adds what still waits on this phone.
 function keep(ranges){
@@ -78,7 +78,7 @@ async function cover(n){
 const stateTag=r=>UI.badge(STATES[r.state].kind,STATES[r.state].label,STATES[r.state].icon);
 function card(r,today){
   const line=node('article','stockRow'),open=node('button','queueOpen'),label=node('div','stock-label'),top=node('div'),low=node('div'),d=age(r,today),price=shownPrice(r);
-  open.type='button';open.setAttribute('aria-label','Article '+r.n+', '+nameOf(r));open.onclick=()=>openArticle(r);
+  open.type='button';open.setAttribute('aria-label','Article '+r.n+', '+nameOf(r));open.onclick=()=>openArticle(r,'queue',found);
   top.append(node('span','stock-name',nameOf(r)));low.append(UI.numberTag(r.n),stateTag(r));
   // The line runs under the price: the state is always whole, only the days may leave.
   if(d!==null&&r.state!=='pret'&&r.state!=='preparer')low.append(node('small','',days(d)));
@@ -125,11 +125,13 @@ function drawArticles(){
   if(!stock)return;
   drawChips();if(on)drawList();
 }
-function select(key,keepSearch=true){
-  mode=key==='photos'?'photos':'stock';if(mode==='stock'){list=key;write(KEYS.filter,{list,day:dayOf()})}
+function select(key,keepSearch=true,remember=true){
+  mode=key==='photos'?'photos':'stock';if(mode==='stock'){list=key;if(remember)write(KEYS.filter,{list,day:dayOf()})}
   if(!keepSearch){query='';$('stockSearch').value=''}
   limit=FIRST;drawArticles();window.scrollTo(0,0);chips.get(key)?.scrollIntoView({block:'nearest',inline:'center'});
 }
+// From the home screen: the whole stock, with the keyboard ready in the same tap.
+$('homeSearch').onclick=()=>{select('tous',false,false);studioNavigate('queue');$('stockSearch').focus({preventScroll:true})};
 $('stockSearch').oninput=()=>{query=$('stockSearch').value;limit=FIRST;drawList()};
 $('stockSearch').onkeydown=e=>{if(e.key==='Enter')e.target.blur()};
 const ending=new IntersectionObserver(([e])=>{if(e.isIntersecting&&stock&&mode==='stock'&&limit>FIRST&&limit<found.length&&e.target.getBoundingClientRect().top<innerHeight+900){limit+=STEP;drawList();lookAgain()}},{rootMargin:'900px'});
@@ -149,16 +151,29 @@ const showPhotos=window.showArticles;window.showArticles=kind=>{showPhotos(kind)
 const sheetLink=r=>'https://docs.google.com/spreadsheets/d/'+encodeURIComponent(sheet.id)+'/edit'+(r?.row?'#gid=708878175&range=A'+r.row:'');
 let opened=null,backTo=0,from='queue';
 window.openStockArticle=n=>{const r=stock?.rows.find(x=>x.n===n);if(r)openArticle(r);else toast('Le n° '+n+' n’est plus dans le tableau.',true)};
-function openArticle(r,origin='queue'){backTo=window.scrollY;from=origin;opened={row:r.row,n:r.n};drawArticle();studioNavigate('article')}
+// Opened from a list, the record keeps that list as it was: a noted sale does not change the order under the finger.
+function openArticle(r,origin='queue',rows=null){backTo=window.scrollY;from=origin;opened={row:r.row,n:r.n,rows:rows?.length>1?rows.map(({row,n})=>({row,n})):null,at:rows?rows.indexOf(r):0};drawArticle();studioNavigate('article')}
+const rowOfList=x=>stock?.rows.find(r=>r.n===x.n&&r.row===x.row)||stock?.rows.find(r=>r.n===x.n);
+function neighbour(d){for(let at=opened.at+d;opened.rows?.[at];at+=d)if(rowOfList(opened.rows[at]))return at;return -1}
+function stepArticle(d){const at=neighbour(d);if(at<0)return;opened={...opened,...opened.rows[at],at,done:false,moved:true};drawArticle();window.scrollTo(0,0)}
 // An accepted offer: the record of the article, with the sale ready at the price of the offer.
 window.stockOffer=n=>{const r=stock?.rows.find(x=>x.n===Number(n));return r?{open:()=>openArticle(r,'offers'),sold:['encaisser','encaisse','retour'].includes(r.state),sell:gestures.sellable(r)?price=>{openArticle(r,'offers');gestures.sell(r,price)}:null}:null};
-function closeArticle(){opened=null;studioNavigate(from);window.scrollTo(0,backTo)}
+function closeArticle(){
+  const last=opened;opened=null;studioNavigate(from);window.scrollTo(0,backTo);
+  // After several articles, the list comes back on the last one seen, when it is still there.
+  if(last?.moved)cards.get(last.row+':'+last.n)?.line.scrollIntoView({block:'center'});
+}
 function pair(name,value,kind=''){const line=node('div','pair '+kind);line.append(node('dt','',name),node('dd','',value));return line}
 function drawArticle(){
   if(!opened)return;
   const r=stock?.rows.find(x=>x.n===opened.n&&x.row===opened.row)||stock?.rows.find(x=>x.n===opened.n);if(!r)return closeArticle();
   const head=node('div','view-head'),back=node('button','icon-btn'),name=node('h1'),title=node('div','article-title'),line=node('div'),d=age(r),price=shownPrice(r),s=STATES[r.state];
   back.type='button';back.setAttribute('aria-label','Retour à la liste');back.append(UI.icon('back'));back.onclick=closeArticle;name.append(UI.numberTag(r.n));head.append(back,name);
+  const before=neighbour(-1),after=neighbour(1);
+  if(opened.rows){
+    const nav=node('div','article-nav'),place=node('span'),step=(icon,label,d,at)=>{const b=node('button','icon-btn');b.type='button';b.disabled=at<0;b.setAttribute('aria-label',label);b.append(UI.icon(icon));b.onclick=()=>stepArticle(d);return b};
+    place.append(String(opened.at+1),node('i','',' sur '),String(opened.rows.length));nav.append(step('back','Article précédent',-1,before),place,step('next','Article suivant',1,after));head.append(nav);
+  }
   if(price!==null)line.append(node('strong','article-price',euros(price)));line.append(stateTag(r));
   if(d!==null)line.append(node('small','',r.state==='ligne'?'depuis '+(d?days(d):'aujourd’hui'):s.from.toLowerCase()+(d?' il y a ':' ')+days(d)));
   title.append(node('h2','',nameOf(r)),line);
@@ -179,6 +194,8 @@ function drawArticle(){
   if(r.state==='preparer')bar.append(action('Photographier','cam',()=>photograph(r.n)));
   else if(next)bar.append(action(...next));
   else{const open=node('a','btn primary');open.href=sheetLink(r);open.target='_blank';open.rel='noopener';open.append(UI.icon('sheet'),node('span','','Ouvrir dans le tableau'));bar.append(open)}
+  // Something was just noted: the next article of the list becomes the main button.
+  if(opened.done&&after>=0){bar.classList.add('two');bar.firstChild.classList.replace('primary','soft');const go=node('button','btn primary');go.type='button';go.append(node('span','','Article suivant'),UI.icon('next'));go.onclick=()=>stepArticle(1);bar.append(go)}
   const more=node('button','icon-btn');more.type='button';more.setAttribute('aria-label','Autres actions');more.append(UI.icon('more'));head.append(more);
   more.onclick=()=>UI.sheet('Article '+r.n,[...others,{label:'Ouvrir dans le tableau',icon:'sheet',href:sheetLink(r)}]);
   const waiting=gestures.notice(r.n);
@@ -189,9 +206,24 @@ function photograph(n){
   const fresh=!photos.length;if(fresh){set('article',n);renderPhotos();refreshCapture()}
   studioNavigate('capture');if(fresh)$('takePhoto').click();
 }
+// Before the first photo: the next articles to prepare, one tap from the camera.
+let prepareSign='';
+function drawToPrepare(){
+  const box=$('toPrepare');if($('step0').hidden)return;
+  const mine=new Set(window.phoneNumbers?.().photos),rows=stock&&!photos.length?stock.rows.filter(r=>r.state==='preparer'&&!r.twice&&!mine.has(r.n)).sort((a,b)=>a.n-b.n):[];
+  const ask=!!rows.length&&!number(),bar=$('captureBar'),shoot=$('takePhoto');box.hidden=!rows.length;$('step0').classList.toggle('choosing',!!rows.length);
+  if(ask){shoot.className='btn soft';$('takePhotoText').textContent='Un autre numéro'}
+  const was=bar.classList.contains('ask');bar.classList.toggle('ask',ask);if(was&&!ask)window.captureHint?.();
+  const shown=rows.slice(0,6),sign=rows.length+JSON.stringify(shown.map(r=>[r.n,nameOf(r),r.cat,r.size]));if(sign===prepareSign)return;prepareSign=sign;if(!rows.length){box.replaceChildren();return}
+  const list=node('div');
+  for(const r of shown){const b=node('button','prepare-row'),text=node('span','home-text'),cam=node('span','prepare-cam');b.type='button';b.setAttribute('aria-label','Photographier le '+r.n+', '+nameOf(r));text.append(UI.numberTag(r.n),node('strong','stock-name',nameOf(r)));cam.append(UI.icon('cam'));b.append(picture(r),text,cam);b.onclick=()=>photograph(r.n);list.append(b)}
+  box.replaceChildren(node('h2','','Lequel photographies-tu ?'),node('p','mini',plural(rows.length,'article')+' à préparer. Touche celui que tu as en main.'),list);
+  if(rows.length>shown.length){const all=node('button','btn soft wide','Voir les '+rows.length+' articles');all.type='button';all.onclick=()=>{select('preparer',false,false);studioNavigate('queue')};box.append(all)}
+}
 const refreshCapture=()=>$('article').dispatchEvent(new Event('input'));
 // While taking photos: is this really the article in hand?
 window.showStockHint=()=>{
+  drawToPrepare();
   const box=$('stockHint'),n=stock&&number(),r=n&&stock.rows.find(x=>x.n===n);box.hidden=!r;if(!r)return;
   const late=['encaisser','encaisse','retour'].includes(r.state),text=nameOf(r)+(r.size?' · '+r.size:'')+(late?' · '+STATES[r.state].label.toLowerCase()+', vérifie le numéro':'');
   box.className=late?'notice':'mini';if(box.textContent!==text)box.textContent=text;
@@ -218,7 +250,7 @@ UI.tint=dark=>{const view=document.body.dataset.view;return view==='home'&&stock
 const rowOf=key=>document.querySelector('[data-stock='+key+'],[data-home='+key+']');
 window.homeStock=()=>{
   const on=!!stock;$('homePanel').classList.toggle('linked',on);UI.applyTheme();
-  $('homeMoney').hidden=$('homeTitle').hidden=!on;document.querySelector('[data-home=today]').hidden=on;document.querySelector('.home-links').hidden=on;$('homeSheet').hidden=!!sheet;$('homeNote').hidden=!on;$('homeSync').hidden=!sheet;$('homeCalm').hidden=true;
+  $('homeMoney').hidden=$('homeTitle').hidden=!on;document.querySelector('[data-home=today]').hidden=on;document.querySelector('.home-links').hidden=on;$('homeSheet').hidden=!!sheet;$('homeSearch').hidden=!on;$('homeNote').hidden=!on;$('homeSync').hidden=!sheet;$('homeCalm').hidden=true;
   if(sheet)drawSync();
   if(!on){arrange([]);for(const el of document.querySelectorAll('[data-stock]'))el.hidden=true;document.querySelector('[data-home=todo]').hidden=document.querySelector('[data-home=offers]').hidden=false;return}
   const month=monthTotals(stock),now=new Date(),t=tasks(stock);

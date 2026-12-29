@@ -99,12 +99,12 @@ test('sheet changed meanwhile: both values are shown and the choice is respected
 
 test('settings keep the history, and what waits protects the copy from being erased', async () => {
   await open(3); await tap('Vendu'); await page.click('#gestureSave'); await bar('enregistré'); google.down = true; await tap('Encaissé'); await page.click('#gestureSave'); await bar('à synchroniser');
-  await page.click('[data-view=home]'); assert.match(await page.innerText('#homeSync'), /1 saisie à synchroniser/); await page.click('#openSettings'); assert.match(await page.innerText('#gestureLog'), /n° 3 · Encaissement[\s\S]*À synchroniser[\s\S]*n° 3 · Vente 12 €/);
+  await page.click('.studio-nav [data-view=home]'); assert.match(await page.innerText('#homeSync'), /1 saisie à synchroniser/); await page.click('#openSettings'); assert.match(await page.innerText('#gestureLog'), /n° 3 · Encaissement[\s\S]*À synchroniser[\s\S]*n° 3 · Vente 12 €/);
   await tap('Effacer la copie'); assert.match(await page.textContent('#toast'), /saisies attendent/); assert.notEqual(await page.evaluate(() => localStorage.getItem('lucieGestes')), null);
 });
 
 test('the box « En ligne » works like the sheet: unticked, then ticked again, it is published today', async () => {
-  sheet.write([{range: "'Ventes'!AG11", values: [[today - 30]]}]); await page.click('[data-view=home]'); await page.reload(); await page.evaluate(() => window.draftReady); await page.click('[data-view=queue]'); await open(3);
+  sheet.write([{range: "'Ventes'!AG11", values: [[today - 30]]}]); await page.click('.studio-nav [data-view=home]'); await page.reload(); await page.evaluate(() => window.draftReady); await page.click('[data-view=queue]'); await open(3);
   const box = page.locator('[data-online=vinted]'), first = sheet.cell(3, 'Date de mise en ligne'); assert.equal(await box.isChecked(), true); assert.equal(await page.locator('[data-online=ebay]').count(), 0, 'eBay is not used here');
   await box.click(); await bar('Retrait du 3 : enregistré'); assert.equal(sheet.cell(3, 'En ligne sur Vinted'), false); assert.equal(await box.isChecked(), false); assert.match(await page.innerText('.online-boxes'), /Recoche après avoir republié/);
   await box.click(); await bar('Republication du 3 : enregistrée?'); assert.equal(await box.isChecked(), true); assert.match(await page.innerText('.online-boxes'), /Publié le/);
@@ -142,4 +142,50 @@ test('a live signal shows the offer at once, a cut falls back to readings, an ac
   await page.click('#gestureSave'); await bar('Vente du 3 : enregistré'); assert.equal(sheet.cell(3, 'Prix de vente (€)'), 9.5);
   await tap('Retour à la liste'); await page.locator('.offer', {hasText: 'Vente déjà notée'}).waitFor();
   assert.doesNotMatch(JSON.stringify(tree), /profit|cost|9\.00/);
+});
+
+// ---- 1.9.0: fewer taps ----
+const quick = async () => {await page.click('.studio-nav [data-view=home]'); await page.click('#homeNote'); await page.locator('dialog[open]').getByRole('button', {name: 'Une vente', exact: true}).click();};
+test('a sale from the home screen: the number, the article shown, the listed price, three taps', async () => {
+  await page.click('.studio-nav [data-view=home]'); await page.click('#homeNote'); assert.equal((await page.locator('dialog[open] button').first().innerText()).trim(), 'Une vente'); await page.keyboard.press('Escape');
+  await quick(); assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Numéro de l’article'); await page.keyboard.type('3');
+  assert.match(await page.innerText('.quick-article'), /En ligne, annoncé 12/); assert.equal(await page.getByLabel('Prix de vente en euros').inputValue(), '12'); assert.match(await page.innerText('.gesture-result'), /Il te reste\s+9\u00a0€/);
+  await page.click('#gestureSave'); await bar('Vente du 3 : enregistré'); assert.equal(google.posts, 1);
+  assert.deepEqual(['Vendu', 'Plateforme de vente', 'Date de vente', 'Prix de vente (€)'].map(k => sheet.cell(3, k)), [true, 'Vinted', today, 12]);
+  await page.locator('#gestureBar').getByRole('button', {name: 'Annuler'}).click(); await bar('Annulation du 3 : enregistré'); assert.equal(sheet.cell(3, 'Vendu'), false);
+});
+
+test('a sale from the home screen refuses what cannot be sold, keeps a typed price and the chosen day', async () => {
+  await quick(); const number = page.locator('#gesture').getByLabel('Numéro de l’article'), price = page.getByLabel('Prix de vente en euros');
+  for (const [n, why] of [['', /Écris le numéro/], ['99', /pas dans ton tableau/], ['4', /déjà vendu/], ['6', /déjà vendu/], ['7', /déjà vendu/]]) {await number.fill(n); await page.click('#gestureSave'); assert.match(await page.innerText('.gesture-note'), why);}
+  assert.equal(google.posts, 0); await price.fill('8,50'); await number.fill('1'); assert.equal(await price.inputValue(), '8,50');
+  await tap('Changer'); await tap('Hier'); await tap('eBay'); await number.fill('2'); await page.click('#gestureSave'); await bar('Vente du 2 : enregistré');
+  assert.deepEqual(['Plateforme de vente', 'Date de vente', 'Prix de vente (€)'].map(k => sheet.cell(2, k)), ['eBay', today - 1, 8.5]); assert.equal(sheet.cell(1, 'Vendu'), false);
+});
+
+test('search from the home screen: the whole stock, the keyboard ready, the filter of the day kept', async () => {
+  await page.locator('#stockChips').getByRole('button', {name: /À encaisser/}).click(); const kept = await page.evaluate(() => JSON.stringify(localStorage));
+  await page.click('.studio-nav [data-view=home]'); await page.click('#homeSearch'); assert.equal(await page.evaluate(() => document.activeElement.id), 'stockSearch'); await page.keyboard.type('7'); await page.getByRole('button', {name: /^Article 7,/}).waitFor();
+  assert.equal(await page.evaluate(() => JSON.stringify(localStorage)), kept);
+});
+
+test('the empty capture offers the articles to prepare, one tap from the camera', async () => {
+  await page.click('.studio-nav [data-view=home]'); await page.click('#homeCapture'); assert.equal(await page.locator('.prepare-row').count(), 1); assert.equal(await page.evaluate(() => document.activeElement.id === 'article'), false);
+  await page.click('#takePhoto'); assert.equal(await page.evaluate(() => document.activeElement.id), 'article', 'Another number can always be typed');
+  const chooser = page.waitForEvent('filechooser'); await page.locator('.prepare-row').click(); await chooser; assert.equal(await page.inputValue('#article'), '1'); assert.equal(await page.innerText('#takePhoto'), 'Photographier le 1');
+});
+
+test('from one record to the next: the place, both ends, the next article after a gesture, undo', async () => {
+  await page.locator('#stockChips').getByRole('button', {name: /Tous/}).click(); const order = await page.locator('.queueOpen').evaluateAll(b => b.map(x => Number(x.getAttribute('aria-label').match(/\d+/)[0]))), shown = async () => Number((await page.innerText('#articlePanel .numtag')).match(/\d+/)[0]);
+  const at = order.indexOf(3); assert.ok(at < order.length - 1); await open(order[0]); assert.equal(await page.innerText('.article-nav span'), '1 sur ' + order.length); assert.equal(await page.getByRole('button', {name: 'Article précédent'}).isDisabled(), true);
+  for (let i = 1; i <= at; i++) await page.locator('.article-nav').getByRole('button', {name: 'Article suivant'}).click();
+  assert.equal(await shown(), 3); await tap('Vendu'); await page.click('#gestureSave'); await bar('Vente du 3 : enregistré');
+  const next = page.locator('#articlePanel .action-bar').getByRole('button', {name: 'Article suivant'}); assert.equal(await next.count(), 1); await page.locator('#gestureBar').getByRole('button', {name: 'Annuler'}).click(); await bar('Annulation du 3'); assert.equal(await next.count(), 0);
+  await tap('Vendu'); await page.click('#gestureSave'); await next.click(); assert.equal(await shown(), order[at + 1]); assert.equal(await next.count(), 0);
+  while (!await page.locator('.article-nav').getByRole('button', {name: 'Article suivant'}).isDisabled()) await page.locator('.article-nav').getByRole('button', {name: 'Article suivant'}).click(); assert.equal(await shown(), order.at(-1));
+});
+
+test('the new screens fit a small phone', async () => {
+  await page.setViewportSize({width: 320, height: 568}); const fits = async () => assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('button,input,h1,.article-nav,.price-field')].filter(e => e.offsetParent && !e.closest('.chips') && (e.getBoundingClientRect().right > innerWidth + .5 || e.getBoundingClientRect().left < -.5)).map(e => e.id || e.className)), []);
+  await quick(); await page.keyboard.type('3'); await fits(); await tap('Changer'); await fits(); const save = await page.locator('#gestureSave').boundingBox(); assert.ok(save.y + save.height <= 568, 'The main button stays in sight'); await page.click('#gestureSave'); await page.click('[data-view=capture]'); await fits(); await page.click('[data-view=queue]'); await page.locator('.queueOpen').first().click(); await fits();
 });
