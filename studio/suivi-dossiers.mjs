@@ -191,6 +191,6 @@ export function createDossiers({kit,sheet,stock,euros,shortDate,nameOf,read,writ
     draft=null;write(DRAFT,null);studioNavigate('home');
     UI.sheet(several(ops.length,'achat')+' noté'+(ops.length>1?'s':''),[{label:'Photographier le '+ops[0].n,icon:'cam',run:()=>photograph(ops[0].n)},{label:'Voir dans les articles',icon:'box',run:()=>window.openStockArticle(ops[0].n)}]);
   }
-  function menu(){UI.sheet('Noter',[{label:draft?.items.length?'Reprendre les achats, '+several(draft.items.length,'article'):'Des achats',icon:'box',run:openBuy},{label:'Une vente de plusieurs articles',icon:'tag',run:()=>parcel()},{label:'Une dépense',icon:'euro',run:()=>expense()}])}
+  function menu(first){UI.sheet('Noter',[first,{label:draft?.items.length?'Reprendre les achats, '+several(draft.items.length,'article'):'Des achats',icon:'box',run:openBuy},{label:'Une vente de plusieurs articles',icon:'tag',run:()=>parcel()},{label:'Une dépense',icon:'euro',run:()=>expense()}])}
   return {expense,parcel,sellable,lotReady,credit,follow,keepSold:r=>{const wrong=save(r,{back:NONE});if(wrong)toast(wrong,true)},restock,restockable:r=>!notRestockable(r),fixable,complete,menu,drawBuy,nextFree:()=>freeNumber(stock(),[...phone().photos,phone().last]),forget(){draft=null;write(DRAFT,null)}};
 }

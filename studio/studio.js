@@ -97,9 +97,6 @@
   const COMMON=['tache','trou','bouton manquant','bouloché','rayure','pièce manquante'];
   let type=read('lucieArticleType',''),ticks=read('lucieTicks',{});
   if(!TYPES[type])type='';
-  const typeSelect=$('articleType'),choice=(value,text)=>{const o=E('option');o.value=value;o.textContent=text;return o};
-  typeSelect.append(choice('','Type d’article'),...Object.entries(TYPES).map(([key,[label]])=>choice(key,label)));typeSelect.value=type;
-  typeSelect.onchange=()=>{type=typeSelect.value;write('lucieArticleType',type);captureHint()};
   window.resetChecklist=()=>{ticks={};write('lucieTicks',ticks)};
   window.captureHint=()=>{
     const mode=val('processingMode'),notes=LucieCore.splitNotes(val('processingNotes')),n=number();
@@ -108,6 +105,8 @@
     // Before the first photo, the camera is the only thing to do.
     const empty=!photos.length&&!importing.length;$('captureBar').classList.toggle('first',empty);$('queueNext').hidden=empty;
     $('takePhoto').className='btn '+(empty?'primary':'soft');$('takePhotoText').textContent=empty?'Photographier'+(n?' le '+n:''):'Photo';
+    // The type only chooses the reminders: a second tap takes it off.
+    $('articleType').hidden=empty;chips('articleType',Object.entries(TYPES).map(([key,[label]])=>[label,key===type,()=>{type=key===type?'':key;write('lucieArticleType',type);captureHint()}]));
     $('defectSummary').textContent=notes.defects.length?'Défaut'+(notes.defects.length>1?'s':'')+' signalé'+(notes.defects.length>1?'s':'')+' : '+notes.defects.join(', '):'Signaler un défaut';
     // A defect already chosen stays visible, whatever the type.
     chips('defectChips',[...new Set([...(type?TYPES[type][2]:COMMON),...notes.defects])].map(name=>[name[0].toUpperCase()+name.slice(1),notes.defects.includes(name),()=>toggleDefect(name)]));
@@ -150,6 +149,6 @@
   $('homeAlert').onclick=()=>studioNavigate('capture');
   $('homePc').onclick=()=>studioNavigate('offers');
   // The camera opens in the same tap: iPhone refuses it later.
-  $('homeCapture').onclick=()=>{const fresh=!photos.length;if(fresh&&!number()){const n=window.nextArticle?.();if(n){set('article',n);refresh()}}studioNavigate('capture');if(fresh&&number())$('takePhoto').click();else if(!number())$('article').focus()};
+  $('homeCapture').onclick=()=>{const fresh=!photos.length;if(fresh&&!number()){const n=window.nextArticle?.();if(n){set('article',n);refresh()}}studioNavigate('capture');if(fresh&&number())$('takePhoto').click();else if(!number()&&!$('captureBar').classList.contains('ask'))$('article').focus()};
   studioNavigate('home');
 })();

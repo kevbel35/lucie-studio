@@ -377,7 +377,7 @@ test('v0.7: a defect alone never replaces the explanation required to replace so
 
 test('v0.7: the photo reminder follows the type of article, survives a reload and never blocks', async () => {
   await page.evaluate(() => {set('article', 63); refresh();}); await add(page, 2);
-  const type = label => page.selectOption('#articleType', label ? {label} : '');
+  const type = label => page.locator('#articleType').getByRole('button', {name: label, exact: true}).click();
   const list = () => page.evaluate(() => document.getElementById('checklist').hidden ? [] : [...document.querySelectorAll('#checklist button')].map(b => b.textContent));
   assert.deepEqual(await list(), []);
   await type('Vêtement'); assert.deepEqual(await list(), ['✓ Face', '✓ Dos', 'Étiquette', 'Composition', 'Mesures']);
@@ -393,7 +393,7 @@ test('v0.7: the photo reminder follows the type of article, survives a reload an
   assert.deepEqual(await list(), ['Profil', '✓ Face', '✓ Dos', '✓ Semelles', 'Étiquette', 'Défaut']);
   await click(page, '#queueNext'); await page.waitForFunction(() => document.querySelectorAll('.queueRow').length === 1 && !document.getElementById('queueNext').disabled);
   await add(page, 1); assert.deepEqual(await list(), ['Profil', '✓ Face', 'Dos', 'Semelles', 'Étiquette'], 'Same type, fresh list');
-  await type(''); assert.deepEqual(await list(), []);
+  await type('Chaussures'); assert.deepEqual(await list(), []);
 });
 
 test('v1.0: capture chain, home counts and the way back to photos not yet sent', async () => {
