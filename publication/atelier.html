@@ -4,7 +4,6 @@
 <header class="top">
 <div class="top-row"><h1>Lucie</h1><button id="googleChip" class="chip" type="button">Google déconnecté</button><button id="openSheet" class="icon-btn" type="button" aria-label="Ouvrir mon suivi" title="Ouvrir mon suivi"><span data-icon="list" data-size="21"></span></button><button id="openSettings" class="icon-btn" type="button" aria-label="Réglages et connexion" title="Réglages et connexion"><span data-icon="gear" data-size="21"></span></button></div>
 <nav class="tabs" aria-label="Navigation"><button type="button" data-go="today"><span data-icon="list" data-size="18"></span>À faire</button><button type="button" data-go="articles"><span data-icon="box" data-size="18"></span>Articles</button><button type="button" data-go="offers"><span data-icon="offer" data-size="18"></span>Offres<span id="offersCount" class="count" hidden></span></button></nav>
-<div id="statusBar" class="status" hidden><p id="status" role="status" aria-live="polite"></p><button id="statusFix" class="btn soft" type="button" hidden></button><button id="statusClose" class="icon-btn" type="button" aria-label="Fermer le message"><span data-icon="close" data-size="18"></span></button></div>
 </header>
 <main>
 
@@ -19,7 +18,7 @@
 <form id="findForm" class="find" role="search"><span data-icon="search" data-size="20"></span><input id="search" type="search" placeholder="Numéro, marque ou titre" aria-label="Numéro, marque ou titre" autocomplete="off" enterkeyhint="search"><button id="findGo" class="btn primary" type="submit">Ouvrir</button></form>
 
 <div id="results">
-<div class="bar"><p class="muted"><span id="count">0</span> fiches dans Lucie</p><label class="mini"><span class="sr-only">Afficher</span><select id="localFilter"><option value="">Toutes</option><option value="review">À vérifier</option><option>À préparer</option><option value="Prérempli">Préremplies</option><option value="Publié manuellement">Publiées</option></select></label></div>
+<div class="bar"><p class="muted"><span id="count">0</span> fiches dans Lucie</p><label class="mini"><span class="sr-only">Afficher</span><select id="localFilter"><option value="">Toutes</option><option value="review">À vérifier</option><option value="À préparer">Pas encore remplies</option><option value="Prérempli">Remplies sur Vinted</option><option value="Publié manuellement">Publiées</option></select></label></div>
 <div id="list"></div>
 </div>
 
@@ -32,9 +31,8 @@
 <div id="legacyReviewPanel" class="review" hidden><strong>À vérifier avant de remplir Vinted</strong><p id="reviewNote"></p><label class="check"><input type="checkbox" id="legacyReview"><span>J’ai vérifié le titre, la description, les défauts, la taille et toutes les photos.</span></label></div>
 </section>
 <section id="transfer" hidden>
-<div class="panel"><h2 id="transferTitle" tabindex="-1"></h2><ul id="transferTodo" class="checks"></ul></div>
-<div class="panel"><h2>Déjà rempli</h2><ul id="transferDone" class="checks"></ul></div>
-<p class="muted">Relis l’annonce, puis publie-la toi-même sur Vinted.</p>
+<div class="panel"><div id="transferItem" class="mine"></div><h2 id="transferTitle" tabindex="-1"></h2><ul id="transferTodo" class="checks"></ul></div>
+<details id="transferFilled" class="panel fold"><summary id="transferFilledTitle"></summary><ul id="transferDone" class="checks"></ul></details>
 </section>
 <form id="editor" class="panel" hidden>
 <div class="two"><label>N° dans le suivi<input id="article" maxlength="40" placeholder="Ex. 204"></label><label>Prix (€)<input id="price" inputmode="decimal" required></label></div>
@@ -74,12 +72,12 @@
 <details class="fold"><summary>Réglages techniques</summary><label>Identifiant client OAuth Google<input id="googleClient" type="text" placeholder="…apps.googleusercontent.com" autocomplete="off"></label><label>Adresse de retour à enregistrer dans Google<input id="googleRedirect" type="text" readonly></label><button id="copyRedirect" type="button" class="btn" data-lane="">Copier l’adresse de retour</button><p class="muted">Client OAuth de type « Application Web », API Drive et Sheets activées, compte ajouté comme utilisateur test. Ne saisis ici aucun secret ni mot de passe.</p><label>Dossier principal des articles<input id="driveRoot" type="url" placeholder="Lien du dossier Article Vinted"></label></details></section>
 
 <section class="panel" id="relayPanel" data-lane="offres"><h2>Relier mon iPhone</h2><p id="relayState" role="status">iPhone non relié.</p><p id="followState" class="muted" role="status"></p>
-<div id="relayForm"><label>Adresse de la base Firebase<input id="relayURL" type="url" placeholder="https://….firebasedatabase.app" autocomplete="off"></label><label>Clé API Web<input id="relayKey" type="text" autocomplete="off"></label><label>Adresse e-mail Firebase<input id="relayMail" type="email" autocomplete="username"></label><label>Mot de passe Firebase<input id="relayPassword" type="password" autocomplete="current-password"></label><p class="muted">Le mot de passe sert une fois et n’est pas enregistré dans Lucie. L’iPhone reçoit l’article, les prix, le titre de l’annonce et le pseudo de l’acheteur, jamais ses messages. Lucie les retire après une journée.</p><button id="relayConnect" type="button" class="btn soft">Relier ce PC</button></div>
+<div id="relayForm"><p class="muted">Firebase est le service gratuit qui fait passer les offres entre ce PC et ton iPhone. Ces quatre informations ne se saisissent qu’une fois.</p><label>Adresse de la base Firebase<input id="relayURL" type="url" placeholder="https://….firebasedatabase.app" autocomplete="off"></label><label>Clé API Web<input id="relayKey" type="text" autocomplete="off"></label><label>Adresse e-mail Firebase<input id="relayMail" type="email" autocomplete="username"></label><label>Mot de passe Firebase<input id="relayPassword" type="password" autocomplete="current-password"></label><p class="muted">Le mot de passe sert une fois et n’est pas enregistré dans Lucie. L’iPhone reçoit l’article, les prix, le titre de l’annonce et le pseudo de l’acheteur, jamais ses messages. Lucie les retire après une journée.</p><button id="relayConnect" type="button" class="btn soft">Relier ce PC</button></div>
 <div id="relayOn" class="row" hidden><button id="relayCopy" type="button" class="btn soft">Copier le code de liaison</button><button id="relayDisconnect" type="button" class="btn">Fermer la liaison</button></div></section>
 
 <section class="panel"><h2>Apparence</h2><label>Mode clair ou sombre<select id="themeChoice"><option value="auto">Comme l’ordinateur</option><option value="light">Clair</option><option value="dark">Sombre</option></select></label></section>
 
-<section class="panel" id="todaySettings" data-lane="fiche"><h2>Liste « À faire »</h2><label>Invendu après (jours)<input id="todayDays" type="number" inputmode="numeric" min="1" max="365" step="1"></label><label>Marge minimum sur le prix conseillé (€)<input id="todayMargin" type="number" inputmode="decimal" min="0" max="10000" step="0.5"></label><label>Encaissement en retard après (jours)<input id="todayCash" type="number" inputmode="numeric" min="1" max="365" step="1"></label><p class="muted">Un champ vide reprend la valeur proposée. Lucie ne change aucun prix sur Vinted.</p><button id="todaySave" type="button" class="btn">Enregistrer</button></section>
+<section class="panel" id="todaySettings" data-lane="fiche"><h2>Liste « À faire »</h2><label>Annonce à revoir après (jours)<input id="todayDays" type="number" inputmode="numeric" min="1" max="365" step="1"></label><label>Marge minimum sur le prix conseillé (€)<input id="todayMargin" type="number" inputmode="decimal" min="0" max="10000" step="0.5"></label><label>Vente à encaisser signalée après (jours)<input id="todayCash" type="number" inputmode="numeric" min="1" max="365" step="1"></label><p class="muted">Un champ vide reprend la valeur proposée. Lucie ne change aucun prix sur Vinted.</p><button id="todaySave" type="button" class="btn">Enregistrer</button></section>
 
 <section class="panel" id="stockPanel" data-lane="fiche"><h2>Tout le stock</h2><p id="stockSummary" class="muted" role="status">Récupère d’un coup les fiches des articles encore disponibles.</p><div class="row"><button id="stockBulk" type="button" class="btn">Récupérer tout le stock</button><button id="stockSync" type="button" class="btn">Vérifier</button></div><button id="stockStop" type="button" class="btn alert" data-lane="" hidden>Arrêter après cet article</button><pre id="stockReport" aria-live="polite"></pre><details id="stockBlocked" class="fold" hidden><summary id="stockBlockedTitle"></summary><ul id="stockBlockedList"></ul></details></section>
 
@@ -89,4 +87,5 @@
 <p class="muted version">Version <span id="version"></span> · Les fiches restent dans ce navigateur : sauvegarde-les avant de désinstaller l’extension.</p>
 </section>
 </main>
+<div id="statusBar" class="status" hidden><span data-icon="warn" data-size="20"></span><p id="status" role="status" aria-live="polite"></p><button id="statusFix" class="btn" type="button" hidden></button><button id="statusClose" class="icon-btn" type="button" aria-label="Fermer le message"><span data-icon="close" data-size="18"></span></button></div>
 <script type="module" src="ui.mjs"></script><script type="module" src="atelier.mjs"></script></body></html>

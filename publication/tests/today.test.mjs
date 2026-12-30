@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {parseRows,buildTasks,splitTasks,priceAdvice,relistCheck,readToday,serialOf,dateText,DEFAULTS} from '../today.mjs';
+import {parseRows,buildTasks,splitTasks,priceAdvice,relistCheck,readToday,serialOf,dateText,euros,DEFAULTS} from '../today.mjs';
 const T=serialOf(new Date(2026,11,21)),archiveHeader=['Numéro','Article / lot','Finalisée'];
 const H=['Numéro','Marque','Article / lot','Coût d’achat (€)','Brouillon prêt','Prix annoncé (€)','Date de mise en ligne','En ligne sur Vinted','En ligne sur eBay','Vendu','Date de vente','Prix de vente (€)','Date d’encaissement','Retour / annulation','Montant remboursé (€)','Date de remboursement','Contrôle','Date publication Vinted'];
 const base={'Marque':'Schott','Article / lot':'parka','Coût d’achat (€)':4,'Brouillon prêt':true,'Prix annoncé (€)':20,'En ligne sur Vinted':false,'En ligne sur eBay':false,'Vendu':false,'Contrôle':'Complet'};
@@ -20,6 +20,7 @@ test('à faire : chaque groupe, par urgence, avec sa raison',()=>{
  assert.deepEqual(brief(list),['return 9','fix 10','cash 6','publish 4','unsold 2','unsold 1']);
  assert.match(list[0].text,/^Retour en cours, vendu le 16\/12\/2026\.$/);assert.match(list[2].text,/après 14 jours/);assert.match(list[4].text,/En ligne depuis 45 jours \(06\/11\/2026\)/);
  assert.equal(list[0].line,17);
+ assert.deepEqual(list.map(t=>t.short),['Retour en cours · vendu le 16/12','Non vendu mais encore rempli (date d’encaissement)','Vendu depuis 14 jours','Jamais mis en ligne','45 jours · conseillé 18\u00a0€','30 jours · conseillé 18\u00a0€']);
 });
 test('à faire : vendu, bloqué, en retour, finalisé ou en double n’est jamais proposé à la remise en ligne',()=>{
  const list=tasks([sold(1,90),online(2,90,{'Retour / annulation':'Retour prévu'}),online(3,90,{'Retour / annulation':'Retour reçu'}),online(4,90,{'Prix de vente (€)':12}),online(5,90),online(6,90),online(6,90),online(7,90,{'Vendu':''}),line(8,{'Vendu':'peut-être'})],{},[[5,'',true]]);
@@ -30,6 +31,7 @@ test('à faire : une date illisible est signalée au lieu d’être ignorée',()
  assert.deepEqual(brief(list),['fix 1','fix 2','fix 3','fix 4']);
 });
 test('à faire : une ligne vide préremplie avec un numéro ne donne rien',()=>assert.deepEqual(tasks([H.map((h,i)=>i?'':12)]),[]));
+test('montants : même écriture que dans l’appli',()=>assert.deepEqual([12,9.5,1234.5].map(n=>euros(n).replace(/\s/g,' ')),['12 €','9,50 €','1 234,50 €']));
 test('prix conseillé : baisse, minimum et données manquantes',()=>{
  const at=(price,cost,days=30,settings=DEFAULTS)=>priceAdvice({price,cost},days,settings);
  assert.equal(at(29,4).price,26);assert.equal(at(29,4,60).price,23);assert.equal(at(5,1).price,4);assert.equal(at(20,16).price,19);

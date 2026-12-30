@@ -22,17 +22,31 @@ function go(next){
   if(!VIEWS.includes(next))next='today';if(next==='settings'&&view!=='settings')before=view;view=next;
   for(const s of document.querySelectorAll('[data-view]'))s.hidden=s.dataset.view!==view;
   for(const b of document.querySelectorAll('[data-go]'))if(b.dataset.go===view)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');
-  $('openSettings').setAttribute('aria-pressed',String(view==='settings'));scrollTo(0,0);
+  $('openSettings').setAttribute('aria-pressed',String(view==='settings'));scrollTo(0,0);placeStatus();
 }
 for(const b of document.querySelectorAll('[data-go]'))b.onclick=()=>{if(b.dataset.go==='articles'&&view==='articles'&&!$('fiche').hidden&&!closeFiche())return;go(b.dataset.go);};
 $('openSettings').onclick=()=>go(view==='settings'?before:'settings');$('settingsBack').onclick=()=>go(before);$('googleChip').onclick=$('offersLink').onclick=()=>go('settings');
+// Le message flotte en bas, au-dessus des boutons fixes : il ne déplace jamais le contenu.
+function placeStatus(){
+  if($('statusBar').hidden)return;
+  const foot=[...document.querySelectorAll('.foot')].find(f=>f.offsetHeight);
+  $('statusBar').style.bottom=(foot?.offsetHeight||0)+'px';
+}
+new ResizeObserver(placeStatus).observe(document.querySelector('main'));
 // Une erreur reste affichée, avec le bouton qui la répare quand il existe.
+const FIXES=[
+  [/(re)?connecte[^.]*(google|drive)|session google/i,'Connecter Google',()=>$('googleConnect').click()],
+  [/connecté à Vinted/i,'Ouvrir Vinted',()=>api.tabs.create({url:'https://www.vinted.fr/'})],
+  [/^(Complète la description|Ajoute d’abord les photos|Ajoute un titre|Prix )/,'Modifier la fiche',()=>{if($('fiche').hidden)return;go('articles');showTransfer(null);edit(true);$('editor').scrollIntoView({block:'start'});}],
+  [/Firebase/,'Ouvrir les réglages',()=>go('settings')]
+];
+let fixing=null;
 function status(text,error=false){
   clearTimeout(statusTimer);$('status').textContent=text;$('statusBar').hidden=!text;$('statusBar').classList.toggle('error',error);
-  const google=error&&/(re)?connecte[^.]*(google|drive)|session google/i.test(text);$('statusFix').hidden=!google;$('statusFix').textContent='Connecter Google';
+  const fix=error&&FIXES.find(([sign])=>sign.test(text));fixing=fix?.[2]||null;$('statusFix').hidden=!fix;$('statusFix').textContent=fix?.[1]||'';document.body.classList.toggle('with-error',Boolean(text&&error));placeStatus();
   if(text&&!error)statusTimer=setTimeout(()=>{$('statusBar').hidden=true;},7000);
 }
-$('statusFix').onclick=()=>{status('');$('googleConnect').click();};$('statusClose').onclick=()=>{$('statusBar').hidden=true;};
+$('statusFix').onclick=()=>{const fix=fixing;status('');fix?.();};$('statusClose').onclick=()=>status('');
 function el(tag,text,className){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(className)n.className=className;return n;}
 // ---- Actions ----
 // Une action ne bloque que les boutons de sa file (« fiche » ou « offres »). Les onglets, la recherche et les réglages restent libres.
@@ -50,7 +64,7 @@ function canLeave(){if(!dirty)return true;if(!confirm('Cette fiche contient des 
 function scheduleDraft(){if(!current)return;clearTimeout(draftTimer);const id=current.id,values={};for(const k of ['article','title','description','price','drive'])values[k]=$(k).value;draftTimer=setTimeout(()=>{draftTimer=null;api.storage.local.set({[draftKey(id)]:values}).then(()=>{if(current?.id===id&&dirty)$('draftHint').textContent='Texte gardé en brouillon. Enregistre la fiche pour garder aussi les photos.';}).catch(()=>{if(current?.id===id)$('draftHint').textContent='Sauvegarde du brouillon indisponible : enregistre la fiche.';});},250);}
 async function openSaved(id){const r=await db.get(id);if(!r)throw Error('Fiche locale introuvable.');show(r);const saved=await api.storage.local.get(draftKey(id));const d=saved[draftKey(id)];if(d&&current?.id===id){for(const k of ['article','title','description','price','drive'])if(typeof d[k]==='string'&&!(k==='article'&&r.stockTracked))$(k).value=d[k];dirty=true;$('draftHint').textContent='Brouillon texte récupéré. Enregistre la fiche après vérification.';edit(true);renderFiche();}}
 async function reload(){records=(await db.summaries()).sort((a,b)=>(b.updated||'').localeCompare(a.updated||''));renderList();}
-const euro=v=>v===undefined||v===null||v===''?'':String(v).replace('.',',').replace(/,00$/,'')+' €';
+const euro=v=>{const text=String(v??'').trim(),n=Number(text.replace(',','.'));return !text?'':Number.isFinite(n)?UI.euros(n):text+' €';};
 const folded=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('fr');
 const localOf=number=>records.find(r=>normalizeNumber(r.article)===number);
 function picture(number){
@@ -62,19 +76,29 @@ function matches(query,number,text){
   const wanted=normalizeNumber(query);if(wanted)return normalizeNumber(number)===wanted||String(number||'').startsWith(query.trim());
   const all=folded(number+' '+text);return folded(query).split(/\s+/).filter(Boolean).every(word=>all.includes(word));
 }
-const STATE_KIND={'À préparer':'blue','Prérempli':'amber','Publié manuellement':''};
-function card(number,name,state,kind,action){
+// Mêmes mots, mêmes couleurs et mêmes dessins que dans l’appli. Le suivi passe avant ce que Lucie a noté.
+function stateOf(r){
+  const row=rowOf(r.article);
+  if(row?.reason?.startsWith('retour'))return ['red','Retour','rot'];
+  if(row?.sold)return row.paid?['grey','Encaissé','check']:['amber','À encaisser','euro'];
+  if(r.reviewRequired)return ['amber','À vérifier','warn'];
+  if(!(r.photoCount??r.photos?.length))return ['grey','À préparer','cam'];
+  if(row?.vinted||row?.ebay)return ['','En ligne','tag'];
+  if(r.status==='Publié manuellement')return ['','Publié sur Vinted','tag'];
+  return r.status==='Prérempli'?['blue','Rempli, à publier','up']:['blue','Prêt à publier','up'];
+}
+function card(number,name,[kind,state,icon],action){
   const b=el('button',undefined,'card'),what=el('div',undefined,'what');b.type='button';
-  if(number)what.append(UI.numberTag(number));what.append(el('span',name,'name'),UI.badge(kind,state));b.append(picture(number),what);b.onclick=action;return b;
+  if(number)what.append(UI.numberTag(number));what.append(el('span',name,'name'),UI.badge(kind,state,icon));b.append(picture(number),what);b.onclick=action;return b;
 }
 function renderList(){
   const query=$('search').value.trim(),filter=$('localFilter').value;$('count').textContent=String(records.length);
   const mine=records.filter(r=>(!query||matches(query,r.article,r.title+' '+(r.details?.brand||'')))&&(!filter||(filter==='review'?r.reviewRequired:r.status===filter)));
-  const cards=mine.map(r=>{const row=rowOf(r.article),sold=row?.sold;const b=card(normalizeNumber(r.article)||r.article,r.title,sold?'Vendu':r.reviewRequired?'À vérifier':r.status,sold?'grey':r.reviewRequired?'amber':STATE_KIND[r.status]??'',()=>{if(canLeave())run(()=>openSaved(r.id));});if(!normalizeNumber(r.article)&&r.thumb){const img=el('img',undefined,'thumb');img.src=r.thumb;img.alt='';b.firstChild.replaceWith(img);}return b;});
+  const cards=mine.map(r=>{const b=card(normalizeNumber(r.article)||r.article,r.title,stateOf(r),()=>{if(canLeave())run(()=>openSaved(r.id));});if(!normalizeNumber(r.article)&&r.thumb){const img=el('img',undefined,'thumb');img.src=r.thumb;img.alt='';b.firstChild.replaceWith(img);}return b;});
   const box=$('list');box.replaceChildren(...cards);
   // Les articles du suivi qui ne sont pas encore dans Lucie se cherchent dans la même case.
   const others=query&&!filter?(todayData?.rows||[]).filter(r=>!localOf(r.number)&&matches(query,r.number,r.name)):[];
-  if(others.length){box.append(el('p','Pas encore dans Lucie','list-title'));for(const r of others.slice(0,30))box.append(card(r.number,r.name||'Article',r.reason?r.reason[0].toUpperCase()+r.reason.slice(1):'À récupérer dans Drive',r.reason?'grey':'blue',()=>{if(canLeave())run(()=>openNumber(r.number));}));if(others.length>30)box.append(el('p','Précise ta recherche pour voir la suite.','list-title'));}
+  if(others.length){box.append(el('p','Pas encore dans Lucie','list-title'));for(const r of others.slice(0,30))box.append(card(r.number,r.name||'Article',r.reason?['grey',r.reason[0].toUpperCase()+r.reason.slice(1),'close']:['blue','À récupérer dans Drive','drive'],()=>{if(canLeave())run(()=>openNumber(r.number));}));if(others.length>30)box.append(el('p','Précise ta recherche pour voir la suite.','list-title'));}
   if(cards.length||others.length)return;
   const empty=el('div',undefined,'empty'),number=normalizeNumber(query);
   empty.append(el('p',number?`Le ${number} n’est pas encore dans Lucie.`:query?'Aucun article ne correspond.':filter?'Aucune fiche dans cet état.':'Tape le numéro d’un article : Lucie va chercher ses photos et son texte dans Drive.'));
@@ -101,9 +125,9 @@ async function importFolder(number,folder,{rows,metadata}){
   const entry={number,id:folder.id,name:folder.name,meta:metadata.get(number)||{},url:'https://drive.google.com/drive/folders/'+folder.id};
   const tracked=rows.has(number),archive=tracked?archiveCache??(archiveCache=await readArchive(googleSession)):null;
   const imported=await importOnlineFolder(entry.url,googleSession,toDataURL,text=>status(`${number} · ${text}`),fetch,tracked?{entry,archive}:null);
-  if(normalizeNumber(imported.article)!==number)throw Error('Le numéro écrit dans annonce.json n’est pas celui du dossier.');
+  if(normalizeNumber(imported.article)!==number)throw Error('Le numéro écrit dans la fiche n’est pas celui du dossier.');
   const item={...imported,stockTracked:tracked,id:crypto.randomUUID(),updated:new Date().toISOString()};
-  await db.save(item);await reload();show(item);status(item.reviewRequired?'Fiche récupérée sans annonce.json : vérifie tout avant de remplir Vinted.':'Fiche récupérée.');
+  await db.save(item);await reload();show(item);status(item.reviewRequired?'Fiche récupérée depuis un ancien dossier : vérifie tout avant de remplir Vinted.':'Fiche récupérée.');
 }
 function show(r){
   current=structuredClone(r);dirty=false;$('draftHint').textContent='';
@@ -115,7 +139,7 @@ function closeFiche(){if(!canLeave())return false;current=null;dirty=false;$('fi
 $('ficheBack').onclick=closeFiche;
 function edit(open){$('editor').hidden=!open;$('editToggle').setAttribute('aria-expanded',String(open));$('editToggle').textContent=open?'Fermer la modification':'Modifier la fiche avant';}
 $('editToggle').onclick=()=>{if(!$('transfer').hidden)return showTransfer(null);edit($('editor').hidden);if(!$('editor').hidden)$('editor').scrollIntoView({block:'start'});};
-function check(kind,title,detail){const li=el('li',undefined,kind),text=el('span');text.append(el('strong',title));if(detail)text.append(el('small',detail));li.append(UI.icon(kind==='ok'?'check':kind==='bad'?'close':'warn',18),text);return li;}
+function check(kind,title,detail){const li=el('li',undefined,kind),text=el('span');text.append(el('strong',title));if(detail)text.append(el('small',detail));li.append(UI.icon(kind==='ok'?'check':kind==='bad'?'close':kind==='next'?'next':'warn',18),text);return li;}
 const names=list=>list.length?list[0]+list.slice(1).map((n,i)=>(i===list.length-2?' et ':', ')+n.toLocaleLowerCase('fr')).join(''):'';
 const rowOf=number=>todayData?.rows.find(r=>r.number===normalizeNumber(number));
 const readAt=()=>new Date(todayData.at).toLocaleString('fr-FR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
@@ -123,7 +147,7 @@ const readAt=()=>new Date(todayData.at).toLocaleString('fr-FR',{day:'2-digit',mo
 function renderFiche(){
   if(!current)return;
   const number=normalizeNumber($('article').value),row=rowOf(number),photos=current.photos,details=current.details||{},checks=[];
-  $('ficheTag').replaceChildren(number?UI.numberTag(number):el('span','Sans numéro','muted'));$('ficheTitle').textContent=$('title').value||'Sans titre';$('fichePrice').textContent=euro($('price').value)||'Prix absent';$('savedState').textContent=current.status;
+  $('ficheTag').replaceChildren(number?UI.numberTag(number):el('span','Sans numéro','muted'));$('ficheTitle').textContent=$('title').value||'Sans titre';$('fichePrice').textContent=euro($('price').value)||'Prix absent';$('savedState').replaceChildren(UI.badge(...stateOf(current)));
   $('cover').hidden=!photos.length;if(photos.length&&$('cover').src!==photos[0].data)$('cover').src=photos[0].data;
   if(!number)checks.push(check('warn','Vente non vérifiée','Ajoute le numéro du suivi à cette fiche.'));
   else if(row?.reason)checks.push(check('bad',row.reason==='vendu'?'Déjà vendu':'Bloqué par ton suivi',row.reason==='vendu'?'Lucie ne remplira pas Vinted.':row.reason));
@@ -142,8 +166,11 @@ const DONE={Titre:'Titre',Description:'Description',Prix:'Prix',Photos:'Photos'}
 function showTransfer(result){
   $('transfer').hidden=$('mark').hidden=!result;$('ficheCard').hidden=Boolean(result);$('fill').hidden=Boolean(result);edit(false);if(!result)return;$('editToggle').textContent='Revenir à la fiche';
   const todo=result.checks.filter(c=>!c.ok),done=result.checks.filter(c=>c.ok);
+  const number=normalizeNumber(current.article),mine=el('div',undefined,'what');if(number)mine.append(UI.numberTag(number));mine.append(el('span',current.title,'name'));
+  const cover=current.photos[0]?.data,shown=cover?el('img',undefined,'thumb'):picture(number);if(cover){shown.src=cover;shown.alt='';}$('transferItem').replaceChildren(shown,mine);
   $('transferTitle').textContent=todo.length?`Il te reste ${todo.length} chose${todo.length>1?'s':''} à faire sur Vinted`:'Tout est rempli';
-  $('transferTodo').replaceChildren(...todo.map(c=>check('warn',TODO[c.label]||c.label,c.message)));$('transferDone').replaceChildren(...done.map(c=>check('ok',DONE[c.label]||c.label,/confirmé$/.test(c.message)&&c.label!=='Colis'?c.message.replace(/ ?confirmé$/,'').replace(/^texte$/,''):'')));
+  $('transferTodo').replaceChildren(...todo.map(c=>check('warn',TODO[c.label]||c.label,c.message)),check('next','Relire l’annonce, puis la publier toi-même'));
+  $('transferFilled').open=false;$('transferFilled').hidden=!done.length;$('transferFilledTitle').textContent=`Déjà rempli (${done.length})`;$('transferDone').replaceChildren(...done.map(c=>check('ok',DONE[c.label]||c.label,/confirmé$/.test(c.message)&&c.label!=='Colis'?c.message.replace(/ ?confirmé$/,'').replace(/^texte$/,''):'')));
   $('transferTitle').focus();scrollTo(0,0);
 }
 function renderPhotos(){
@@ -258,7 +285,7 @@ async function deleteFiche(){
   await db.remove(current.id);await clearDraft(current.id);dirty=false;await reload();closeFiche();status('Fiche effacée de Lucie.');
 }
 async function logPublication(r){history.unshift({article:r.article,title:r.title,price:r.price,at:new Date().toISOString()});history=history.slice(0,500);try{await api.storage.local.set({lucieHistory:history});}catch{}renderHistory();renderToday();}
-function renderHistory(){const box=$('historyList');box.replaceChildren();if(!history.length){box.append(el('p','Aucune publication confirmée dans cette installation.','muted'));return;}for(const item of history.slice(0,30)){const row=el('div',undefined,'history-entry'),left=el('div'),right=el('span',item.price?item.price.replace('.',',')+' €':'Prix non renseigné');left.append(el('strong',(item.article?'#'+item.article+' · ':'')+item.title),el('span',new Date(item.at).toLocaleString('fr-FR')));row.append(left,right);box.append(row);}}
+function renderHistory(){const box=$('historyList');box.replaceChildren();if(!history.length){box.append(el('p','Aucune publication confirmée dans cette installation.','muted'));return;}for(const item of history.slice(0,30)){const row=el('div',undefined,'history-entry'),left=el('div',undefined,'what'),right=el('span',euro(item.price)||'Sans prix');left.append(el('strong',(item.article?'N° '+item.article+' · ':'')+item.title),el('span',new Date(item.at).toLocaleString('fr-FR')));row.append(picture(normalizeNumber(item.article)),left,right);box.append(row);}}
 function download(records,name){const blob=new Blob([JSON.stringify({format:'lucie-republication',version:1,exported:new Date().toISOString(),records},null,2)],{type:'application/json'});const u=URL.createObjectURL(blob),a=el('a');a.href=u;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000);}
 $('exportAll').onclick=()=>run(async()=>{if(dirty)await persist();const cap=110*1024*1024,groups=[];let batch=[],size=0;for(const r of records){const bytes=(r.photoBytes||0)+25000;if(batch.length&&size+bytes>cap){groups.push(batch);batch=[];size=0;}batch.push(r.id);size+=bytes;}if(batch.length)groups.push(batch);if(!groups.length)throw Error('Aucune fiche à sauvegarder.');if(groups.length>1&&!confirm(`La sauvegarde contient ${groups.length} fichiers. Autorise les téléchargements multiples si le navigateur le demande. Continuer ?`))return;for(let i=0;i<groups.length;i++){const data=[];for(const id of groups[i]){const r=await db.get(id);if(r)data.push(r);}download(data,groups.length===1?'Lucie-sauvegarde-annonces.json':`Lucie-sauvegarde-${i+1}-sur-${groups.length}.json`);}status(`${groups.length} fichier(s) de sauvegarde exporté(s). Conserve-les avant de désinstaller l’extension.`);});
 $('import').onclick=()=>{if(canLeave())$('importFile').click();};
@@ -306,19 +333,21 @@ async function updateFollow(){
 }
 async function markToday(key,mark){if(mark)todayMarks[key]=mark;else delete todayMarks[key];await api.storage.local.set({lucieTodayMarks:todayMarks});renderToday();}
 const GROUP_ACTION=task=>task.prepare?['Préparer','Ouvrir la fiche',()=>prepareToday(task)]:['Voir','Voir dans le suivi',()=>api.tabs.create({url:rowLink(task.line)})];
+// Une ligne : photo, numéro, nom, raison, et un seul bouton. Toucher l’article ouvre le détail et les autres actions.
 function todayItem(task,hidden){
-  const item=el('li'),what=el('div',undefined,'what');item.dataset.number=task.number;what.append(UI.numberTag(task.number));if(task.name)what.append(el('strong',task.name));what.append(el('p',task.text));
+  const item=el('li'),open=el('button',undefined,'open'),what=el('span',undefined,'what'),head=el('span',undefined,'head');item.dataset.number=task.number;
+  head.append(UI.numberTag(task.number));if(task.name)head.append(el('strong',task.name.replace(' — ',' '),'name'));what.append(head,el('span',task.short,'why'));
+  open.type='button';open.dataset.lane='';open.append(picture(task.number),what);open.onclick=()=>todayDetails(task,hidden);
   const [text,label,action]=hidden?['Remettre','Remettre dans la liste',()=>markToday(task.key)]:GROUP_ACTION(task),main=el('button',text,'btn soft');
-  main.type='button';main.setAttribute('aria-label',label+' : article '+task.number);main.onclick=()=>run(action);item.append(picture(task.number),what,main);
-  if(!hidden){
-    const more=el('button',undefined,'icon-btn');more.type='button';more.setAttribute('aria-label','Plus d’actions : article '+task.number);more.append(UI.icon('more',20));
-    more.onclick=()=>UI.sheet('Article '+task.number,[
-      task.prepare&&{label:'Voir dans le suivi',icon:'list',run:()=>api.tabs.create({url:rowLink(task.line)})},
-      {label:'C’est fait',icon:'check',run:()=>run(async()=>{await markToday(task.key,{state:'done',at:todaySerial()});status('Ligne masquée dans Lucie. Pense à mettre ton suivi à jour : Lucie ne le modifie pas.');})},
-      {label:'Reporter de 7 jours',icon:'clock',run:()=>run(async()=>{await markToday(task.key,{state:'later',until:todaySerial()+7,at:todaySerial()});status('Ligne reportée de 7 jours.');})}]);
-    item.append(more);
-  }
-  return item;
+  main.type='button';main.setAttribute('aria-label',label+' : article '+task.number);main.onclick=()=>run(action);item.append(open,main);return item;
+}
+function todayDetails(task,hidden){
+  UI.sheet('Article '+task.number,hidden?[]:[
+    task.prepare&&{label:'Ouvrir la fiche',icon:'edit',run:()=>run(()=>prepareToday(task))},
+    {label:'Voir dans le suivi',icon:'list',run:()=>api.tabs.create({url:rowLink(task.line)})},
+    {label:'C’est fait',icon:'check',run:()=>run(async()=>{await markToday(task.key,{state:'done',at:todaySerial()});status('Ligne masquée dans Lucie. Pense à mettre ton suivi à jour : Lucie ne le modifie pas.');})},
+    {label:'Reporter de 7 jours',icon:'clock',run:()=>run(async()=>{await markToday(task.key,{state:'later',until:todaySerial()+7,at:todaySerial()});status('Ligne reportée de 7 jours.');})}]);
+  document.querySelector('#sheet h2').after(...(task.name?[el('p',task.name,'sheet-name')]:[]),el('p',task.text));
 }
 function renderToday(){
   const settings=todaySettings(),defaults={...DEFAULTS,relistDays:todayData?.sheetDays??DEFAULTS.relistDays};
@@ -338,15 +367,15 @@ function renderToday(){
 async function prepareToday(task){
   if(!canLeave())return;await refreshToday();
   const fresh=buildTasks(todayData.rows,todayContext()).find(t=>t.key===task.key);
-  if(!fresh?.prepare)throw Error(`L’article #${task.number} n’est plus à proposer : ton suivi a changé.`);
+  if(!fresh?.prepare)throw Error(`Le n° ${task.number} n’est plus à proposer : ton suivi a changé.`);
   await openNumber(task.number);if(localOf(task.number))status(fresh.text);
 }
 async function confirmRelist(value){
   const number=normalizeNumber(value);if(!number)return true;
   if(googleSession?.expiresAt>Date.now())await refreshToday();
   const row=todayData?.rows.find(r=>r.number===number),check=relistCheck(row,number,todayContext());
-  if(check.blocked)throw Error(`Nouvelle annonce bloquée, article #${number} : ${check.blocked}.${todayFresh?'':' Connecte Google si ton suivi a changé.'}`);
-  return !check.warnings.length||confirm(`Article #${number}\n\n${check.warnings.join('\n\n')}\n\nRemplir quand même une nouvelle annonce ?`);
+  if(check.blocked)throw Error(`Nouvelle annonce bloquée, n° ${number} : ${check.blocked}.${todayFresh?'':' Connecte Google si ton suivi a changé.'}`);
+  return !check.warnings.length||confirm(`Article n° ${number}\n\n${check.warnings.join('\n\n')}\n\nRemplir quand même une nouvelle annonce ?`);
 }
 $('todayGoogle').onclick=()=>$('googleConnect').click();
 $('todayRefresh').onclick=()=>run(async()=>{await refreshToday();status('Liste actualisée. Ton suivi n’a pas été modifié.');});
@@ -384,7 +413,7 @@ $('googleConnect').onclick=()=>run(async()=>{
     googleSays('Connecté à Google. La connexion se renouvelle seule.');
     status('Google est connecté.');
     try{await refreshToday();}catch(e){$('todaySummary').textContent='Liste non actualisée : '+e.message;}
-  }catch(e){googleSays('Non connecté. Vérifie le client OAuth et son adresse de retour.');throw e;}
+  }catch(e){googleSays('Non connecté. Si cela recommence, vérifie les réglages techniques ci-dessous.');throw e;}
 });
 $('googleDisconnect').onclick=()=>run(async()=>{
   googleKeeper.stop();googleAccount='';await api.storage.local.remove(['googleAccount','googleKeep']);
@@ -407,12 +436,12 @@ $('driveRoot').value=rootSetting.driveRoot||'https://drive.google.com/drive/fold
 let stock=[],stopBulk=false;
 const stockKey=r=>normalizeNumber(r.article);
 // Les ventes normales sont seulement comptées ; ce qui demande une action est listé avec sa raison.
-function renderBlocked(blocked=[]){const other=blocked.filter(b=>b.reason!=='vendu'),sold=blocked.length-other.length;$('stockBlocked').hidden=!blocked.length;$('stockBlockedTitle').textContent=`Articles bloqués : ${sold} vendus, ${other.length} à regarder`;$('stockBlockedList').replaceChildren(...other.map(b=>el('li',`${b.number?'#'+b.number:b.name} · ${b.reason}`)));}
+function renderBlocked(blocked=[]){const other=blocked.filter(b=>b.reason!=='vendu'),sold=blocked.length-other.length;$('stockBlocked').hidden=!blocked.length;$('stockBlockedTitle').textContent=`Articles bloqués : ${sold} vendus, ${other.length} à regarder`;$('stockBlockedList').replaceChildren(...other.map(b=>el('li',`${b.number?'N° '+b.number:b.name} · ${b.reason}`)));}
 async function syncStock(){stock=[];renderBlocked();$('stockSummary').textContent='Vérification en cours…';try{const result=await listAvailableStock($('driveRoot').value.trim(),googleSession);stock=result.available;renderBlocked(result.blocked);$('stockSummary').textContent=`${stock.length} disponibles · ${result.excluded} exclus ou incertains · ${new Date().toLocaleTimeString('fr-FR')}`;return result;}catch(e){$('stockSummary').textContent='Contrôle impossible : aucun import groupé autorisé.';throw e;}}
 $('stockSync').onclick=()=>run(async()=>{await syncStock();status('Stock vérifié. Rien n’a été importé.');});
-async function saveStockArticle(entry){const archive=archiveCache??(archiveCache=await readArchive(googleSession));const imported=await importOnlineFolder(entry.url,googleSession,toDataURL,t=>status(`#${entry.number} · ${t}`),fetch,{entry,archive});if(stockKey(imported)!==entry.number)throw new Error('Numéro JSON différent du dossier.');const {rows,reasons}=await readStockRows(googleSession);if(rows.get(entry.number)!==true)throw Error('Bloqué par le suivi : '+(reasons.get(entry.number)||'numéro absent')+'.');const item={...imported,stockTracked:true,id:crypto.randomUUID(),updated:new Date().toISOString()};if(records.some(r=>stockKey(r)===entry.number))return null;await db.save(item);records.push(db.summary(item));return item;}
+async function saveStockArticle(entry){const archive=archiveCache??(archiveCache=await readArchive(googleSession));const imported=await importOnlineFolder(entry.url,googleSession,toDataURL,t=>status(`n° ${entry.number} · ${t}`),fetch,{entry,archive});if(stockKey(imported)!==entry.number)throw new Error('Le numéro écrit dans la fiche n’est pas celui du dossier.');const {rows,reasons}=await readStockRows(googleSession);if(rows.get(entry.number)!==true)throw Error('Bloqué par le suivi : '+(reasons.get(entry.number)||'numéro absent')+'.');const item={...imported,stockTracked:true,id:crypto.randomUUID(),updated:new Date().toISOString()};if(records.some(r=>stockKey(r)===entry.number))return null;await db.save(item);records.push(db.summary(item));return item;}
 $('stockStop').onclick=()=>{stopBulk=true;$('stockStop').textContent='Arrêt demandé…';};
-$('stockBulk').onclick=()=>run(async()=>{if(!canLeave())return;await syncStock();const pending=stock.filter(e=>!records.some(r=>stockKey(r)===e.number));if(!pending.length){status('Aucune nouvelle fiche à importer.');return;}if(!confirm(`Importer ${pending.length} fiches au maximum dans Lucie ? Les copies locales existantes sont conservées. Aucune annonce Vinted ni donnée Drive ne sera modifiée.`))return;stopBulk=false;$('stockReport').textContent='';$('stockStop').hidden=false;$('stockStop').textContent='Arrêter après cet article';let added=0,failed=0,review=0,checked=0;const errors=[];try{for(const entry of pending){if(stopBulk)break;checked++;try{const item=await saveStockArticle(entry);if(item){added++;if(item.reviewRequired)review++;}}catch(e){failed++;errors.push(`#${entry.number} : ${e.message}`);if(/expir|session|quota|accès refusé/i.test(e.message))stopBulk=true;}$('stockReport').textContent=`${checked}/${pending.length} traités · ${added} importés (dont ${review} à relire) · ${failed} erreurs\n`+errors.join('\n');}}finally{$('stockStop').hidden=true;await reload();if(current&&!dirty){const r=records.find(r=>r.id===current.id);if(r)await openSaved(r.id);}status(`${added} importés (dont ${review} à relire) · ${failed} erreurs · ${pending.length-checked} non traités. Aucun fichier Drive modifié.`);}});
+$('stockBulk').onclick=()=>run(async()=>{if(!canLeave())return;await syncStock();const pending=stock.filter(e=>!records.some(r=>stockKey(r)===e.number));if(!pending.length){status('Aucune nouvelle fiche à importer.');return;}if(!confirm(`Importer ${pending.length} fiches au maximum dans Lucie ? Les copies locales existantes sont conservées. Aucune annonce Vinted ni donnée Drive ne sera modifiée.`))return;stopBulk=false;$('stockReport').textContent='';$('stockStop').hidden=false;$('stockStop').textContent='Arrêter après cet article';let added=0,failed=0,review=0,checked=0;const errors=[];try{for(const entry of pending){if(stopBulk)break;checked++;try{const item=await saveStockArticle(entry);if(item){added++;if(item.reviewRequired)review++;}}catch(e){failed++;errors.push(`n° ${entry.number} : ${e.message}`);if(/expir|session|quota|accès refusé/i.test(e.message))stopBulk=true;}$('stockReport').textContent=`${checked}/${pending.length} traités · ${added} importés (dont ${review} à relire) · ${failed} erreurs\n`+errors.join('\n');}}finally{$('stockStop').hidden=true;await reload();if(current&&!dirty){const r=records.find(r=>r.id===current.id);if(r)await openSaved(r.id);}status(`${added} importés (dont ${review} à relire) · ${failed} erreurs · ${pending.length-checked} non traités. Aucun fichier Drive modifié.`);}});
 $('localFilter').onchange=renderList;
 const appearance=await api.storage.local.get(['lucieDark','lucieHistory']);if(appearance.lucieDark&&UI.theme()==='auto'){UI.setTheme('dark');await api.storage.local.remove('lucieDark');}
 history=Array.isArray(appearance.lucieHistory)?appearance.lucieHistory:[];renderHistory();renderToday();
