@@ -1,16 +1,16 @@
 // The panels that note a sale, a payment, a listing or a price, and what waits to be written.
 import {STATES,COLUMNS,amount,cellValue,dateOfDay,dayOf,isTick} from './suivi-data.mjs';
-import {KINDS,gesture,numbersOf,overlay,emptied,createQueue} from './suivi-ecriture.mjs';
+import {KINDS,gesture,numbersOf,overlay,titlesOf,cellRequests,createQueue} from './suivi-ecriture.mjs';
 import {createDossiers} from './suivi-dossiers.mjs';
 const UI=LucieUI,node=UI.node,KEY='lucieGestes',PLATFORM={vinted:'Vinted',ebay:'eBay'};
 export const priceOf=text=>{const v=amount(text);return v!==null&&v>0&&v<1e5&&Math.abs(v*100-Math.round(v*100))<1e-6?v:null};
 export function createGestures({G,sheet,stock,euros,shortDate,nameOf,received,changed,noted,picture,read,write,photograph,reperes,viewRepere}){
-  const queue=createQueue({
+  const tabs=new Map(),queue=createQueue({
     load:()=>read(KEY),save:list=>write(KEY,list),received,changed,
     readSheet:async(id,ranges)=>(await G.readRanges(id,ranges)).valueRanges,writeSheet:async(id,data)=>{
-      await G.writeSheet(id,data);const ranges=emptied(data);
-      // The values are already right at this point: a clearing that fails twice never refuses what was saved.
-      if(ranges.length)await G.clearSheet(id,ranges).catch(()=>G.clearSheet(id,ranges)).catch(()=>{});
+      // The number Google gives to each tab, asked once: it stays the same when a tab is renamed or moved.
+      if(!tabs.has(id)||titlesOf(data).some(t=>tabs.get(id)[t]===undefined))tabs.set(id,Object.fromEntries((await G.readSheet(encodeURIComponent(id)+'?fields=sheets.properties(sheetId,title)')).sheets.map(s=>[s.properties.title,s.properties.sheetId])));
+      try{return await G.writeSheet(id,cellRequests(data,tabs.get(id)))}catch(error){tabs.delete(id);throw error}
     }
   });
   const button=(text,kind,run,icon)=>{const b=node('button','btn '+kind);b.type='button';if(icon)b.append(UI.icon(icon));b.append(node('span','',text));b.onclick=run;return b};

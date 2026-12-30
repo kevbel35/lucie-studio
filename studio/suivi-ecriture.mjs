@@ -71,11 +71,15 @@ export function cells(op,row,at){
     return {range:"'Ventes'!"+letters(at[k])+row,values:[[isTick(k)?!!cellValue(k,v):v??'']]};
   });
 }
-// Cells written empty. Google keeps an invisible text in some of them, which its formulas then count as more than zero: they must be cleared as well.
-export function emptied(data){
+// The same cells as one request that Google applies entirely or not at all. An emptied cell is sent without a value: sent as an empty text,
+// it kept an invisible text that formulas count as more than zero, and lost its date or money format.
+export const titlesOf=data=>[...new Set(data.map(d=>/^'(.+)'!/.exec(d.range)[1]))];
+export function cellRequests(data,ids){
   return data.flatMap(({range,values})=>{
-    const [,tab,from,row]=/^(.+!)([A-Z]+)(\d+)/.exec(range),first=[...from].reduce((n,c)=>n*26+c.charCodeAt(0)-64,0)-1;
-    return values[0].flatMap((v,i)=>v===''?[tab+letters(first+i)+row]:[]);
+    const [,tab,from,row]=/^'(.+)'!([A-Z]+)(\d+)/.exec(range),first=[...from].reduce((n,c)=>n*26+c.charCodeAt(0)-64,0)-1,sheetId=ids[tab];
+    if(sheetId===undefined)throw Error('Onglet introuvable dans le tableau : '+tab+'.');
+    return values[0].flatMap((v,i)=>v===null||v===undefined?[]:[{updateCells:{start:{sheetId,rowIndex:row-1,columnIndex:first+i},fields:'userEnteredValue',
+      rows:[{values:[v===''?{}:{userEnteredValue:{[typeof v==='number'?'numberValue':typeof v==='boolean'?'boolValue':'stringValue']:v}}]}]}}]);
   });
 }
 // ---- The stock with what is still waiting, shown at once ----
