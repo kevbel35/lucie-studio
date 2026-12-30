@@ -467,7 +467,7 @@ async function sheetCall(path,body){
   if(r.status===400)throw body?Object.assign(Error('Google a refusé cette saisie. Rien n’a été écrit.'),{refused:true}):Error('Onglet introuvable : Lucie lit Ventes, À republier et Bilan mensuel.');
   throw Error(r.status===429?'Google demande de patienter une minute avant de relire le tableau.':'Google n’a pas pu lire le tableau (erreur '+r.status+').');
 }
-window.lucieGoogle={valid:sessionValid,known:()=>!!account,expires:()=>expires,connect:()=>connect(),readSheet:path=>sheetCall(path),
+window.lucieGoogle={valid:sessionValid,known:()=>!!account,expires:()=>expires,connect:()=>connect(),drive:(path,opts)=>api(path,opts),readSheet:path=>sheetCall(path),
   writeSheet:(id,data)=>sheetCall(encodeURIComponent(id)+'/values:batchUpdate',{valueInputOption:'RAW',data}),project:()=>cfg().client.split('-')[0],folder:()=>folderName,
   pickSheet:chosen=>openPicker('Ton tableau de suivi',P=>new P.DocsView(P.ViewId.SPREADSHEETS).setIncludeFolders(false).setQuery('Suivi Achat-revente'),chosen)};
 // ---- Drive requests -------------------------------------------------------
@@ -482,7 +482,7 @@ async function driveError(r){
     :r.status===401?'Session expirée : reconnecte Google.':'Drive : erreur '+r.status+'. Réessaie l’envoi.';
   return Object.assign(Error(text),{status:r.status,throttled,transient:throttled||r.status>=500,session:r.status===401,stop:r.status===401||full});
 }
-async function api(path,opts={}){
+async function api(path,{raw=false,...opts}={}){
   if(!sessionValid())throw sessionError();
   // A large original on a weak connection needs more than two minutes: allow 20 KB/s.
   const timeout=120000+Math.round((opts.body?.byteLength||0)/20);
@@ -490,7 +490,7 @@ async function api(path,opts={}){
   try{r=await fetch('https://www.googleapis.com/'+path,{...opts,headers:{Authorization:'Bearer '+token,...opts.headers},signal:typeof AbortSignal.timeout==='function'?AbortSignal.timeout(timeout):undefined})}
   catch(cause){throw Object.assign(Error('Connexion interrompue : '+(cause?.name||'réseau')+'. La reprise conserve les fichiers déjà déposés.'),{transient:true,network:true})}
   if(!r.ok){const e=await driveError(r);if(e.session)endSession();throw e}
-  return r.json();
+  return raw?r.blob():r.json();
 }
 async function existing(id){try{return await api('drive/v3/files/'+encodeURIComponent(id)+'?fields='+FILE_FIELDS)}catch(e){if(e.status===404)return null;throw e}}
 function verify(meta,j,name,parent,size,checksum){

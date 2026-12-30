@@ -1,5 +1,5 @@
 const fs = require('node:fs'), path = require('node:path'), http = require('node:http');
-const {chromium} = require('playwright');
+const {chromium, webkit} = require('playwright');
 const root = path.resolve(__dirname, '../..');
 const mime = {'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.json':'application/json','.webmanifest':'application/manifest+json','.png':'image/png'};
 async function serve(mount, directory) {
@@ -14,6 +14,7 @@ async function serve(mount, directory) {
   return {server, origin: 'http://localhost:' + server.address().port};
 }
 async function launch() {
+  if (process.env.LUCIE_BROWSER === 'webkit') return webkit.launch({timeout: 20000});
   return chromium.launch({executablePath: process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe', timeout:20000,
     args: process.env.LUCIE_SOFTWARE_RENDERING==='1'?['--disable-gpu','--in-process-gpu']:[]});
 }
