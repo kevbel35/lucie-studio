@@ -20,7 +20,8 @@ const checks=el('details',undefined,'more');checks.id='offersChecks';checks.hidd
 const links=el('section');links.id='offersLinks';links.hidden=true;links.append(el('h2','Annonces à relier'),el('p','Choisis l’article de ton suivi qui correspond. Lucie s’en souvient ensuite.','mini'),el('div'));
 const picker=el('details',undefined,'more');picker.id='offersMessage';picker.hidden=true;
 picker.innerHTML='<summary><span id="offersSummary"></span></summary><label>Message envoyé après l’offre<select id="offersType"></select></label><label id="offersDayRow">Dépôt des colis<select id="offersDay"></select></label><p class="muted" id="offersPreview" role="status"></p>';
-panel.append(form,picker,hours,links,list,checks,others,tools);UI.installIcons(tools);UI.installSheet(tools);$('offersMore').onclick=()=>tools.showModal();
+// What waits for a decision first, then the message, then what is only to be read.
+$('offersReadState').after(form,hours,list,links,picker,checks,others,tools);UI.installIcons(tools);UI.installSheet(tools);$('offersMore').onclick=()=>tools.showModal();
 const option=(value,text)=>{const o=el('option',text);o.value=value;return o};
 let message=read(KEYS.message)||{type:'',day:null};
 $('offersType').replaceChildren(option('','Comme sur le PC'),...MESSAGE_TYPES.map(t=>option(t.id,t.label)));
@@ -38,7 +39,8 @@ let relay=null,timer=null,running=false,stream=null,live=false,soon=null,again=f
 let sent=read(KEYS.sent)||{};
 const remember=()=>write(KEYS.sent,sent);
 
-function layout(){const on=Boolean(relay);form.hidden=on;$('offersMore').hidden=!on;list.hidden=!on;picker.hidden=!on;$('offersReading').hidden=!on;if(!on){hours.hidden=links.hidden=checks.hidden=others.hidden=true;list.replaceChildren();state.textContent='Relie cet iPhone à ton PC pour valider les offres à distance.'}tell()}
+let cardsShown='';
+function layout(){const on=Boolean(relay);form.hidden=on;$('offersMore').hidden=!on;list.hidden=!on;picker.hidden=!on;$('offersReading').hidden=$('offersReadState').hidden=!on;if(!on){hours.hidden=links.hidden=checks.hidden=others.hidden=true;list.replaceChildren();cardsShown='';state.textContent='Relie cet iPhone à ton PC pour valider les offres à distance.'}tell()}
 // The home screen and the tab badge only need the count and the state of the PC.
 function tell(){
   const seen=data?.status?.seenAt,reachable=!!seen&&Date.now()-seen<PC_SILENT,waiting=relay&&data?Object.entries(data.offers).filter(([ref,o])=>o.state==='prepared'&&(!sent[ref]||data.results[sent[ref].id]?.state==='refuse')).map(([,o])=>o.number):[];
@@ -53,21 +55,24 @@ function accepted(offer){
   row.append(button('Voir la fiche','btn',r.open));if(r.sell)row.append(button('Acceptée, noter la vente','btn primary',()=>r.sell(offer.price)));
   return r.sold?[el('p','Vente déjà notée dans ton tableau.'),row]:[row];
 }
+// What is decided comes first: the article, the price offered, what is left. The rest is small, below.
 function card(ref,offer){
-  const box=el('article',undefined,'offer'),order=sent[ref],answer=order&&data.results[order.id];
-  const top=el('div',undefined,'offer-top'),price=el('p',euros(offer.price)+' ','price');
-  top.append(UI.numberTag(offer.number),el('span',offer.name||'Article'));price.append(el('s',euros(offer.shown)));box.append(top,price);
-  if(offer.who||offer.favAt)box.append(el('p',(offer.who||'Pseudo non lu')+(offer.favAt?' · favori du '+clock(offer.favAt):''),'who'));
-  if(offer.title)box.append(el('p','Annonce : '+offer.title,'mini'));
-  if(typeof offer.profit==='number')box.append(el('p','Il te reste '+euros(offer.profit),'left'));
-  if(order&&!answer&&['prepared','approved'].includes(offer.state)){box.append(el('p','Demande envoyée à '+clock(order.at)+'. En attente du PC…'));return box}
+  const box=el('article',undefined,'offer'),order=sent[ref],answer=order&&data.results[order.id],r=window.stockOffer?.(offer.number),shot=r?.picture();
+  const top=el('div',undefined,'offer-top'),text=el('div'),price=el('p',euros(offer.price)+' ','price'),small=el('p',undefined,'who'),closed=['cancelled','expired','failed'].includes(offer.state);
+  price.append(el('s',euros(offer.shown)));text.append(el('strong',offer.name||'Article','offer-name'),price);
+  if(typeof offer.profit==='number'&&!closed)text.append(el('p','Il te reste '+euros(offer.profit),'left'));
+  if(shot&&!closed)top.append(shot);top.append(text);small.append(UI.numberTag(offer.number));
+  if(offer.who||offer.favAt)small.append(el('span',(offer.who||'Pseudo non lu')+(offer.favAt?' · favori du '+clock(offer.favAt):'')));
+  box.append(top,small);box.classList.toggle('closed',closed);
+  if(offer.title&&!closed)box.append(el('p','Annonce : '+offer.title,'mini'));
+  if(order&&!answer&&['prepared','approved'].includes(offer.state)){box.append(el('p','Demande envoyée à '+clock(order.at)+'. En attente du PC…','said'));return box}
   const approved=offer.state==='approved';
-  if(!approved&&offer.state!=='prepared'){box.append(el('p',(LABELS[offer.state]||offer.state)+(offer.note?' '+offer.note:'')));if(offer.state==='sent')box.append(...accepted(offer));return box}
-  if(approved&&offer.note)box.append(el('p','Pas envoyée : '+offer.note));
-  else if(approved&&order?.action==='partir'&&answer?.state==='ok'&&Date.now()-order.at<SEND_WAIT){box.append(el('p','Le PC envoie l’offre sur Vinted…'));return box}
-  else if(approved)box.append(el('p',LABELS.approved));
-  if(answer?.state==='refuse')box.append(el('p','Refusé par le PC : '+(answer.reason||'raison inconnue')));
-  if(!approved&&offer.note)box.append(el('p',offer.note));
+  if(!approved&&offer.state!=='prepared'){box.append(el('p',(LABELS[offer.state]||offer.state)+(offer.note?' '+offer.note:''),'said'));if(offer.state==='sent')box.append(...accepted(offer));return box}
+  if(approved&&offer.note)box.append(el('p','Pas envoyée : '+offer.note,'said'));
+  else if(approved&&order?.action==='partir'&&answer?.state==='ok'&&Date.now()-order.at<SEND_WAIT){box.append(el('p','Le PC envoie l’offre sur Vinted…','said'));return box}
+  else if(approved)box.append(el('p',LABELS.approved,'said'));
+  if(answer?.state==='refuse')box.append(el('p','Refusé par le PC : '+(answer.reason||'raison inconnue'),'said'));
+  if(!approved&&offer.note)box.append(el('p',offer.note,'said'));
   const row=el('div',undefined,'row');
   for(const [text,action,kind] of [...(approved?[]:[['Ignorer','ignorer','btn']]),['Envoyer','partir','btn primary']]){const b=el('button',text,kind);b.type='button';b.setAttribute('aria-label',text+' : article '+offer.number+(action==='partir'?' à '+euros(offer.price):''));if(action==='partir')b.disabled=!sendingNow()||!reachable();
     b.onclick=()=>{if(action==='partir'&&!confirm(`Envoyer l’offre à ${euros(offer.price)}${offer.who?' à '+offer.who:''} sur Vinted ? Elle part tout de suite.`))return;send(ref,{action,offer:ref,...(action==='partir'?{price:offer.price,...(approved?{}:chosen())}:{})},b)};row.append(b)}
@@ -116,12 +121,19 @@ function showReading(){
   others.querySelector('summary').textContent=rows.length+(rows.length>1?' favoris sans offre':' favori sans offre');
   others.querySelector('ul').replaceChildren(...rows.map(o=>{const li=el('li');li.append(el('strong',o.title),el('p',(o.who?o.who+' · ':'')+o.why));return li}));
 }
+const rank=o=>{const i=['prepared','approved','sending','uncertain','sent'].indexOf(o.state);return i<0?9:i};
 function render(){
   if(!relay||!data)return;
   const {status,offers,results}=data,seen=status?.seenAt,stop=sent.stop,stopAnswer=stop&&results[stop.id];
   state.textContent=!seen?'Le PC ne s’est pas encore connecté.':(Date.now()-seen<PC_SILENT?'PC joignable':'PC injoignable depuis '+clock(seen)+'. Ouvre Lucie dans Chrome sur le PC')+(status.state==='arrete'?' · messagerie arrêtée':stop&&!stopAnswer?' · arrêt demandé, en attente du PC':'')+'.';
-  const all=Object.entries(offers).sort(([,a],[,b])=>(b.state==='prepared')-(a.state==='prepared')||b.createdAt-a.createdAt);
-  list.replaceChildren(...(all.length?all.map(([ref,offer])=>card(ref,offer)):[el('p','Aucune offre à valider. « Lire mes favoris » en prépare de nouvelles.','muted')]));showReading();tell();
+  const all=Object.entries(offers).sort(([,a],[,b])=>rank(a)-rank(b)||b.createdAt-a.createdAt);
+  // Rebuilt only when something changed: a reading must not move the button under the finger.
+  const shown=JSON.stringify([all,sent,results,sendingNow(),reachable(),all.map(([,o])=>{const r=window.stockOffer?.(o.number);return r?[r.sold,!!r.sell]:0}),all.some(([ref])=>sent[ref]?.action==='partir'&&Date.now()-sent[ref].at<SEND_WAIT)]);
+  if(shown!==cardsShown){
+    cardsShown=shown;const none=el('div',undefined,'empty');none.append(el('h2','Aucune offre à valider'),el('p','Touche « Lire mes favoris » : le PC cherche les nouveaux et prépare les offres.'));
+    list.replaceChildren(...(all.length?all.map(([ref,offer])=>card(ref,offer)):[none]));
+  }
+  $('offersRead').className='btn '+(all.some(([,o])=>o.state==='prepared')?'soft':'primary');showReading();tell();
 }
 async function refresh(){
   if(!relay)return;if(running){again=true;return}
@@ -176,7 +188,7 @@ async function send(key,order,button){
   // Kept before sending: a lost answer must not invite a second tap.
   sent[key]={id,at,action:order.action};remember();render();
   try{await relay.write('ordres/'+id,{...order,createdAt:at})}
-  catch(error){delete sent[key];remember();render();state.textContent='Demande non envoyée : '+error.message+(['lire','relier','partir'].includes(order.action)?' Si cela continue, republie les règles Firebase.':order.message?' Si cela continue, choisis « Comme sur le PC » ou republie les règles Firebase.':'');button.disabled=false;return}
+  catch(error){delete sent[key];remember();render();state.textContent='Demande non envoyée : '+error.message+(['lire','relier','partir'].includes(order.action)?' Si cela continue, les règles du relais sont à republier.':order.message?' Si cela continue, choisis « Comme sur le PC » ou republie les règles du relais.':'');button.disabled=false;return}
   button.disabled=false;render();refresh();
 }
 form.onsubmit=async event=>{
