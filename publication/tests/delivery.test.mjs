@@ -39,8 +39,8 @@ test('envoi : le suivi est relu avant d’ouvrir Vinted',async()=>{
  assert.equal(check({}),'');assert.match(check({sold:true}),/vendu/);assert.match(check(null),/absent/);assert.equal(check({price:45}),'');assert.match(check({cost:35}),/minimum/);assert.match(check({},NOW-2*H),/ancien/);
  assert.equal(offerURL(entry),'https://www.vinted.fr/inbox/want_it?receiver_id=42&item_id=501');assert.equal(checkConversation(entry,blank()),'');
 });
-test('envoi : un accord expiré peut être préparé à nouveau, un envoi jamais',async()=>{
- const {log}=await approved(),later=NOW+3*H;const tree={};await syncRelay({relay:{read:async()=>null,write:async(p,v)=>{tree[p]=v;},remove:async()=>{}},log,now:later});assert.equal(Object.values(tree.offres)[0].state,'expired');
+test('envoi : une offre expirée peut être préparée à nouveau, un envoi jamais',async()=>{
+ const {log}=await approved(),later=NOW+31*24*H;const tree={};await syncRelay({relay:{read:async()=>null,write:async(p,v)=>{tree[p]=v;},remove:async()=>{}},log,now:later});assert.deepEqual(tree.offres,{});
  assert.equal((await prepare(log,later)).prepared,1);assert.equal((await log.list()).length,1);assert.equal((await log.list())[0].state,'prepared');
  const sent=await go();assert.equal((await prepare(sent.log,later)).prepared,0);
  const doubt=await go({after:[]});assert.equal((await prepare(doubt.log,later)).prepared,0);

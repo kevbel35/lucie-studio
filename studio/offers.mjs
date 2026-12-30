@@ -66,6 +66,7 @@ function card(ref,offer){
   else if(approved&&order?.action==='partir'&&answer?.state==='ok'&&Date.now()-order.at<SEND_WAIT){box.append(el('p','Le PC envoie l’offre sur Vinted…'));return box}
   else if(approved)box.append(el('p',LABELS.approved));
   if(answer?.state==='refuse')box.append(el('p','Refusé par le PC : '+(answer.reason||'raison inconnue')));
+  if(!approved&&offer.note)box.append(el('p',offer.note));
   const row=el('div',undefined,'row');
   for(const [text,action,kind] of [...(approved?[]:[['Ignorer','ignorer','btn']]),['Envoyer','partir','btn primary']]){const b=el('button',text,kind);b.type='button';b.setAttribute('aria-label',text+' : article '+offer.number+(action==='partir'?' à '+euros(offer.price):''));if(action==='partir')b.disabled=!sendingNow()||!reachable();
     b.onclick=()=>{if(action==='partir'&&!confirm(`Envoyer l’offre à ${euros(offer.price)}${offer.who?' à '+offer.who:''} sur Vinted ? Elle part tout de suite.`))return;send(ref,{action,offer:ref,...(action==='partir'?{price:offer.price,...(approved?{}:chosen())}:{})},b)};row.append(b)}

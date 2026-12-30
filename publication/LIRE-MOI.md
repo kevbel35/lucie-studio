@@ -47,5 +47,5 @@ La base des fiches n’a pas changé de forme : revenir aux fichiers précédent
 - « Envoyer sur Vinted » ouvre la conversation, vérifie la personne, l’annonce et le prix, puis envoie l’offre une seule fois. Le message choisi dans le menu part juste après.
 - Sur l’iPhone, « Envoyer » demande une confirmation, puis le PC envoie l’offre tout de suite. Lucie doit être ouverte dans Chrome. La demande ne vaut que 15 minutes ; si l’envoi est bloqué, la raison s’affiche sur l’offre.
 - La case « Envoyer sans autre clic » (désactivée au départ) fait partir seules les offres validées ensuite. Lucie doit être ouverte dans Chrome sur le PC.
-- Limites : 4 personnes par jour, entre 8 h et 22 h, accord valable 2 heures. Une offre « à vérifier » n’est jamais renvoyée.
+- Limites : 7 personnes par jour, entre 8 h et 22 h, accord valable 2 heures. Une offre reste proposée 30 jours ; après 2 heures sans envoi, une offre validée redevient « à valider ». Si l’offre a plus d’une heure, Lucie relit l’annonce avant l’envoi : prix changé, l’offre est recalculée et repasse par toi ; annonce republiée ou article vendu, l’offre est retirée. Une offre « à vérifier » n’est jamais renvoyée.
 - Les conditions de Vinted interdisent les robots externes : cet envoi comporte un risque pour ton compte.

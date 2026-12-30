@@ -142,6 +142,14 @@ let browser;const servers=[];
   await pc.locator('#messageList li').filter({hasText:'Envoyée'}).waitFor();await menu('offersRefresh');await offer(69).getByText('Envoyée sur Vinted.').waitFor();await offer(70).getByText('Ignorée.').waitFor();assert.deepEqual(tree.ordres,{});
   // Validée sur le PC, elle n’est pas envoyée ; l’iPhone peut la faire partir. Une panne avant le clic est expliquée.
   await free();await pc.getByRole('button',{name:'Valider : article 74'}).click();await status(/Rien n’est parti/);await offer(74).getByText('Validée. Pas encore envoyée').waitFor({timeout:40000});assert.equal(await pc.evaluate(()=>opened.length),2);
+  // L’offre a attendu un jour : l’annonce est relue avant l’envoi. Prix changé, elle repasse par le propriétaire ; illisible, rien ne part.
+  const age=()=>pc.evaluate(()=>new Promise((ok,no)=>{const r=indexedDB.open('lucie-messagerie');r.onsuccess=()=>{const t=r.result.transaction('envois','readwrite').objectStore('envois'),q=t.getAll();q.onsuccess=()=>{for(const e of q.result)if(e.number==='74')t.put({...e,createdAt:e.createdAt-864e5});};t.transaction.oncomplete=()=>{r.result.close();ok();};t.transaction.onerror=no;};}));
+  const before=await pc.evaluate(()=>opened.length),leave=async()=>{await free();phone.once('dialog',accept);await offer(74).getByRole('button',{name:/^Envoyer/}).click();};
+  await age();prices['504']='50,00';await leave();await offer(74).getByText('Prix changé sur Vinted (50').waitFor({timeout:40000});assert.match(await offer(74).textContent(),/45\s€/);
+  if(process.env.SHOTS)await phone.screenshot({path:process.env.SHOTS+'/offers-phone-changed.png',fullPage:true});
+  await age();prices['504']='illisible';await leave();await offer(74).getByText('Annonce introuvable sur Vinted').waitFor({timeout:60000}).catch(async()=>{throw Error(await offer(74).textContent());});
+  await free();await pc.getByRole('button',{name:'Annuler : article 74'}).waitFor();assert.equal(await pc.evaluate(()=>opened.length),before);
+  prices['504']='40,00';await leave();await offer(74).getByText('Prix changé sur Vinted (40').waitFor({timeout:40000});
   await pc.evaluate(()=>{window.keep=chrome.tabs.create;chrome.tabs.create=async()=>{throw Error('Onglet refusé.');};});phone.on('dialog',accept);await offer(74).getByRole('button',{name:/^Envoyer/}).click();await offer(74).getByText('Pas envoyée : Onglet refusé.').waitFor({timeout:40000});
   await pc.evaluate(()=>{chrome.tabs.create=keep;});await free();await offer(74).getByRole('button',{name:/^Envoyer/}).click();await offer(74).getByText('Envoyée sur Vinted.').waitFor({timeout:40000});phone.off('dialog',accept);
   assert.deepEqual(await vinted.evaluate(()=>sentOffers),[36]);await pc.bringToFront();await pc.evaluate(()=>{opened.pop();closings--;});

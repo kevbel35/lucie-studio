@@ -1,7 +1,7 @@
 // Journal des envois de la messagerie. Il n’envoie rien : il autorise un envoi, une seule fois, et garde sa trace.
 // États : prepared → approved → sending → sent | uncertain | failed ; et cancelled, expired.
 const MINUTE=6e4,HOUR=60*MINUTE,DAY=24*HOUR;
-export const LOG_DEFAULTS={favouritesPerDay:4,startHour:8,endHour:22,prepareHours:12,approvalHours:2,cancelMinutes:2,keepDays:90};
+export const LOG_DEFAULTS={favouritesPerDay:7,startHour:8,endHour:22,prepareHours:30*24,approvalHours:2,cancelMinutes:2,keepDays:90};
 const STOP='!arret',NEEDS_KEVIN=new Set(['favori','lot']),KINDS=new Set(['favori','lot','reponse']);
 const part=value=>{const s=String(value??'').trim();if(!s)throw Error('Information manquante pour identifier cet envoi.');return encodeURIComponent(s);};
 
@@ -14,8 +14,10 @@ export function sendKey({kind,buyer,number,numbers,conversation,message}){
 }
 const no=reason=>({ok:false,reason});
 const sameDay=(a,b)=>new Date(a).toDateString()===new Date(b).toDateString();
-// Proposition ou accord resté sans suite trop longtemps : rien n’est parti, l’offre peut être préparée à nouveau.
-export const lapsed=(e,now=Date.now(),settings=LOG_DEFAULTS)=>!e.claimedAt&&(e.state==='expired'||e.state==='prepared'&&now-e.createdAt>settings.prepareHours*HOUR||e.state==='approved'&&now-e.approvedAt>settings.approvalHours*HOUR);
+// Proposition restée sans suite trop longtemps : rien n’est parti, l’offre peut être préparée à nouveau. Un accord trop vieux ne perd pas l’offre : `renew` la remet à valider.
+export const lapsed=(e,now=Date.now(),settings=LOG_DEFAULTS)=>!e.claimedAt&&(e.state==='expired'||['prepared','approved'].includes(e.state)&&now-e.createdAt>settings.prepareHours*HOUR);
+// L’offre reste, sans l’accord ni son message.
+const unapproved=({approvedAt,approvedBy,message,note,...rest})=>({...rest,state:'prepared'});
 const entries=tx=>tx.all().filter(e=>e.key!==STOP);
 
 // `store.transact(fn)` exécute fn({get,all,put}) sans interruption possible par un autre envoi.
@@ -44,20 +46,22 @@ export function createSendLog(store,options={}){
    const entry={...data,key,price:data.price??null,state:'prepared',createdAt:now};tx.put(entry);return {ok:true,entry};
   }),
   // Le prix Vinted a changé avant l’envoi : l’offre repart « à valider », tout accord précédent tombe. Sans nouvelle offre possible, elle expire.
-  revise:(key,offer,now=Date.now())=>change(key,['prepared','approved'],(tx,e)=>{const {approvedAt,approvedBy,message,...rest}=e;tx.put(offer?{...rest,...offer,state:'prepared',createdAt:now}:{...rest,state:'expired'});return {ok:true};}),
+  revise:(key,offer,now=Date.now(),note='')=>change(key,['prepared','approved'],(tx,e)=>{const rest={...unapproved(e),...(note?{note}:{})};tx.put(offer?{...rest,...offer,createdAt:now}:{...rest,state:'expired',finishedAt:now});return {ok:true};}),
+  // Accord trop vieux : l’offre redevient « à valider », elle ne part jamais par surprise.
+  renew:(now=Date.now())=>store.transact(tx=>{const old=entries(tx).filter(e=>e.state==='approved'&&now-e.approvedAt>settings.approvalHours*HOUR);for(const e of old)tx.put(unapproved(e));return old.length;}),
   // L’accord porte sur un prix et un texte précis. Les favoris et les lots exigent celui de Kevin.
   approve:(key,{price=null,text,by,message=null},now=Date.now())=>change(key,['prepared'],(tx,e)=>{
    if(by!=='kevin'&&by!=='auto')return no('Origine de l’accord inconnue.');
    if(by==='auto'&&NEEDS_KEVIN.has(e.kind))return no('Cette offre attend la validation de Kevin.');
-   if(now-e.createdAt>settings.prepareHours*HOUR){tx.put({...e,state:'expired'});return no('Proposition expirée.');}
+   if(now-e.createdAt>settings.prepareHours*HOUR){tx.put({...e,state:'expired',finishedAt:now});return no('Proposition expirée.');}
    if(price!==e.price||text!==e.text)return no('Le prix ou le texte a changé : nouvel accord nécessaire.');
-   tx.put({...e,state:'approved',approvedAt:now,approvedBy:by,message});return {ok:true};
+   const {note,...rest}=e;tx.put({...rest,state:'approved',approvedAt:now,approvedBy:by,message});return {ok:true};
   }),
   // Même contrôle que `claim`, sans rien réserver : évite d’ouvrir Vinted pour rien.
   ready:(key,now=Date.now())=>change(key,['approved'],(tx,e)=>{const reason=obstacle(tx,e,now);return reason?no(reason):{ok:true};}),
   // À appeler juste avant le clic. Un seul appel réussit pour un envoi donné.
   claim:(key,now=Date.now())=>change(key,['approved'],(tx,e)=>{
-   const reason=obstacle(tx,e,now);if(reason){if(reason==='Accord expiré.')tx.put({...e,state:'expired'});return no(reason);}
+   const reason=obstacle(tx,e,now);if(reason){if(reason==='Accord expiré.')tx.put(unapproved(e));return no(reason);}
    const entry={...e,state:'sending',claimedAt:now};tx.put(entry);return {ok:true,entry};
   }),
   // `failed` seulement si le clic n’a pas eu lieu ; dans le doute, `uncertain`. Aucun des deux n’est renvoyé.

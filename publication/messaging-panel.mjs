@@ -2,13 +2,14 @@
 import {amount,favourites} from './inbox.mjs';
 import {createSendLog,openSendStore} from './send-log.mjs';
 import {createRelay,relayConfig,pairingCode,publicArticles,publicReading,publishedRef,READ_LIFE} from './relay.mjs';
-import {itemsToPrice,prepareFavourites,suggestNumbers,syncRelay,expired,DEFAULT_MESSAGE} from './messaging.mjs';
+import {itemsToPrice,prepareFavourites,suggestNumbers,syncRelay,expired,recheckOffer,retireOffers,STALE,DEFAULT_MESSAGE} from './messaging.mjs';
 import {HOURS_NOTE,SEND_HOURS,sendingNow,MESSAGE_TYPES,chosenDay,dateOf,depositDays,messageText,messageType} from './offer-messages.mjs';
 import {checkArticle,deliver,offerURL,vintedPage} from './delivery.mjs';
 import {euros} from './today.mjs';
 import {sameFollow} from './follow.mjs';
 const NOTIFICATIONS='https://www.vinted.fr/member/notifications',EVERY=2e4,READ_AGAIN=2*6e4;
 const STATES={prepared:'À valider',approved:'Validée, pas encore envoyée',cancelled:'Ignorée',expired:'Expirée. « Lire mes favoris » peut la proposer à nouveau',sent:'Envoyée',uncertain:'À vérifier sur Vinted',failed:'Non envoyée',sending:'Envoi en cours'};
+const active=e=>['prepared','approved'].includes(e.state)&&!expired(e);
 const hour=at=>new Date(at).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'}),moment=at=>new Date(at).toLocaleString('fr-FR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
 // Le journal répond en trois mots ; Kevin doit savoir quoi faire.
 const explain=reason=>reason==='Hors des heures d’envoi.'?'Rien n’est parti. '+HOURS_NOTE:reason;
@@ -60,15 +61,15 @@ export async function mountMessaging({api,$,el,run,runVinted,status,sheet,pictur
  $('messageType').onchange=$('messageDay').onchange=chooseMessage;
  async function render(){
   showMessage();
-  const stopped=await log.stopped(),entries=(await log.list()).filter(e=>e.kind==='favori'&&!e.purged).map(enrich).sort((a,b)=>b.createdAt-a.createdAt);
+  const stopped=await log.stopped(),entries=(await log.list()).filter(e=>e.kind==='favori'&&!e.purged).map(enrich).sort((a,b)=>active(b)-active(a)||b.createdAt-a.createdAt);
   badge(entries.filter(e=>e.state==='prepared'&&!expired(e)).length);
   $('messageStop').textContent=stopped?'Reprendre la messagerie':'Tout arrêter';$('messageStopped').hidden=!stopped;
-  $('messageList').replaceChildren(...entries.slice(0,20).map(e=>{
+  $('messageList').replaceChildren(...entries.slice(0,Math.max(20,entries.filter(active).length)).map(e=>{
    const state=expired(e)?'expired':e.state,item=el('li');
    const head=el('div',undefined,'offer'),what=el('div',undefined,'what'),price=el('div',undefined,'price');
    price.append(el('strong',euros(e.price)),el('s',euros(e.shown)));what.append(LucieUI.numberTag(e.number),el('span',e.name,'name'),price,el('p','Il te reste '+euros(e.profit),'left'));head.append(picture(e.number),what);item.append(head);
    if(e.who||e.favAt)item.append(el('p',(e.who||'Pseudo non lu')+(e.favAt?' · favori du '+moment(e.favAt):''),'who'));if(e.title)item.append(el('p','Annonce : '+e.title));
-   if(state!=='prepared')item.append(el('p',(STATES[state]||state)+(state==='approved'?' (accord valable jusqu’à '+hour(e.approvedAt+SEND_HOURS.approval*36e5)+')':'')+(e.note&&state!=='approved'?' · '+e.note:'')));else if(e.note)item.append(el('p',e.note));
+   if(state!=='prepared')item.append(el('p',(state==='expired'&&e.note?'Retirée':STATES[state]||state)+(state==='approved'?' (accord valable jusqu’à '+hour(e.approvedAt+SEND_HOURS.approval*36e5)+')':'')+(e.note&&state!=='approved'?' · '+e.note:'')));else if(e.note)item.append(el('p',e.note));
    if(['prepared','approved'].includes(state)&&e.onVinted&&e.sheetPrice!==e.shown)item.append(el('p',`Prix Vinted : ${euros(e.shown)}. Ton tableau indique ${e.sheetPrice?euros(e.sheetPrice):'un prix illisible'}.`));
    if(state==='approved'){const said=messageText(e.message||DEFAULT_MESSAGE);item.append(el('p',!said.ok?said.reason:said.text?'« '+said.text+' »':'Sans message.'));}
    if(state==='approved'&&e.note)item.append(el('p','Pas envoyée : '+e.note));
@@ -106,6 +107,8 @@ export async function mountMessaging({api,$,el,run,runVinted,status,sheet,pictur
    status(`Envoi de l’offre pour l’article #${entry.number}…`);await sheet().refresh();
    const {rows,at}=sheet(),problem=checkArticle(entry,rows.find(r=>r.number===entry.number),{sheetAt:at});if(problem)throw Error(problem);
    const said=messageText(entry.message||DEFAULT_MESSAGE);if(!said.ok)throw Error(said.reason);
+   // L’offre a attendu : l’annonce a pu être republiée, ou son prix changer.
+   if(Date.now()-entry.createdAt>STALE){const why=await recheckOffer({entry,row:rows.find(r=>r.number===entry.number),shown:await readPrice(api,entry.item),log});if(why)throw Error(`Article #${entry.number} : ${why}`);}
    tab=await api.tabs.create({url:offerURL(entry),active:true});
    const result=await deliver({entry,message:said.text,log,page:vintedPage(api,tab.id)});blocked.delete(entry.key);
    // Dans le doute, l’onglet reste ouvert pour que Kevin regarde la conversation.
@@ -141,7 +144,7 @@ export async function mountMessaging({api,$,el,run,runVinted,status,sheet,pictur
  }
  async function prepare(){
   await readPrices();
-  const {rows,at}=sheet();last=await prepareFavourites({favourites:found,links,prices,rows,sheetAt:at,log});
+  const {rows,at}=sheet();await retireOffers({rows,sheetAt:at,links,log});last=await prepareFavourites({favourites:found,links,prices,rows,sheetAt:at,log});
   const pending=(await log.list()).filter(e=>e.kind==='favori'&&e.state==='prepared'&&!expired(e)).length;
   $('messageSummary').textContent=`${pending} offre(s) à valider`+(last.unlinked.length?` · ${last.unlinked.length} annonce(s) à relier`:'')+(last.waiting?` · ${last.waiting} favori(s) trop récent(s), réessaie dans 30 minutes`:'');
   $('messageSkipped').replaceChildren(...last.skipped.map(s=>el('li',`#${s.number}${s.who?' · '+s.who:''} · ${s.reason}`)));await render();return pending;
@@ -218,6 +221,7 @@ export async function mountMessaging({api,$,el,run,runVinted,status,sheet,pictur
  function listen(){stream?.();stream=relay?.listen('ordres',{change:(path,value)=>{if(value)sync();}})||null;}
  async function sync(){
   clearTimeout(timer);if(syncing){again=true;return;}
+  const {rows,at}=sheet();if(await retireOffers({rows,sheetAt:at,links,log}).catch(()=>0))await render();if(syncing){again=true;return;}
   if(!relay){if(auto){timer=setTimeout(sync,EVERY);await sendNext();}return;}
   syncing=true;const current=relay;
   try{const r=await syncRelay({relay:current,log,message,askRead,askLink,askSend,enrich,details:Date.now()>=plainUntil});if(!r.details&&Date.now()>=plainUntil)plainUntil=Date.now()+36e5;if(current===relay){tell(`iPhone relié · ${r.offers} offre(s) visibles${r.details?'':' sans le pseudo, republie les règles Firebase'} · ${new Date().toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'})}`);if(r.orders)await render();await sendPublished(current);await sendFollow(current);}}
