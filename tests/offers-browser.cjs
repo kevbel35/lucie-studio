@@ -77,8 +77,8 @@ let browser;const servers=[];
   await pc.locator('#messageRead').click();await status(/2 favori\(s\) lu/);await free();
   assert.deepEqual(await pc.evaluate(()=>[opened,closings]),[['https://www.vinted.fr/member/notifications'],1]);assert.equal(await pc.locator('#messageLinks li').count(),2);assert.equal(await pc.locator('#messageList li').count(),0);
   for(const [title,number] of [['Parka Schott bleue','69'],['Jean Levis brut','70']]){
-    const row=pc.locator('#messageLinks li',{hasText:title});assert.match(await row.locator('option').nth(1).textContent(),new RegExp('^#'+number));
-    await row.locator('select').selectOption(number);await row.locator('button').click();await status(new RegExp('reliée à l’article #'+number));await free();
+    const row=pc.locator('#messageLinks li',{hasText:title});assert.match(await row.locator('option').nth(1).textContent(),new RegExp('^N° '+number));
+    await row.locator('select').selectOption(number);await row.locator('button').click();await status(new RegExp('reliée à l’article n° '+number));await free();
   }
   assert.equal(await pc.locator('#messageList li').count(),2);assert.match(await pc.locator('#messageList').textContent(),/36\s€40\s€Il te reste 21\s€/);
   // Le prix vient de l’annonce Vinted, lue une fois ; le tableau dit 40 € pour les deux articles.
@@ -140,7 +140,7 @@ let browser;const servers=[];
   await phone.reload();await phone.evaluate(()=>window.draftReady);await phone.locator('.studio-nav button',{hasText:'Offres'}).click();await offer(69).getByText('En attente du PC').waitFor();hold=false;
   // Un seul geste sur l’iPhone : le PC valide et envoie, sans clic ici et sans l’envoi automatique.
   assert.equal(await pc.locator('#messageAuto').isChecked(),false);
-  await status(/Offre envoyée sur Vinted : article #69/);await pc.bringToFront();
+  await status(/Offre envoyée sur Vinted : article n° 69/);await pc.bringToFront();
   assert.deepEqual(await vinted.evaluate(()=>sentOffers),[36]);assert.deepEqual(vintedErrors,[]);const texts=await vinted.evaluate(()=>sentTexts);assert.equal(texts.length,1);assert.match(texts[0],/^Bon(jour|soir) 😊 Merci pour votre favori ! Je dépose des colis demain, /);assert.doesNotMatch(texts[0],/Parka|camille/);assert.doesNotMatch(JSON.stringify(tree),/Merci/);assert.match(await pc.evaluate(()=>opened[1]),/want_it\?receiver_id=4242&item_id=501$/);
   await pc.locator('#messageList li').filter({hasText:'Envoyée'}).waitFor();await menu('offersRefresh');await offer(69).getByText('Envoyée sur Vinted.').waitFor();await offer(70).getByText('Ignorée.').waitFor();assert.deepEqual(tree.ordres,{});
   // Validée sur le PC, elle n’est pas envoyée ; l’iPhone peut la faire partir. Une panne avant le clic est expliquée.
@@ -167,10 +167,10 @@ let browser;const servers=[];
   await phone.evaluate(()=>window.forgetPublications([70]));await phone.waitForTimeout(300);assert.equal('publication-000000000070' in tree.resultats,false);await pc.locator('[data-go="offers"]').click();
   // Envoi automatique : l’accord donné ensuite suffit.
   await free();await pc.evaluate(()=>{favs.push(['4444','503','Chemise Lee']);});await pc.locator('#messageRead').click();await status(/3 favori\(s\) lu/);await free();
-  await pc.locator('#messageLinks select').selectOption('71');await pc.locator('#messageLinks button').click();await status(/reliée à l’article #71/);await free();
+  await pc.locator('#messageLinks select').selectOption('71');await pc.locator('#messageLinks button').click();await status(/reliée à l’article n° 71/);await free();
   await phone.locator('#offersMessage summary').click();await phone.locator('#offersType').selectOption('');await pc.locator('#messageOptions summary').click();await pc.locator('#messageType').selectOption('simple');
   await pc.locator('#messageAuto').check();await pc.waitForFunction(()=>/4 offre\(s\) visibles/.test(document.getElementById('relayState').textContent));await menu('offersRefresh');await pc.getByRole('button',{name:'Valider : article 71'}).click();
-  await status(/Offre envoyée sur Vinted : article #71/);await pc.bringToFront();assert.deepEqual(await vinted.evaluate(()=>sentOffers),[36]);assert.match(await pc.evaluate(()=>opened.at(-1)),/receiver_id=4444&item_id=503$/);
+  await status(/Offre envoyée sur Vinted : article n° 71/);await pc.bringToFront();assert.deepEqual(await vinted.evaluate(()=>sentOffers),[36]);assert.match(await pc.evaluate(()=>opened.at(-1)),/receiver_id=4444&item_id=503$/);
   assert.match((await vinted.evaluate(()=>sentTexts))[0],/petite offre/);
   await pc.locator('#messageAuto').uncheck();
   // Republication sous un autre titre : reliée seule, l’ancienne oubliée. Deux articles cochés en ligne mais absents de Vinted sont signalés.

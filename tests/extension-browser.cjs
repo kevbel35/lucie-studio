@@ -40,7 +40,7 @@ let browser,server;
   await page.evaluate(()=>document.getElementById('stockSync').click());
   await page.waitForFunction(()=>document.getElementById('stockSummary').textContent.startsWith('1 disponibles'));
   assert.equal(await page.locator('#stockBlockedTitle').textContent(),'Articles bloqués : 1 vendus, 1 à regarder');
-  assert.deepEqual(await page.locator('#stockBlockedList li').allTextContents(),['#3 · retour non terminé : Retour en cours']);
+  assert.deepEqual(await page.locator('#stockBlockedList li').allTextContents(),['N° 3 · retour non terminé : Retour en cours']);
   // « À faire » : les colonnes manquantes sont expliquées sans gêner la connexion ni le stock.
   assert.match(await page.locator('#todaySummary').textContent(),/Colonnes de suivi non reconnues.*Marque/);
   await page.evaluate(()=>{
@@ -54,9 +54,9 @@ let browser,server;
   await page.locator('[data-go="today"]').click();
   const idle=()=>page.waitForFunction(()=>!document.getElementById('todayRefresh').disabled),press=async(selector,name)=>{await page.locator(selector).getByRole('button',name?{name,exact:true}:undefined).first().click();await idle();};
   const headings=()=>page.locator('#todayList h3').evaluateAll(list=>list.map(h=>h.firstChild.textContent+' ('+h.lastChild.textContent+')'));
-  const today=()=>page.locator('[data-go="today"]').click(),pick=async(selector,number,label)=>{await page.locator(selector).getByRole('button',{name:'Plus d’actions : article '+number,exact:true}).click();await page.locator('dialog[open] .sheet-item',{hasText:label}).click();await idle();};
+  const today=()=>page.locator('[data-go="today"]').click(),pick=async(selector,number,label)=>{await page.locator(selector).locator('.open').click();await page.locator('dialog[open] .sheet-item',{hasText:label}).click();await idle();};
   await page.locator('#todayRefresh').click();await idle();
-  assert.deepEqual(await headings(),['Retours à suivre (1)','Ventes à encaisser (1)','Prêts à mettre en ligne (1)','Invendus (6)']);
+  assert.deepEqual(await headings(),['Retours à suivre (1)','À encaisser (1)','Prêts à publier (1)','Annonces à revoir (6)']);
   assert.match(await page.locator('#todaySummary').textContent(),/^9 à faire · suivi lu le/);
   for(const theme of ['light','dark']){
     await page.evaluate(t=>LucieUI.setTheme(t),theme);
@@ -72,12 +72,18 @@ let browser,server;
     }
   }
   await page.evaluate(()=>LucieUI.setTheme('auto'));await today();
+  // Au moins cinq articles visibles à 400 × 760, et un message qui ne déplace rien.
+  const listTop=()=>page.locator('#todayList').evaluate(e=>e.getBoundingClientRect().top),before=await (async()=>{if(await page.locator('#statusBar').isVisible())await page.locator('#statusClose').click();return listTop();})();
+  await page.locator('#todayRefresh').click();await idle();assert.equal(await page.locator('#statusBar').isVisible(),true);assert.equal(await listTop(),before);
+  assert.ok(await page.evaluate(()=>{const end=document.getElementById('statusBar').getBoundingClientRect().top;return [...document.querySelectorAll('#todayList li')].filter(li=>li.getBoundingClientRect().bottom<=end).length;})>=5);
   assert.equal(await page.locator('#todayList li').count(),8);await page.getByRole('button',{name:'Tout voir (6)'}).click();assert.equal(await page.locator('#todayList li').count(),9);
   const item=n=>`#todayList li[data-number="${n}"]`;
-  assert.match(await page.locator(item(225)).textContent(),/En ligne depuis 32 jours.*Prix conseillé : 23\s€ au lieu de 29\s€/);
+  // Une raison sur une ligne, un seul bouton d’action, et tout le détail en touchant l’article.
+  assert.equal(await page.locator(item(225)+' .why').textContent(),'32 jours · conseillé 23\u00a0€');assert.equal(await page.locator(item(225)+' .btn').count(),1);
+  await page.locator(item(225)+' .open').click();assert.match(await page.locator('#sheet').textContent(),/En ligne depuis 32 jours.*Prix conseillé : 23\s€ au lieu de 29\s€/);await page.locator('#sheet .quiet').click();
   await pick(item(240),240,'C’est fait');await pick(item(241),241,'Reporter de 7 jours');
-  assert.deepEqual(await headings(),['Retours à suivre (1)','Invendus (6)']);assert.equal(await page.locator('#todayHiddenTitle').textContent(),'Lignes masquées ou reportées (2)');
-  await page.locator('#todayHidden summary').click();await press('#todayHiddenList li[data-number="240"]');assert.equal((await headings()).length,3);
+  assert.deepEqual(await headings(),['Retours à suivre (1)','Annonces à revoir (6)']);assert.equal(await page.locator('#todayHiddenTitle').textContent(),'Lignes masquées ou reportées (2)');
+  await page.locator('#todayHidden summary').click();await press('#todayHiddenList li[data-number="240"]','Remettre dans la liste : article 240');assert.equal((await headings()).length,3);
   await pick(item(225),225,'Voir dans le suivi');assert.match(await page.evaluate(()=>opened.pop()),/#gid=708878175&range=A9$/);
   // La fiche locale s’ouvre sans changer son prix ; une nouvelle annonce demande confirmation.
   await press(item(225),'Ouvrir la fiche : article 225');assert.equal(await page.locator('#price').inputValue(),'24.50');assert.match(await page.locator('#status').textContent(),/Prix conseillé/);
@@ -85,7 +91,7 @@ let browser,server;
   // Vendu entre-temps : ni proposition, ni remplissage.
   await page.evaluate(()=>{sheet[1][soldColumn]=true;});await today();await press(item(225),'Ouvrir la fiche : article 225');
   assert.match(await page.locator('#status').textContent(),/n’est plus à proposer/);
-  await page.locator('#openSettings').click();await page.locator('#todayDays').fill('18');await page.locator('#todaySave').click();await idle();assert.ok((await headings()).includes('Invendus (3)'));
+  await page.locator('#openSettings').click();await page.locator('#todayDays').fill('18');await page.locator('#todaySave').click();await idle();assert.ok((await headings()).includes('Annonces à revoir (3)'));
   await page.locator('#todayDays').fill('0');await page.locator('#todaySave').click();await idle();assert.match(await page.locator('#status').textContent(),/Réglage refusé/);
   assert.equal(await page.evaluate(()=>writes),0);
   // Journal des envois : vraie base du navigateur, deux onglets, un seul envoi, et fiches intactes.

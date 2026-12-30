@@ -12,10 +12,10 @@ Trois onglets : **À faire**, **Articles** et **Offres**. La roue dentée ouvre 
 Les actions rares (copier, exporter, récupérer à nouveau, effacer) sont dans le menu « … » de la fiche.
 
 ## À faire
-- Liste calculée depuis l’onglet Ventes, en lecture seule : retours à suivre, lignes à corriger, ventes à encaisser, brouillons prêts et invendus.
-- Le délai des invendus reprend celui de l’onglet « À republier » (30 jours s’il est absent). Il se change dans les réglages, comme la marge minimum (3 €) et le délai d’encaissement (14 jours).
+- Liste calculée depuis l’onglet Ventes, en lecture seule : retours à suivre, lignes à corriger, à encaisser, prêts à publier et annonces à revoir. Touche un article pour lire le détail et voir les autres actions.
+- Le délai des annonces à revoir reprend celui de l’onglet « À republier » (30 jours s’il est absent). Il se change dans les réglages, comme la marge minimum (3 €) et le délai d’encaissement (14 jours).
 - Prix conseillé : 10 % de moins, puis 20 % après deux délais, jamais sous prix d’achat + marge minimum. Lucie ne change aucun prix.
-- Menu « … » : « C’est fait » masque la ligne tant que le suivi ne change pas, « Reporter de 7 jours » la remet à plus tard.
+- En touchant l’article : « C’est fait » masque la ligne tant que le suivi ne change pas, « Reporter de 7 jours » la remet à plus tard.
 
 ## Suivi jusqu’à la vente sur l’iPhone
 Quand l’iPhone est relié, l’extension lui envoie pour chaque article un numéro, une date et un mot : prêt (`annonce.json` est dans son dossier Drive), en ligne ou vendu (d’après ton suivi). Pour une offre, l’iPhone reçoit aussi les prix, le titre de l’annonce, la date du favori et le pseudo public de l’acheteur, jamais ses messages ; Lucie retire l’offre après une journée. Il faut republier une fois les règles Firebase (`relay/database.rules.json`) ; sans cela, les offres marchent toujours et le suivi reste vide.

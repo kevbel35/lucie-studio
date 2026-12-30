@@ -113,16 +113,16 @@ export async function mountMessaging({api,$,el,run,runVinted,status,sheet,pictur
   }));
   $('messageLinks').replaceChildren(...toLink().map(({item,title,who,why})=>{
    const li=el('li'),select=el('select'),none=el('option','Choisis l’article…');none.value='';select.setAttribute('aria-label','Article correspondant à '+title);
-   select.append(none,...suggestNumbers(title,sheet().rows).map(r=>{const o=el('option',`#${r.number} · ${r.name}`);o.value=r.number;return o;}));
+   select.append(none,...suggestNumbers(title,sheet().rows).map(r=>{const o=el('option',`N° ${r.number} · ${r.name}`);o.value=r.number;return o;}));
    li.append(el('strong',title||'Annonce '+item),...(who?[el('p','Favori de '+who)]:[]),...(why?[el('p','⚠ '+why)]:[]),select,sendButton('Confirmer','Confirmer l’article : '+title,async()=>{
     if(!select.value)throw Error('Choisis d’abord l’article correspondant.');
-    const number=select.value;await keepLink(item,number,title);const ready=await prepare();status(`Annonce reliée à l’article #${number}.`);share(ready);
+    const number=select.value;await keepLink(item,number,title);const ready=await prepare();status(`Annonce reliée à l’article n° ${number}.`);share(ready);
    }));return li;
   }));
   $('messageLinksTitle').hidden=!toLink().length;
   // Les liens faits par Lucie restent visibles et s’annulent ici.
   const live=(online?.listings||[]).filter(l=>links[l.item]);$('messageLinked').hidden=!live.length;$('messageLinkedTitle').textContent=`${live.length} annonce(s) reliée(s)`;
-  $('messageLinkedList').replaceChildren(...live.map(l=>{const li=el('li'),row=sheet().rows.find(r=>r.number===links[l.item]);li.append(el('strong',`#${links[l.item]} · ${row?.name||'Article'}`),el('p',l.title),button('Ce n’est pas le bon article','Annuler le lien : '+l.title,async()=>{
+  $('messageLinkedList').replaceChildren(...live.map(l=>{const li=el('li'),row=sheet().rows.find(r=>r.number===links[l.item]),head=el('div',undefined,'offer'),what=el('div',undefined,'what');what.append(LucieUI.numberTag(links[l.item]),el('span',row?.name||'Article','name'));head.append(picture(links[l.item]),what);li.append(head,el('p','Annonce : '+l.title),button('Ce n’est pas le bon article','Annuler le lien : '+l.title,async()=>{
    refused[l.item]=links[l.item];delete links[l.item];await api.storage.local.set({lucieVintedLinks:links,lucieRefused:refused});
    for(const e of await log.list())if(e.kind==='favori'&&e.item===l.item)await log.revise(e.key,null,Date.now(),'Lien avec l’article annulé.');
    const ready=await prepare();status('Lien annulé. Choisis le bon article dans la liste.');share(ready);
@@ -133,17 +133,17 @@ export async function mountMessaging({api,$,el,run,runVinted,status,sheet,pictur
   let tab=null,close=true;
   try{
    const ready=await log.ready(entry.key);if(!ready.ok)throw Error(explain(ready.reason));
-   status(`Envoi de l’offre pour l’article #${entry.number}…`);await sheet().refresh();
+   status(`Envoi de l’offre pour l’article n° ${entry.number}…`);await sheet().refresh();
    const {rows,at}=sheet(),problem=checkArticle(entry,rows.find(r=>r.number===entry.number),{sheetAt:at});if(problem)throw Error(problem);
    const said=messageText(entry.message||DEFAULT_MESSAGE);if(!said.ok)throw Error(said.reason);
    // L’offre a attendu : l’annonce a pu être republiée, ou son prix changer.
-   if(Date.now()-entry.createdAt>STALE){const why=await recheckOffer({entry,row:rows.find(r=>r.number===entry.number),shown:await readPrice(api,entry.item),log});if(why)throw Error(`Article #${entry.number} : ${why}`);}
+   if(Date.now()-entry.createdAt>STALE){const why=await recheckOffer({entry,row:rows.find(r=>r.number===entry.number),shown:await readPrice(api,entry.item),log});if(why)throw Error(`Article n° ${entry.number} : ${why}`);}
    tab=await api.tabs.create({url:offerURL(entry),active:true});
    const result=await deliver({entry,message:said.text,log,page:vintedPage(api,tab.id)});blocked.delete(entry.key);
    // Dans le doute, l’onglet reste ouvert pour que Kevin regarde la conversation.
-   if(result.state!=='sent'){close=false;throw Error(result.state==='failed'?`Offre #${entry.number} non envoyée : ${result.note}`:`Offre #${entry.number} à vérifier sur Vinted : ${result.note}`);}
+   if(result.state!=='sent'){close=false;throw Error(result.state==='failed'?`Offre n° ${entry.number} non envoyée : ${result.note}`:`Offre n° ${entry.number} à vérifier sur Vinted : ${result.note}`);}
    if(result.note)close=false;
-   status(`Offre envoyée sur Vinted : article #${entry.number} à ${euros(entry.price)}.${result.note?' Attention, '+result.note:''}`);
+   status(`Offre envoyée sur Vinted : article n° ${entry.number} à ${euros(entry.price)}.${result.note?' Attention, '+result.note:''}`);
   }catch(e){if((await log.list()).find(x=>x.key===entry.key)?.state==='approved')blocked.set(entry.key,e.message);throw e;}
   finally{if(tab&&close)await Promise.resolve(api.tabs.remove(tab.id)).catch(()=>{});await render();sync();}
  }
@@ -206,7 +206,7 @@ export async function mountMessaging({api,$,el,run,runVinted,status,sheet,pictur
   const {rows,at}=sheet();await retireOffers({rows,sheetAt:at,links,online,log});last=await prepareFavourites({favourites:found,links,prices,rows,sheetAt:at,log});
   const pending=(await log.list()).filter(e=>e.kind==='favori'&&e.state==='prepared'&&!expired(e)).length;
   $('messageSummary').textContent=`${pending} offre(s) à valider`+(toLink().length?` · ${toLink().length} annonce(s) à relier`:'')+(match.linked.length?` · ${match.linked.length} reliée(s) toute(s) seule(s)`:'')+(last.waiting?` · ${last.waiting} favori(s) trop récent(s), réessaie dans 30 minutes`:'');
-  $('messageSkipped').replaceChildren(...warnings().map(w=>el('li',`⚠ ${w.title} · ${w.why}`)),...last.skipped.map(s=>el('li',`#${s.number}${s.who?' · '+s.who:''} · ${s.reason}`)));await render();return pending;
+  $('messageSkipped').replaceChildren(...warnings().map(w=>el('li',`⚠ ${w.title} · ${w.why}`)),...last.skipped.map(s=>el('li',`N° ${s.number}${s.who?' · '+s.who:''} · ${s.reason}`)));await render();return pending;
  }
  // Des règles Firebase plus anciennes refusent les annonces à relier : le reste du compte rendu part quand même.
  async function report(value){

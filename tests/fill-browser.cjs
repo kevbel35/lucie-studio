@@ -71,6 +71,9 @@ let browser,server;
   await page.locator('#transfer').waitFor({timeout:30000});await page.bringToFront();await free();
   // « Bleu pétrole » does not exist: material, after it, is filled all the same.
   assert.match(await page.locator('#transferTitle').textContent(),/2 choses à faire/);assert.match(await page.locator('#transferTodo').textContent(),/Choisir la couleur« Bleu pétrole » introuvable.*Choisir le format du colis/);
+  // Ce qui est déjà rempli est replié ; le message ne couvre pas les boutons du bas.
+  assert.equal(await page.locator('#transferDone').isVisible(),false);assert.match(await page.locator('#transferFilledTitle').textContent(),/^Déjà rempli \(9\)$/);assert.match(await page.locator('#transferItem').textContent(),/70.*Parka Schott bleue 70/);
+  assert.ok(await page.evaluate(()=>document.getElementById('statusBar').getBoundingClientRect().bottom<=document.getElementById('mark').getBoundingClientRect().top));
   const form=await vinted.evaluate(()=>({title:title.value,price:price.value,photos:document.querySelectorAll('#previews img').length,values:[...document.querySelectorAll('[data-testid$="--value"]')].map(e=>e.textContent),open:document.querySelectorAll('[role=listbox]').length,cookieClicks,published}));
   assert.deepEqual(form,{title:'Parka Schott bleue 70',price:'40,00',photos:2,values:['Manteaux','Schott','L','Très bon état','','Cuir'],open:0,cookieClicks:0,published:0});
   await shot('fill-4-rempli');
