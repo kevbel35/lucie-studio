@@ -22,6 +22,7 @@ beforeEach(async () => {
     if (request.method() === 'OPTIONS') return route.fulfill({status: 204, headers});
     if (google.status) return route.fulfill({status: google.status, headers, json: {error: {}}});
     if (request.method() === 'POST') {
+      if (url.pathname.endsWith(':batchClear')) {sheet.clear(request.postDataJSON().ranges); return route.fulfill({headers, json: {}});}
       google.posts++; const body = request.postDataJSON(); assert.equal(body.valueInputOption, 'RAW'); assert.match(url.pathname, /\/essai\/values:batchUpdate$/); await google.hold; sheet.write(body.data);
       if (google.lost) {google.lost = false; return route.abort();} return route.fulfill({headers, json: {}});
     }
@@ -48,7 +49,7 @@ test('a sale: three taps, the money left before saving, then undo', async () => 
   await page.fill('.price-field input', '10,5'); assert.match(await page.innerText('.gesture-result'), /7,50 €/); await tap('Hier'); await page.click('#gestureSave');
   await bar('Vente du 3 : enregistré'); assert.deepEqual(['Vendu', 'Plateforme de vente', 'Date de vente', 'Prix de vente (€)'].map(k => sheet.cell(3, k)), [true, 'Vinted', today - 1, 10.5]);
   assert.match(await page.innerText('#articlePanel'), /À encaisser[\s\S]*7,50 €/); await page.locator('#gestureBar').getByRole('button', {name: 'Annuler'}).click();
-  await bar('Annulation du 3 : enregistré'); assert.equal(sheet.cell(3, 'Vendu'), false); assert.equal(sheet.cell(3, 'Prix de vente (€)'), ''); assert.match(await page.innerText('#articlePanel'), /En ligne/);
+  await bar('Annulation du 3 : enregistré'); assert.equal(sheet.cell(3, 'Vendu'), false); assert.equal(sheet.cell(3, 'Prix de vente (€)'), ''); assert.equal(sheet.ghosts.size, 0); assert.match(await page.innerText('#articlePanel'), /En ligne/);
 });
 
 test('a wrong price or date never leaves the panel, a loss is announced', async () => {

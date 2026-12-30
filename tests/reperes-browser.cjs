@@ -21,7 +21,7 @@ async function phone() {
     if (request.method() === 'OPTIONS') return route.fulfill({status: 204, headers});
     if (url.hostname === 'www.googleapis.com') return drive.answer(route, url, request, headers);
     if (url.hostname !== 'sheets.googleapis.com') return route.abort();
-    if (request.method() === 'POST') {sheet.write(request.postDataJSON().data); return route.fulfill({headers, json: {}});}
+    if (request.method() === 'POST') {if (url.pathname.endsWith(':batchClear')) sheet.clear(request.postDataJSON().ranges); else sheet.write(request.postDataJSON().data); return route.fulfill({headers, json: {}});}
     const ranges = url.searchParams.getAll('ranges'); return route.fulfill({headers, json: {valueRanges: sheet.read(ranges).map((r, i) => /republier/.test(ranges[i]) ? {values: [[14, 'jours', '', 'eBay', 14]]} : /Bilan/.test(ranges[i]) ? {values: balance()} : r)}});
   });
   page = await context.newPage(); page.setDefaultTimeout(6000); page.failures = []; page.on('pageerror', e => page.failures.push(String(e)));
