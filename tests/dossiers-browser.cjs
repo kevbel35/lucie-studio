@@ -19,8 +19,8 @@ beforeEach(async () => {
     if (url.origin === hosted.origin) return route.continue();
     if (url.hostname !== 'sheets.googleapis.com' || google.down) return route.abort();
     if (request.method() === 'OPTIONS') return route.fulfill({status: 204, headers});
-    if (request.method() === 'POST' && url.pathname.endsWith(':batchClear')) {google.clears = (google.clears || 0) + 1; if (google.clears === google.failed) return route.abort(); sheet.clear(request.postDataJSON().ranges); return route.fulfill({headers, json: {}});}
-    if (request.method() === 'POST') {google.posts++; const body = request.postDataJSON(); assert.equal(body.valueInputOption, 'RAW'); sheet.write(body.data); if (google.lost) {google.lost = false; return route.abort();} return route.fulfill({headers, json: {}});}
+    if (/fields=sheets/.test(url.search)) return route.fulfill({headers, json: sheet.properties()});
+    if (request.method() === 'POST') {google.posts++; const body = request.postDataJSON(); assert.match(url.pathname, /:batchUpdate$/); sheet.update(body.requests); if (google.lost) {google.lost = false; return route.abort();} return route.fulfill({headers, json: {}});}
     const ranges = url.searchParams.getAll('ranges'), values = sheet.read(ranges).map((r, i) => /republier/.test(ranges[i]) ? {values: [[14, 'jours', '', 'eBay', 14]]} : /Bilan/.test(ranges[i]) ? {values: balance()} : r); return route.fulfill({headers, json: {valueRanges: values}});
   });
   page = await context.newPage(); page.failures = []; page.on('pageerror', e => page.failures.push(String(e)));
@@ -75,10 +75,10 @@ test('a paid sale comes back: received, refunded, in stock again', async () => {
   await page.locator('.action-bar').getByRole('button', {name: 'Remettre en stock'}).click(); await shot('stock'); await page.click('#gestureSave'); await bar('Remise en stock du 5 : enregistrée'); assert.deepEqual([sheet.cell(5, 'Statut'), sheet.cell(5, 'Prix de vente (€)')], ['À préparer', '']); assert.equal(sheet.tabs['Historique transactions'].lines[2][0], 5);
 });
 
-test('a sale never paid comes back: nothing invisible stays in the sheet, the article is no longer online', async () => {
-  google.failed = 1; await open(6); await tap('Autres actions'); await tap('Noter un retour ou une annulation'); await tap('Reçu'); await page.click('#gestureSave'); await bar('Retour du 6 : enregistré');
+test('a sale never paid comes back: its cells are emptied, the article is no longer online', async () => {
+  await open(6); await tap('Autres actions'); await tap('Noter un retour ou une annulation'); await tap('Reçu'); await page.click('#gestureSave'); await bar('Retour du 6 : enregistré');
   await page.locator('.action-bar').getByRole('button', {name: 'Remettre en stock'}).click(); await page.click('#gestureSave'); await bar('Remise en stock du 6 : enregistrée');
-  assert.equal(google.clears, 2, 'Tried again after a failure'); assert.deepEqual([...sheet.ghosts], []); assert.equal(sheet.tabs['Historique transactions'].lines[2][8], 'Non encaissée');
+  assert.deepEqual(['Date de vente', 'Montant remboursé (€)', 'Date de remboursement'].map(k => sheet.cell(6, k)), ['', '', '']); assert.equal(sheet.tabs['Historique transactions'].lines[2][8], 'Non encaissée');
   const steps = () => page.locator('.steps li').evaluateAll(l => l.map(e => e.getAttribute('aria-label').replace(/ : (?!pas encore).*/, ' : fait'))); assert.deepEqual(await steps(), ['Acheté : fait', 'En ligne : pas encore', 'Vendu : pas encore', 'Encaissé : pas encore']); assert.match(await page.innerText('.online-boxes'), /Plus en ligne/);
   await page.locator('.repere-add').waitFor(); await shot('remis-en-stock');
   assert.ok(await page.evaluate(() => {const b = document.querySelector('.repere-add').getBoundingClientRect(); return [...document.querySelectorAll('#articlePanel>.stock-shot>svg,#articlePanel>.stock-shot>span')].every(e => e.getBoundingClientRect().right <= b.left);}), 'The button hides nothing');
