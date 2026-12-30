@@ -419,7 +419,7 @@ history=Array.isArray(appearance.lucieHistory)?appearance.lucieHistory:[];render
 $('themeChoice').value=UI.theme();$('themeChoice').onchange=()=>UI.setTheme($('themeChoice').value);
 $('version').textContent=api.runtime?.getManifest?.().version||'';
 const runOffers=(action,quiet)=>runIn(['offres'],action,quiet),runVinted=(action,quiet)=>runIn(['fiche','offres'],action,quiet);
-messaging=await mountMessaging({api,$,el,run:runOffers,runVinted,status,picture,badge:n=>{$('offersCount').textContent=String(n);$('offersCount').hidden=!n;},sheet:()=>({rows:todayData?.rows||[],follow,at:todayFresh?new Date(todayData.at).getTime():NaN,refresh:refreshToday})}).catch(e=>{$('messageSummary').textContent='Offres indisponibles : '+e.message;});
+messaging=await mountMessaging({api,$,el,run:runOffers,runVinted,status,picture,fiches:()=>db.summaries(),badge:n=>{$('offersCount').textContent=String(n);$('offersCount').hidden=!n;},sheet:()=>({rows:todayData?.rows||[],follow,at:todayFresh?new Date(todayData.at).getTime():NaN,refresh:refreshToday})}).catch(e=>{$('messageSummary').textContent='Offres indisponibles : '+e.message;});
 if(googleSettings.googleKeep&&googleSettings.googleClient&&await googleKeeper.restore())await refreshToday().catch(e=>{$('todaySummary').textContent='Liste non actualisée : '+e.message;});
 // Le suivi est relu de temps en temps tant que le panneau reste ouvert ; les résumés manquants se complètent sans bruit.
 setInterval(()=>{if(document.visibilityState==='visible'&&googleSession?.expiresAt>Date.now()&&!active.size)refreshToday().catch(()=>{});},9e5);

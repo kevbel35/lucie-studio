@@ -24,11 +24,11 @@ export const euros=n=>n.toFixed(2).replace('.',',').replace(',00','')+'\u00a0€
 
 // Une ligne simplifiée par article. Les numéros en double ne donnent qu’une ligne, déjà signalée comme incohérente.
 export function parseRows(values,archive){
- const header=(values?.[0]||[]).map(h=>typeof h==='string'?h.trim().replaceAll("'",'’'):h),ix=columns([header],COLUMNS,'Ventes'),reasons=stockReasons(values,archive),rows=[],seen=new Set();
+ const header=(values?.[0]||[]).map(h=>typeof h==='string'?h.trim().replaceAll("'",'’'):h),ix=columns([header],COLUMNS,'Ventes'),reasons=stockReasons(values,archive),rows=[],seen=new Set(),size=header.indexOf('Taille');
  values.slice(1).forEach((r,i)=>{
   const [number,brand,item,cost,draft,price,listed,vinted,ebay,sold,saleDate,paid,check,published]=ix.map(c=>r[c]),n=normalizeNumber(number);if(!n||seen.has(n))return;seen.add(n);
   const control=String(check??'').trim();if(![brand,item,sold].some(v=>!blank(v)))return;
-  rows.push({number:n,line:FIRST_ROW+i,name:[brand,item].map(v=>String(v??'').trim()).filter(Boolean).join(' — '),reason:reasons.get(n),cost:amount(cost),price:amount(price),draft:isTrue(draft),vinted:isTrue(vinted),ebay:isTrue(ebay),sold:isTrue(sold),online:serial(published)??serial(listed),saleDate:serial(saleDate),paid:!blank(paid),check:/^à vérifier/i.test(control)?control:''});
+  rows.push({number:n,line:FIRST_ROW+i,name:[brand,item].map(v=>String(v??'').trim()).filter(Boolean).join(' — '),brand:String(brand??'').trim(),item:String(item??'').trim(),size:size<0?'':String(r[size]??'').trim(),reason:reasons.get(n),cost:amount(cost),price:amount(price),draft:isTrue(draft),vinted:isTrue(vinted),ebay:isTrue(ebay),sold:isTrue(sold),online:serial(published)??serial(listed),saleDate:serial(saleDate),paid:!blank(paid),check:/^à vérifier/i.test(control)?control:''});
  });
  return rows;
 }

@@ -16,10 +16,11 @@ const tools=el('dialog',undefined,'sheet');tools.id='offersTools';tools.setAttri
 tools.innerHTML='<h2>Offres</h2><button class="sheet-item" id="offersRefresh" type="button"><span data-icon="rot"></span>Actualiser l’affichage</button><button class="sheet-item" id="offersLeave" type="button"><span data-icon="close"></span>Oublier la liaison sur cet iPhone</button><button class="sheet-item danger" id="offersStop" type="button"><span data-icon="pause"></span>Tout arrêter</button><button class="sheet-item quiet" type="button">Fermer</button>';
 const hours=el('p',`Lucie envoie les offres entre ${SEND_HOURS.start} h et ${SEND_HOURS.end} h. Reviens à partir de ${SEND_HOURS.start} h pour les envoyer.`,'mini');hours.id='offersHours';hours.hidden=true;
 const others=el('details',undefined,'more');others.id='offersOthers';others.hidden=true;others.append(el('summary'),el('ul'));
+const checks=el('details',undefined,'more');checks.id='offersChecks';checks.hidden=true;checks.append(el('summary'),el('ul'));
 const links=el('section');links.id='offersLinks';links.hidden=true;links.append(el('h2','Annonces à relier'),el('p','Choisis l’article de ton suivi qui correspond. Lucie s’en souvient ensuite.','mini'),el('div'));
 const picker=el('details',undefined,'more');picker.id='offersMessage';picker.hidden=true;
 picker.innerHTML='<summary><span id="offersSummary"></span></summary><label>Message envoyé après l’offre<select id="offersType"></select></label><label id="offersDayRow">Dépôt des colis<select id="offersDay"></select></label><p class="muted" id="offersPreview" role="status"></p>';
-panel.append(form,picker,hours,links,list,others,tools);UI.installIcons(tools);UI.installSheet(tools);$('offersMore').onclick=()=>tools.showModal();
+panel.append(form,picker,hours,links,list,checks,others,tools);UI.installIcons(tools);UI.installSheet(tools);$('offersMore').onclick=()=>tools.showModal();
 const option=(value,text)=>{const o=el('option',text);o.value=value;return o};
 let message=read(KEYS.message)||{type:'',day:null};
 $('offersType').replaceChildren(option('','Comme sur le PC'),...MESSAGE_TYPES.map(t=>option(t.id,t.label)));
@@ -37,7 +38,7 @@ let relay=null,timer=null,running=false,stream=null,live=false,soon=null,again=f
 let sent=read(KEYS.sent)||{};
 const remember=()=>write(KEYS.sent,sent);
 
-function layout(){const on=Boolean(relay);form.hidden=on;$('offersMore').hidden=!on;list.hidden=!on;picker.hidden=!on;$('offersReading').hidden=!on;if(!on){hours.hidden=links.hidden=others.hidden=true;list.replaceChildren();state.textContent='Relie cet iPhone à ton PC pour valider les offres à distance.'}tell()}
+function layout(){const on=Boolean(relay);form.hidden=on;$('offersMore').hidden=!on;list.hidden=!on;picker.hidden=!on;$('offersReading').hidden=!on;if(!on){hours.hidden=links.hidden=checks.hidden=others.hidden=true;list.replaceChildren();state.textContent='Relie cet iPhone à ton PC pour valider les offres à distance.'}tell()}
 // The home screen and the tab badge only need the count and the state of the PC.
 function tell(){
   const seen=data?.status?.seenAt,reachable=!!seen&&Date.now()-seen<PC_SILENT,waiting=relay&&data?Object.entries(data.offers).filter(([ref,o])=>o.state==='prepared'&&(!sent[ref]||data.results[sent[ref].id]?.state==='refuse')).map(([,o])=>o.number):[];
@@ -93,7 +94,7 @@ function showLinks(rows){
   const articles=Object.entries(data.articles||{}).filter(([,a])=>a),shown=JSON.stringify([rows,articles]);
   links.hidden=!rows.length||!articles.length;if(shown===linksShown)return;linksShown=shown;
   links.querySelector('div').replaceChildren(...rows.map(o=>{
-    const box=el('article',undefined,'offer');box.append(el('strong',o.title));if(o.who)box.append(el('p','Favori de '+o.who,'mini'));
+    const box=el('article',undefined,'offer');box.append(el('strong',o.title));if(o.who)box.append(el('p','Favori de '+o.who,'mini'));if(o.why&&!/^À relier/.test(o.why))box.append(el('p','⚠ '+o.why,'mini'));
     if(o.order&&!o.answer){box.append(el('p','Demande envoyée. En attente du PC…'));return box}
     if(o.answer)box.append(el('p','Refusé par le PC : '+(o.answer.reason||'raison inconnue')));
     const best=(o.best||'').split(',').filter(n=>articles.some(([number])=>number===n)),select=el('select'),line=([number,a])=>option(number,number+' · '+a.name),group=(label,items)=>{const g=el('optgroup');g.label=label;g.append(...items);return g};
@@ -108,7 +109,10 @@ function showReading(){
   const now=reading(),r=data.reading,seen=data.status?.seenAt;
   $('offersRead').disabled=!!now&&!now.done||!seen||Date.now()-seen>=PC_SILENT;
   $('offersReadState').textContent=now?.text||report(r);hours.hidden=sendingNow();
-  const all=r?.state==='ok'?Object.values(r.others||{}):[],rows=all.filter(o=>!o.ref);showLinks(all.filter(o=>o.ref));others.hidden=!rows.length;
+  const all=r?.state==='ok'?Object.values(r.others||{}):[],rows=all.filter(o=>!o.ref&&o.who),warn=all.filter(o=>!o.ref&&!o.who);showLinks(all.filter(o=>o.ref));others.hidden=!rows.length;checks.hidden=!warn.length;
+  // Sans pseudo, ce n’est pas un favori : un écart entre Vinted et le suivi.
+  checks.querySelector('summary').textContent='⚠ '+warn.length+' à vérifier entre Vinted et ton suivi';
+  checks.querySelector('ul').replaceChildren(...warn.map(o=>{const li=el('li');li.append(el('strong',o.title),el('p',o.why));return li}));
   others.querySelector('summary').textContent=rows.length+(rows.length>1?' favoris sans offre':' favori sans offre');
   others.querySelector('ul').replaceChildren(...rows.map(o=>{const li=el('li');li.append(el('strong',o.title),el('p',(o.who?o.who+' · ':'')+o.why));return li}));
 }

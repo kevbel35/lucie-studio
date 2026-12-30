@@ -25,7 +25,7 @@ export const publicArticles=rows=>Object.fromEntries(rows.map(r=>[String(r.numbe
 // Résultat d’une lecture des favoris, pour l’iPhone : des nombres, et les favoris sans offre avec leur raison.
 export function publicReading({order,at,error,ready=0,unlinked=0,waiting=0,old=0,unreadable=0,others=[]},links=true){
  const base={at,...(validID(order)?{order}:{})};if(error)return {...base,state:'echec',reason:cut(error,200)};
- return {...base,state:'ok',ready,unlinked,waiting,old,unreadable,...(others.length?{others:others.slice(0,20).map(o=>({title:cut(o.title,200)||'Annonce sans titre',who:cut(o.who,50),why:cut(o.why,200),...(links&&o.item?{ref:linkRef(o.item),...(o.best?.length?{best:o.best.slice(0,5).join(',')}:{})}:{})}))}:{})};
+ return {...base,state:'ok',ready,unlinked,waiting,old,unreadable,...(others.length?{others:others.slice(0,40).map(o=>({title:cut(o.title,200)||'Annonce sans titre',who:cut(o.who,50),why:cut(o.why,200),...(links&&o.item?{ref:linkRef(o.item),...(o.best?.length?{best:o.best.slice(0,5).join(',')}:{})}:{})}))}:{})};
 }
 // Un ordre désigne une offre déjà prête ou un article. Il ne fixe jamais un prix, un texte ou un destinataire.
 export function readOrder(id,value,offers,now=Date.now()){
