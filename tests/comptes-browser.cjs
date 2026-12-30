@@ -38,13 +38,16 @@ async function visit(time) {
 }
 afterEach(async () => {const failures = page.failures; await context.close(); assert.deepEqual(failures, []);});
 const panel = async (part = '#accountsPanel') => clean(await page.innerText(part)), tap = name => page.locator('#accountsPanel').getByRole('button', {name, exact: true}).click();
-const open = async () => {await page.click('#homeMoney'); await page.waitForSelector('.export .btn');};
+// Every subject is folded at first: opened here so that its text can be read.
+const unfold = () => page.evaluate(() => {for (const d of document.querySelectorAll('#accountsPanel details:not([open]) > summary')) d.click();});
+const open = async () => {await page.click('#homeMoney'); await page.waitForSelector('.export .btn', {state: 'attached'}); await unfold();};
 const shot = async (name, full = false) => {if (shots) {if (full) await page.addStyleTag({content: '.studio-nav,.action-bar{display:none!important}'}); await page.screenshot({fullPage: full, path: path.join(shots, name + (process.env.LUCIE_DARK ? '-sombre' : '') + '.png')});}};
 
 test('the accounts load only when opened, then month, quarter and year say what the sheet says', async () => {
   assert.equal(google.asked.length, 1); assert.equal(await page.evaluate(() => performance.getEntriesByType('resource').some(r => /comptes/.test(r.name))), false);
   await open(); assert.equal(google.asked.length, 2); await shot('comptes');
-  assert.match(await panel('.money'), /Encaissé\s+152,50 €\s+115,00 € en novembre\s+Coût des articles vendus\s+− 15,00 €\s+Frais\s+− 4,50 €\s+Marge après frais\s+133,00 €\s+100,00 € en novembre\s+Achats de stock\s+6,00 €\s+Trésorerie\s+142,00 €/);
+  assert.match(await panel('.accounts-top'), /Encaissé en décembre\s+152,50 €\s+115,00 € en novembre\s+Marge après frais\s+133,00 €\s+100,00 € en novembre/);
+  assert.match(await panel('.money'), /Encaissé\s+152,50 €\s+Coût des articles vendus\s+− 15,00 €\s+Frais\s+− 4,50 €\s+Marge après frais\s+133,00 €\s+Achats de stock\s+6,00 €\s+Trésorerie\s+142,00 €/);
   await page.getByRole('button', {name: /^Novembre : 115,00 € encaissés/}).click(); assert.match(await panel('.money'), /Encaissé\s+115,00 €/); assert.match(await panel('.segments'), /Novembre/);
   await tap('Trimestre'); assert.match(await panel('.money'), /Encaissé\s+267,50 €/); await tap('Année'); assert.match(await panel('.money'), /Marge après frais\s+233,00 €/); assert.equal(await page.locator('.declare').count(), 0);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); if (shots) {await tap('Novembre'); await page.getByRole('button', {name: /^Décembre :/}).click(); await shot('comptes-entier', true);}
@@ -52,7 +55,7 @@ test('the accounts load only when opened, then month, quarter and year say what 
 
 test('the amount to declare: copied as it is, with the sales that are missing', async () => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], {origin: hosted.origin}); await open(); await tap('Trimestre');
-  assert.match(await panel('.declare'), /4e trimestre, en cours\s+267,50 €\s+1 vente pas encore encaissée n’y est pas \(10,00 €\)\.\s+Au plus tard le 31 janvier 2027/);
+  assert.match(await panel('.declare'), /Déclaration · 4e trimestre\s+267,50 €\s+4e trimestre, en cours\s+1 vente pas encore encaissée n’y est pas \(10,00 €\)\.\s+Au plus tard le 31 janvier 2027/);
   await tap('Copier le montant'); await page.waitForFunction(() => /Copié/.test(document.body.innerText)); assert.equal(await page.evaluate(() => navigator.clipboard.readText()), '267,50');
 });
 
@@ -76,6 +79,12 @@ test('what earns and what sleeps, down to the article', async () => {
 });
 
 test('without Google or with a tab renamed: the totals stay, the rest says why', async () => {
-  google.broken = 'oui'; await page.click('#homeMoney'); await page.waitForFunction(() => /Colonne introuvable dans Déclarations/.test(document.querySelector('.declare')?.innerText)); assert.match(await panel('.money'), /152,50 €/); assert.equal(google.asked.length, 2, 'Asked once, not in a loop');
-  google.broken = ''; await page.locator('#accountsPanel .home-sync').click(); await page.waitForSelector('.export .btn'); await page.evaluate(() => {sessionStorage.removeItem('lucieDriveSession');}); await page.context().setOffline(true); await tap('Année'); assert.match(await panel('.export'), /Mêmes totaux/); await page.context().setOffline(false);
+  google.broken = 'oui'; await page.click('#homeMoney'); await page.waitForFunction(() => /Colonne introuvable dans Déclarations/.test(document.querySelector('.declare')?.textContent)); assert.match(await page.innerText('.declare summary'), /À vérifier/, 'A problem shows on the closed line'); await unfold(); assert.match(await panel('.money'), /152,50 €/); assert.equal(google.asked.length, 2, 'Asked once, not in a loop');
+  google.broken = ''; await page.locator('#accountsPanel .home-sync').click(); await page.waitForSelector('.export .btn', {state: 'attached'}); await page.evaluate(() => {sessionStorage.removeItem('lucieDriveSession');}); await page.context().setOffline(true); await tap('Année'); assert.match(await panel('.export'), /Mêmes totaux/); await page.context().setOffline(false);
+});
+
+test('the month first, the rest folded, and what is opened stays open', async () => {
+  await page.click('#homeMoney'); await page.waitForSelector('.export .btn', {state: 'attached'}); assert.equal(await page.locator('#accountsPanel details[open]').count(), 0);
+  assert.match(clean(await page.innerText('.declare summary')), /267,50 €/); await page.click('.declare summary'); await tap('Trimestre'); assert.equal(await page.locator('#accountsPanel details[open]').count(), 1); assert.match(await panel('.declare'), /en cours/);
+  await page.click('.studio-nav [data-view=home]'); await page.click('#homeMoney'); assert.equal(await page.locator('#accountsPanel details[open]').count(), 0);
 });

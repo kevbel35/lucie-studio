@@ -26,6 +26,9 @@ export function createGestures({G,sheet,stock,euros,shortDate,nameOf,received,ch
     const wrong=ops.filter(o=>o.state==='conflit'||o.state==='refus'),waiting=ops.some(o=>o.state==='attente'),moving=waiting&&busy();
     barText.textContent=wrong.length?what+' : à vérifier':moving?what+' : envoi au tableau…':waiting?what+' : gardé ici, à synchroniser':what+(ops.length>1?' enregistré':' : enregistré')+(FEMININE.includes(one.kind)?'e':'')+(ops.length>1?'s':'');
     bar.className=wrong.length?'trouble':'';bar.replaceChildren(barText);
+    // What the sale brings, said at once.
+    const sold=ops.length===1&&one.kind==='vente'&&!wrong.length&&stock()?.rows.find(r=>r.n===one.n);
+    if(sold?.cost!==undefined&&typeof one.set?.sale==='number'){const gain=Math.round((one.set.sale-sold.cost)*100)/100;barText.append(node('strong','bar-gain',(gain<0?'Perte ':'Bénéfice ')+euros(Math.abs(gain))))}
     if(wrong.length)bar.append(button('Voir','small',()=>{hideBar();wrong[0].n?window.openStockArticle(wrong[0].n):studioNavigate('settings')}));
     else{
       if(waiting&&!moving&&!G.valid())bar.append(button('Reconnecter','small',()=>sync(true)));
@@ -54,7 +57,7 @@ export function createGestures({G,sheet,stock,euros,shortDate,nameOf,received,ch
   }
   function record(ops){
     try{queue.add(ops)}catch(error){toast(error.message,true);return false}
-    last=ops.map(o=>o.id);tell(last);noted(ops.flatMap(numbersOf),true);sync();return true;
+    last=ops.map(o=>o.id);tell(last);noted(ops.flatMap(numbersOf),true,ops[0].kind);sync();return true;
   }
   const make=(kind,r,values)=>gesture(kind,r,values,{sheet:sheet().id,name:nameOf(r)});
   // ---- Panels ----
@@ -240,8 +243,9 @@ export function createGestures({G,sheet,stock,euros,shortDate,nameOf,received,ch
     }
     return box;
   }
+  let allHistory=false;
   function drawHistory(box){
-    const id=sheet()?.id,waiting=queue.pending(id),past=queue.all().filter(o=>o.sheet===id&&o.state==='fait').slice(-15).reverse();box.hidden=!waiting.length&&!past.length;if(box.hidden)return;
+    const id=sheet()?.id,waiting=queue.pending(id),done=queue.all().filter(o=>o.sheet===id&&o.state==='fait').slice(-15).reverse(),past=allHistory?done:done.slice(0,3);box.hidden=!waiting.length&&!past.length;if(box.hidden)return;
     const list=node('ul','gesture-list');
     for(const o of [...waiting,...past]){
       const li=node('li'),text=node('span','home-text'),late=o.state!=='fait',when=new Date(o.at).toLocaleString('fr-FR',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
@@ -252,6 +256,7 @@ export function createGestures({G,sheet,stock,euros,shortDate,nameOf,received,ch
       list.append(li);
     }
     box.replaceChildren(node('h2','','Tes saisies'),list);
+    if(done.length>3)box.append(button(allHistory?'Voir moins':'Voir les '+done.length+' dernières','quiet small',()=>{allHistory=!allHistory;drawHistory(box)}));
   }
   window.addEventListener('online',()=>sync());
   // What the PC published: only what the sheet does not say yet.

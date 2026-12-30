@@ -190,3 +190,16 @@ test('the new screens fit a small phone', async () => {
   await page.setViewportSize({width: 320, height: 568}); const fits = async () => assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('button,input,h1,.article-nav,.price-field')].filter(e => e.offsetParent && !e.closest('.chips') && (e.getBoundingClientRect().right > innerWidth + .5 || e.getBoundingClientRect().left < -.5)).map(e => e.id || e.className)), []);
   await quick(); await page.keyboard.type('3'); await fits(); await tap('Changer'); await fits(); const save = await page.locator('#gestureSave').boundingBox(); assert.ok(save.y + save.height <= 568, 'The main button stays in sight'); await page.click('#gestureSave'); await page.click('[data-view=capture]'); await fits(); await page.click('[data-view=queue]'); await page.locator('.queueOpen').first().click(); await fits();
 });
+
+test('a noted sale is seen at once: its profit, its step filled, nothing blocked', async () => {
+  await open(3); await tap('Vendu'); await page.click('#gestureSave'); await bar('Vente du 3 : enregistrée'); assert.match(await page.innerText('.bar-gain'), /Bénéfice 9\u00a0€/); assert.equal(await page.locator('.steps .sold.done').count(), 1);
+  await page.locator('#gestureBar').getByRole('button', {name: 'Annuler'}).click(); await bar('Annulation du 3'); assert.equal(await page.locator('.bar-gain').count(), 0); assert.equal(await page.locator('.steps.flash').count(), 0);
+});
+
+test('settings: one Google line, rare tools folded, only the last notes shown', async () => {
+  for (const day of ['Hier', 'Aujourd’hui', 'Hier', 'Aujourd’hui']) {await open(3); await tap('Vendu'); await tap(day); await page.click('#gestureSave'); await bar('Vente du 3 : enregistrée'); await page.locator('#gestureBar').getByRole('button', {name: 'Annuler'}).click(); await bar('Annulation du 3 : enregistrée'); await tap('Retour à la liste');}
+  await page.click('.studio-nav [data-view=home]'); await page.click('#openSettings'); assert.equal(await page.getByRole('button', {name: /Google/}).count(), 1); assert.equal(await page.locator('#oauthClient').isVisible(), false); assert.equal(await page.locator('#advancedPhotos').isVisible(), false);
+  assert.equal(await page.locator('#gestureLog li').count(), 3); await page.getByRole('button', {name: /^Voir les \d+ dernières/}).click(); assert.ok(await page.locator('#gestureLog li').count() > 3);
+  await page.click('#settingsGoogle > summary'); assert.equal(await page.locator('#driveDisconnect').isVisible(), true); assert.equal(await page.locator('#oauthClient').isVisible(), true);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+});

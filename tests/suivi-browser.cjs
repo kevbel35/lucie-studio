@@ -156,7 +156,9 @@ test('from 320 to 430 px nothing leaves its frame, and six whole articles fit on
     await page.click('[data-view=home]'); assert.deepEqual(await out(), [], 'home ' + width);
     await page.click('[data-view=queue]'); await chip(page, 'Tous'); assert.deepEqual(await out(), [], 'articles ' + width);
     await page.locator('.queueOpen').first().click(); assert.deepEqual(await out(), [], 'article ' + width);
-    await page.click('[data-view=home]'); await page.click('#homeMoney'); await page.waitForSelector('.sleep .rank'); assert.deepEqual(await out(), [], 'accounts ' + width);
+    await page.click('[data-view=home]'); await page.click('#homeMoney'); await page.waitForSelector('.sleep .rank', {state: 'attached'}); assert.deepEqual(await out(), [], 'accounts ' + width);
+    await page.evaluate(() => document.querySelectorAll('#accountsPanel details:not([open]) > summary').forEach(x => x.click())); await page.waitForSelector('.sleep .rank'); assert.deepEqual(await out(), [], 'accounts opened ' + width);
+    await page.click('[data-view=home]'); await page.click('#openSettings'); await page.evaluate(() => document.querySelectorAll('#settingsPanel details').forEach(x => {x.open = true;})); assert.deepEqual(await out(), [], 'settings ' + width);
   }
   google.rows = Array.from({length: 20}, (_, i) => article(i + 1, 'ligne', {'Article / lot': 'manteau long en laine noire doublé'})); await page.evaluate(() => lucieStock.refresh());
   await page.setViewportSize({width: 390, height: 844}); await page.click('[data-view=queue]');

@@ -14,7 +14,7 @@ let sheet=read(KEYS.sheet),base=sheet?read(KEYS.stock):null,stock=null,version=0
 if(!Array.isArray(base?.rows))base=null;
 G.readRanges=(id,ranges=RANGES)=>G.readSheet(encodeURIComponent(id)+'/values:batchGet?'+new URLSearchParams([...ranges.map(r=>['ranges',r]),['valueRenderOption','UNFORMATTED_VALUE'],['dateTimeRenderOption','SERIAL_NUMBER']]));
 const reperes=createReperes({G,changed:()=>{delete thumbs.dataset.sign;show(false)}});
-const gestures=createGestures({G,reperes,sheet:()=>sheet,stock:()=>stock,euros,shortDate,nameOf,read,write,photograph:n=>photograph(n),viewRepere:x=>viewRepere(x),picture:r=>picture(r),noted:(numbers,on)=>{if(opened&&numbers.includes(opened.n)){opened.done=on;drawArticle()}},changed:()=>{stock=gestures.apply(base);show()},received:(ranges,id)=>{if(id===sheet?.id)keep(ranges)}});
+const gestures=createGestures({G,reperes,sheet:()=>sheet,stock:()=>stock,euros,shortDate,nameOf,read,write,photograph:n=>photograph(n),viewRepere:x=>viewRepere(x),picture:r=>picture(r),noted:(numbers,on,kind)=>{if(opened&&numbers.includes(opened.n)){opened.done=on;opened.flash=on&&kind==='vente'?performance.now():0;drawArticle()}},changed:()=>{stock=gestures.apply(base);show()},received:(ranges,id)=>{if(id===sheet?.id)keep(ranges)}});
 stock=gestures.apply(base);
 // « base » is what the sheet said, « stock » adds what still waits on this phone.
 function keep(ranges){
@@ -175,9 +175,9 @@ window.openStockArticle=n=>{const r=stock?.rows.find(x=>x.n===n);if(r)openArticl
 function openArticle(r,origin='queue',rows=null){backTo=window.scrollY;from=origin;opened={row:r.row,n:r.n,rows:rows?.length>1?rows.map(({row,n})=>({row,n})):null,at:rows?rows.indexOf(r):0};drawArticle();studioNavigate('article')}
 const rowOfList=x=>stock?.rows.find(r=>r.n===x.n&&r.row===x.row)||stock?.rows.find(r=>r.n===x.n);
 function neighbour(d){for(let at=opened.at+d;opened.rows?.[at];at+=d)if(rowOfList(opened.rows[at]))return at;return -1}
-function stepArticle(d){const at=neighbour(d);if(at<0)return;opened={...opened,...opened.rows[at],at,done:false,moved:true};drawArticle();window.scrollTo(0,0)}
+function stepArticle(d){const at=neighbour(d);if(at<0)return;opened={...opened,...opened.rows[at],at,done:false,flash:0,moved:true};drawArticle();window.scrollTo(0,0)}
 // An accepted offer: the record of the article, with the sale ready at the price of the offer.
-window.stockOffer=n=>{const r=stock?.rows.find(x=>x.n===Number(n));return r?{open:()=>openArticle(r,'offers'),sold:['encaisser','encaisse','retour'].includes(r.state),sell:gestures.sellable(r)?price=>{openArticle(r,'offers');gestures.sell(r,price)}:null}:null};
+window.stockOffer=n=>{const r=stock?.rows.find(x=>x.n===Number(n));return r?{picture:()=>picture(r),open:()=>openArticle(r,'offers'),sold:['encaisser','encaisse','retour'].includes(r.state),sell:gestures.sellable(r)?price=>{openArticle(r,'offers');gestures.sell(r,price)}:null}:null};
 function closeArticle(){
   const last=opened;opened=null;studioNavigate(from);window.scrollTo(0,backTo);
   // After several articles, the list comes back on the last one seen, when it is still there.
@@ -200,8 +200,10 @@ function drawArticle(){
   // Back in stock, or withdrawn: the first listing date stays in the sheet, but the article is no longer online.
   const listed=!!(r.vinted||r.ebay||r.sold);
   const steps=node('ol','steps');
+  // A sale just noted fills its step. A redraw during the movement goes on from where it was.
+  const since=opened.flash?performance.now()-opened.flash:1e3;if(since<280){steps.classList.add('flash');steps.style.setProperty('--since',-Math.round(since)+'ms')}
   for(const [label,day,done] of [['Acheté',r.bought,true],['En ligne',listed&&r.online,listed&&(!!r.online||!!r.vinted||!!r.ebay)],['Vendu',r.soldAt,!!r.soldAt||r.sale!==undefined],['Encaissé',r.paidAt,!!r.paidAt]]){
-    const li=node('li',done?'done':''),dot=node('span','step-dot');if(done)dot.append(UI.icon('check',15));li.append(dot,node('strong','',label),node('small','',day?shortDate(day):''));li.setAttribute('aria-label',label+' : '+(done?day?shortDate(day):'fait':'pas encore'));steps.append(li);
+    const li=node('li',done?'done':''),dot=node('span','step-dot');if(done)dot.append(UI.icon('check',15));li.append(dot,node('strong','',label),node('small','',day?shortDate(day):''));if(label==='Vendu')li.classList.add('sold');li.setAttribute('aria-label',label+' : '+(done?day?shortDate(day):'fait':'pas encore'));steps.append(li);
   }
   // What must be looked at comes before the details of the purchase.
   const facts=node('dl','facts'),alerts=node('dl','facts alerts'),profit=profitOf(r),fact=(label,value,kind,box=facts)=>{if(value!==undefined&&value!==null&&value!=='')box.append(pair(label,value,kind))};
