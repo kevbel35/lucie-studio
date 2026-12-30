@@ -1,13 +1,17 @@
 // The panels that note a sale, a payment, a listing or a price, and what waits to be written.
 import {STATES,COLUMNS,amount,cellValue,dateOfDay,dayOf,isTick} from './suivi-data.mjs';
-import {KINDS,gesture,numbersOf,overlay,createQueue} from './suivi-ecriture.mjs';
+import {KINDS,gesture,numbersOf,overlay,emptied,createQueue} from './suivi-ecriture.mjs';
 import {createDossiers} from './suivi-dossiers.mjs';
 const UI=LucieUI,node=UI.node,KEY='lucieGestes',PLATFORM={vinted:'Vinted',ebay:'eBay'};
 export const priceOf=text=>{const v=amount(text);return v!==null&&v>0&&v<1e5&&Math.abs(v*100-Math.round(v*100))<1e-6?v:null};
 export function createGestures({G,sheet,stock,euros,shortDate,nameOf,received,changed,noted,picture,read,write,photograph,reperes,viewRepere}){
   const queue=createQueue({
     load:()=>read(KEY),save:list=>write(KEY,list),received,changed,
-    readSheet:async(id,ranges)=>(await G.readRanges(id,ranges)).valueRanges,writeSheet:(id,data)=>G.writeSheet(id,data)
+    readSheet:async(id,ranges)=>(await G.readRanges(id,ranges)).valueRanges,writeSheet:async(id,data)=>{
+      await G.writeSheet(id,data);const ranges=emptied(data);
+      // The values are already right at this point: a clearing that fails twice never refuses what was saved.
+      if(ranges.length)await G.clearSheet(id,ranges).catch(()=>G.clearSheet(id,ranges)).catch(()=>{});
+    }
   });
   const button=(text,kind,run,icon)=>{const b=node('button','btn '+kind);b.type='button';if(icon)b.append(UI.icon(icon));b.append(node('span','',text));b.onclick=run;return b};
   // ---- The bar that says what happened, with « Annuler » ----
@@ -175,7 +179,7 @@ export function createGestures({G,sheet,stock,euros,shortDate,nameOf,received,ch
     for(const where of used?['vinted','ebay']:['vinted']){
       const line=node('label','switch'),text=node('span','home-text'),tick=node('input'),on=!!r[where],day=r[dated[where]],known=typeof day==='number';
       tick.type='checkbox';tick.setAttribute('role','switch');tick.checked=on;tick.dataset.online=where;
-      text.append(node('strong','','En ligne sur '+PLATFORM[where]),node('small','',on?known?'Publié le '+shortDate(day)+(today>day?', il y a '+(today-day)+' jour'+(today-day>1?'s':''):''):'Date de publication absente':known?'Dernière publication le '+shortDate(day)+'. Recoche après avoir republié.':'Pas encore publié'));
+      text.append(node('strong','','En ligne sur '+PLATFORM[where]),node('small','',on?known?'Publié le '+shortDate(day)+(today>day?', il y a '+(today-day)+' jour'+(today-day>1?'s':''):''):'Date de publication absente':known?'Dernière publication le '+shortDate(day)+'. Recoche après avoir republié.':r.first&&!r.vinted&&!r.ebay?'Plus en ligne. Coche après avoir republié.':'Pas encore publié'));
       tick.onchange=()=>{const wanted=tick.checked;tick.checked=on;setOnline(r,where,wanted)};line.append(text,tick);card.append(line);
     }
     return card;

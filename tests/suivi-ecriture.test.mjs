@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {parseStock, dayOf, locate} from '../studio/suivi-data.mjs';
-import {WRITABLE, SALES, gesture, examine, cells, letters, overlay, createQueue} from '../studio/suivi-ecriture.mjs';
+import {emptied, WRITABLE, SALES, gesture, examine, cells, letters, overlay, createQueue} from '../studio/suivi-ecriture.mjs';
 import fixture from './helpers/suivi-fixture.cjs';
 const {HEADER, article, answer, fakeSheet} = fixture, today = dayOf();
 const all = sheet => structuredClone(answer(sheet.lines.slice(1)).valueRanges).map((r, i) => i ? r : {values: structuredClone(sheet.lines)});
@@ -120,4 +120,9 @@ test('unticked then ticked again: a new publication today, the first date kept, 
   // Republished without unticking first, and both boxes in a row without network: only the last state counts.
   p.note('retrait', 1, {where: ['vinted']});
   p.note('republication', 1, {where: 'vinted', day: today}); await p.queue.flush('s'); assert.deepEqual([p.row(1).state, p.row(1).onVinted], ['ligne', today]);
+});
+
+test('cells written empty are named one by one, filled ones never', () => {
+  assert.deepEqual(emptied([{range: "'Ventes'!T9", values: [[false]]}, {range: "'Ventes'!AA9", values: [['']]}, {range: "'Historique transactions'!A8:H8", values: [[145, 'jean', 17, 46000, '', '', '', 'note']]}, {range: "'Ventes'!I9", values: [[0]]}]),
+    ["'Ventes'!AA9", "'Historique transactions'!E8", "'Historique transactions'!F8", "'Historique transactions'!G8"]);
 });
