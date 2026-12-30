@@ -50,11 +50,13 @@ function fakeSheet(rows) {
     if (['En ligne', 'Net reçu (€)', 'Bénéfice (€)', 'Statut', 'Contrôle'].includes(HEADER[c - 1])) throw Error('Formula overwritten: ' + range);
     lines[row - 8][c - 1] = values[0][0];
   } sheet.compute();};
-  // Like Google in cells without a format: a text written empty stays there, unseen, until it is cleared.
-  sheet.ghosts = new Set(); const write = sheet.write;
-  const cells = ({range, values}) => {const [, tab, from, row] = /^'(.+)'!([A-Z]+)(\d+)/.exec(range); return values[0].map((v, i) => [tab + ' ' + (place(from) + i) + ' ' + row, v]);};
-  sheet.write = data => {write(data); for (const [key, v] of data.flatMap(cells)) sheet.ghosts[v === '' ? 'add' : 'delete'](key);};
-  sheet.clear = ranges => {for (const [key] of ranges.flatMap(range => cells({range, values: [['']]}))) sheet.ghosts.delete(key);};
+  // What the phone really sends: cells by the number of their tab. A text written empty is refused here, because Google would lose the format of the cell.
+  const names = ['Ventes', ...Object.keys(tabs)], letters = i => {let s = ''; for (i++; i > 0; i = Math.floor((i - 1) / 26)) s = String.fromCharCode(65 + (i - 1) % 26) + s; return s;};
+  sheet.properties = () => ({sheets: names.map((title, i) => ({properties: {title, sheetId: 100 + i}}))});
+  sheet.update = requests => sheet.write(requests.map(({updateCells: {start, rows, fields}}) => {
+    const v = rows[0].values[0].userEnteredValue || {stringValue: null}, [kind, value] = Object.entries(v)[0]; if (fields !== 'userEnteredValue' || rows.length !== 1 || rows[0].values.length !== 1 || value === '' || value !== null && typeof value + 'Value' !== kind.replace('bool', 'boolean')) throw Error('Unexpected cell: ' + JSON.stringify(rows));
+    return {range: `'${names[start.sheetId - 100]}'!${letters(start.columnIndex)}${start.rowIndex + 1}`, values: [[value ?? '']]};
+  }));
   sheet.compute(); return sheet;
 }
 // « Bilan mensuel » and « Déclarations trimestrielles » of an invented sheet, added up here without the code of the app.

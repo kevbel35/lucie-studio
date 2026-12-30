@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {parseStock, dayOf, locate} from '../studio/suivi-data.mjs';
-import {emptied, WRITABLE, SALES, gesture, examine, cells, letters, overlay, createQueue} from '../studio/suivi-ecriture.mjs';
+import {cellRequests, WRITABLE, SALES, gesture, examine, cells, letters, overlay, createQueue} from '../studio/suivi-ecriture.mjs';
 import fixture from './helpers/suivi-fixture.cjs';
 const {HEADER, article, answer, fakeSheet} = fixture, today = dayOf();
 const all = sheet => structuredClone(answer(sheet.lines.slice(1)).valueRanges).map((r, i) => i ? r : {values: structuredClone(sheet.lines)});
@@ -122,7 +122,8 @@ test('unticked then ticked again: a new publication today, the first date kept, 
   p.note('republication', 1, {where: 'vinted', day: today}); await p.queue.flush('s'); assert.deepEqual([p.row(1).state, p.row(1).onVinted], ['ligne', today]);
 });
 
-test('cells written empty are named one by one, filled ones never', () => {
-  assert.deepEqual(emptied([{range: "'Ventes'!T9", values: [[false]]}, {range: "'Ventes'!AA9", values: [['']]}, {range: "'Historique transactions'!A8:H8", values: [[145, 'jean', 17, 46000, '', '', '', 'note']]}, {range: "'Ventes'!I9", values: [[0]]}]),
-    ["'Ventes'!AA9", "'Historique transactions'!E8", "'Historique transactions'!F8", "'Historique transactions'!G8"]);
+test('an emptied cell is sent without a value, never as an empty text', () => {
+  const sent = cellRequests([{range: "'Ventes'!T9", values: [[false]]}, {range: "'Ventes'!AA9", values: [['']]}, {range: "'Dépenses'!A8:D8", values: [[46000, '', null, '32x32']]}], {Ventes: 7, 'Dépenses': 0}).map(r => r.updateCells);
+  assert.deepEqual(sent.map(c => [c.start.sheetId, c.start.rowIndex, c.start.columnIndex, c.rows[0].values[0]]), [[7, 8, 19, {userEnteredValue: {boolValue: false}}], [7, 8, 26, {}], [0, 7, 0, {userEnteredValue: {numberValue: 46000}}], [0, 7, 1, {}], [0, 7, 3, {userEnteredValue: {stringValue: '32x32'}}]]);
+  assert.ok(sent.every(c => c.fields === 'userEnteredValue')); assert.throws(() => cellRequests([{range: "'Absent'!A1", values: [[1]]}], {Ventes: 7}), /Onglet introuvable/);
 });

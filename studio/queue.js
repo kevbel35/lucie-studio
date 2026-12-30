@@ -468,7 +468,7 @@ async function sheetCall(path,body){
   throw Error(r.status===429?'Google demande de patienter une minute avant de relire le tableau.':'Google n’a pas pu lire le tableau (erreur '+r.status+').');
 }
 window.lucieGoogle={valid:sessionValid,known:()=>!!account,expires:()=>expires,connect:()=>connect(),drive:(path,opts)=>api(path,opts),readSheet:path=>sheetCall(path),
-  writeSheet:(id,data)=>sheetCall(encodeURIComponent(id)+'/values:batchUpdate',{valueInputOption:'RAW',data}),clearSheet:(id,ranges)=>sheetCall(encodeURIComponent(id)+'/values:batchClear',{ranges}),project:()=>cfg().client.split('-')[0],folder:()=>folderName,
+  writeSheet:(id,requests)=>sheetCall(encodeURIComponent(id)+':batchUpdate',{requests}),project:()=>cfg().client.split('-')[0],folder:()=>folderName,
   pickSheet:chosen=>openPicker('Ton tableau de suivi',P=>new P.DocsView(P.ViewId.SPREADSHEETS).setIncludeFolders(false).setQuery('Suivi Achat-revente'),chosen)};
 // ---- Drive requests -------------------------------------------------------
 const FILE_FIELDS='id,name,mimeType,size,parents,trashed,appProperties,sha256Checksum';
