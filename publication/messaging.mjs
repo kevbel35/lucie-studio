@@ -1,6 +1,6 @@
 // Offres aux favoris : préparation et validation. L’envoi est dans delivery.mjs.
 import {articleGate,favouriteOffer} from './negotiation.mjs';
-import {euros} from './today.mjs';
+import {euros,serialOf} from './today.mjs';
 import {lapsed} from './send-log.mjs';
 import {messageText} from './offer-messages.mjs';
 import {publicOffer,readOrder,validID,newID,PUBLISHED_LIFE} from './relay.mjs';
@@ -25,9 +25,34 @@ export async function itemsToPrice({favourites,links,log,now=Date.now()},setting
  return [...new Set(favourites.filter(f=>links[f.item]&&now-f.at<=settings.maxDays*DAY&&now-f.at>=settings.waitMinutes*MINUTE&&!done.some(e=>e.buyer===f.buyer&&e.number===links[f.item])).map(f=>f.item))];
 }
 // L’offre se calcule sur le prix affiché par Vinted ; le tableau ne donne que le coût d’achat et la disponibilité.
-function pricedOffer(row,shown){
+export function pricedOffer(row,shown){
  const offer=favouriteOffer({...row,price:shown});if(offer.action!=='propose')return offer;
  return {...offer,fields:{shown,sheetPrice:row.price,onVinted:true,price:offer.price,profit:offer.profit,text:offerText(offer.price)}};
+}
+
+// Une offre peut attendre longtemps : celle d’un article vendu ou d’une annonce remplacée est retirée, avec sa raison.
+// Republier crée une nouvelle annonce, au numéro Vinted plus grand : reliée au même article, elle remplace l’ancienne.
+export async function retireOffers({rows,sheetAt,links,log,now=Date.now()}){
+ await log.renew(now);const fresh=now-sheetAt<=36e5,sold=new Set(fresh?rows.filter(r=>r.sold).map(r=>r.number):[]),newest={};let retired=0;
+ for(const [item,number] of Object.entries(links))if(/^\d+$/.test(item)&&!(newest[number]>=BigInt(item)))newest[number]=BigInt(item);
+ for(const e of await log.list()){
+  if(e.kind!=='favori'||!['prepared','approved'].includes(e.state)||expired(e,now))continue;
+  const why=sold.has(e.number)?'Article vendu.':/^\d+$/.test(e.item)&&newest[e.number]>BigInt(e.item)?'Annonce republiée depuis ce favori : offre impossible.':'';
+  if(why&&(await log.revise(e.key,null,now,why)).ok)retired++;
+ }
+ return retired;
+}
+// Avant d’envoyer une offre qui a attendu, l’annonce est relue. `shown` : prix lu, ou null si l’annonce n’a pas pu être lue.
+export const STALE=36e5;
+export async function recheckOffer({entry,row,shown,log,now=Date.now()}){
+ if(shown===entry.shown)return '';
+ if(!shown){
+  // Une date de publication postérieure au favori confirme que l’annonce a été remplacée.
+  if(row?.online&&entry.favAt&&row.online>serialOf(new Date(entry.favAt))){await log.revise(entry.key,null,now,'Annonce republiée depuis ce favori : offre impossible.');return 'Annonce republiée depuis ce favori : offre impossible.';}
+  return 'Annonce introuvable sur Vinted : supprimée, republiée, ou page trop lente.';
+ }
+ const {fields,reason}=pricedOffer(row,shown),note=fields?`Prix changé sur Vinted (${euros(shown)}) : offre recalculée, à valider à nouveau.`:reason;
+ await log.revise(entry.key,fields??null,now,note);return note;
 }
 
 // `links` : numéro d’annonce Vinted → numéro d’article, confirmé par Kevin. `prices` : numéro d’annonce → prix lu sur Vinted.
@@ -90,7 +115,7 @@ export async function syncRelay({relay,log,message=DEFAULT_MESSAGE,now=Date.now(
   await relay.remove('ordres/'+id);
  }
  for(const [id,r] of Object.entries(results))if(validID(id)&&!(now-r?.at<(r?.state==='publie'?PUBLISHED_LIFE:DAY)))await relay.remove('resultats/'+id);
- const offers=(await mine()).filter(e=>now-(e.finishedAt??e.createdAt)<SHOWN);
+ const offers=(await mine()).filter(e=>['prepared','approved'].includes(e.state)&&!expired(e,now)||now-(e.finishedAt??e.createdAt)<SHOWN);
  const publish=full=>relay.write('offres',Object.fromEntries(offers.map(e=>[e.ref,publicOffer({...enrich(e),state:expired(e,now)?'expired':e.state},{name:e.name,price:e.shown},full)])));
  // D’anciennes règles refusent les détails : les offres partent quand même, sans eux.
  if(details)try{await publish(true);}catch(e){if(!/refusé/.test(e.message))throw e;details=false;}

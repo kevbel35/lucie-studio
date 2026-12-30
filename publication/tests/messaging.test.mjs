@@ -1,7 +1,7 @@
 import test from 'node:test';
 import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
-import {itemsToPrice,prepareFavourites,suggestNumbers,syncRelay,offerText} from '../messaging.mjs';
+import {itemsToPrice,prepareFavourites,recheckOffer,retireOffers,suggestNumbers,syncRelay,offerText} from '../messaging.mjs';
 import {createSendLog,LOG_DEFAULTS} from '../send-log.mjs';
 import {SEND_HOURS,sendingNow} from '../offer-messages.mjs';
 import {pairingCode,readPairing} from '../relay-client.mjs';
@@ -55,6 +55,22 @@ test('prix : seules les annonces reliées, récentes et pas encore traitées son
  assert.deepEqual(await ask([fav('a','1'),fav('b','1'),fav('c','9'),fav('d','2',.2),fav('e','3',99)]),['1']);
  await prepare(log,[fav('a','1')]);assert.deepEqual(await ask([fav('a','1')]),['1']);await log.cancel((await log.list())[0].key,NOW);assert.deepEqual(await ask([fav('a','1')]),[]);
 });
+test('attente : une offre reste trente jours, retirée si l’article est vendu ou l’annonce republiée',async()=>{
+ const log=memoryLog(),later=NOW+20*24*H,rows=[row('69'),row('70')],links={1:'69',2:'70'};await prepare(log,[fav('a','1'),fav('b','2')]);const go=(extra={})=>retireOffers({rows,sheetAt:later,links,log,now:later,...extra}),states=async()=>(await log.list()).map(e=>e.state);
+ assert.equal(await go(),0);assert.equal(await go({rows:[row('69',{sold:true})],sheetAt:NOW}),0,'suivi trop ancien : rien n’est retiré');assert.deepEqual(await states(),['prepared','prepared']);
+ assert.equal(await go({links:{...links,30:'69'}}),1);assert.equal(await go({rows:[row('70',{sold:true})]}),1);const list=await log.list();assert.deepEqual(list.map(e=>e.state),['expired','expired']);assert.match(list[0].note,/republiée/);assert.match(list[1].note,/vendu/);
+ const relay=fakeRelay({});await syncRelay({relay,log,now:later});assert.deepEqual(Object.values(relay.tree.offres).map(o=>[o.state,/republiée|vendu/.test(o.note)]),[['expired',true],['expired',true]]);
+ // L’offre sur la nouvelle annonce n’est pas retirée.
+ const next=memoryLog();await prepare(next,[fav('a','30')],{links:{1:'69',30:'69'},prices:{30:40}});assert.equal(await retireOffers({rows,sheetAt:NOW,links:{1:'69',30:'69'},log:next,now:NOW}),0);
+});
+test('attente : avant l’envoi, prix changé ou annonce disparue',async()=>{
+ const day=Math.floor(Date.UTC(2026,11,22)/864e5)+25569,start=async()=>{const log=memoryLog();await prepare(log,[fav('a','1')]);const [e]=await log.list();await log.approve(e.key,{price:36,text:e.text,by:'kevin'},NOW);const go=async(shown,extra={})=>[await recheckOffer({entry:(await log.list())[0],row:row('69',extra),shown,log,now:NOW}),(await log.list())[0]];return go;};
+ assert.deepEqual((await (await start())(40)).map(x=>x.state??x),['','approved']);
+ let [why,e]=await (await start())(30);assert.match(why,/recalculée/);assert.deepEqual([e.state,e.shown,e.price,e.approvedAt],['prepared',30,27,undefined]);assert.equal(e.note,why);
+ [why,e]=await (await start())(16);assert.match(why,/minimum/);assert.equal(e.state,'expired');
+ [why,e]=await (await start())(null,{online:day});assert.match(why,/introuvable/);assert.equal(e.state,'approved');
+ [why,e]=await (await start())(null,{online:day+1});assert.match(why,/republiée/);assert.equal(e.state,'expired');
+});
 test('correspondance : les plus ressemblants d’abord, jamais un article vendu',()=>{
  const s=suggestNumbers('Parka Schott bleue taille L',[row('1',{name:'Levis — jean'}),row('2'),row('3',{sold:true}),row('4',{reason:'vendu'})]);assert.deepEqual(s.map(x=>x.number),['2','1']);
 });
@@ -66,7 +82,7 @@ test('liaison : l’accord de l’iPhone passe une seule fois, sans identifiant 
  assert.deepEqual(relay.tree.ordres,{});assert.equal(relay.tree.resultats[ID(1)].state,'ok');assert.match(relay.tree.resultats[ID(2)].reason,/prix a changé/);assert.match(relay.tree.resultats[ID(3)].reason,/pas encore/);assert.equal(relay.tree.offres[ref].state,'approved');
  // PC coupé avant d’avoir répondu : le même ordre relu reste accepté.
  relay.tree.ordres={[ID(1)]:replay};delete relay.tree.resultats[ID(1)];await syncRelay({relay,log,now:NOW+2000});assert.equal(relay.tree.resultats[ID(1)].state,'ok');
- await syncRelay({relay,log,now:NOW+25*H});assert.deepEqual(relay.tree.resultats,{});assert.deepEqual(relay.tree.offres,{});
+ await syncRelay({relay,log,now:NOW+25*H});assert.deepEqual(relay.tree.resultats,{});assert.equal(Object.keys(relay.tree.offres).length,2);await syncRelay({relay,log,now:NOW+31*24*H});assert.deepEqual(relay.tree.offres,{});
 });
 test('liaison : « Tout arrêter » passe avant les accords, un ordre ancien est refusé',async()=>{
  const log=memoryLog();await prepare(log,[fav('a','1')]);const relay=fakeRelay({});await syncRelay({relay,log,now:NOW});const [ref]=Object.keys(relay.tree.offres);
