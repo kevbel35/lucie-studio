@@ -1,6 +1,7 @@
 // The tracking sheet on the phone. The last copy opens at once, then it is read again when Google allows it.
 import {RANGES,STATES,LISTS,SORTS,plain,parseStock,monthTotals,monthName,since,age,dateOfDay,dayOf,shownPrice,profitOf,incomplete,counts,pick,tasks,quarterDue,quarterName} from './suivi-data.mjs';
 import {createGestures} from './suivi-gestes.mjs';
+import {createReperes} from './reperes.mjs';
 const $=id=>document.getElementById(id),UI=LucieUI,G=window.lucieGoogle,node=UI.node;
 const KEYS={sheet:'lucieSheet',stock:'lucieStock',sort:'lucieStockSort',filter:'lucieFiltre',accounts:'lucieComptes'},REMIND='lucieRappel',FRESH=3e5,FIRST=10,STEP=40;
 const read=key=>{try{return JSON.parse(localStorage.getItem(key))}catch{return null}},write=(key,value)=>{try{if(value==null)localStorage.removeItem(key);else localStorage.setItem(key,JSON.stringify(value));return true}catch{return false}};
@@ -12,7 +13,8 @@ const nameOf=r=>{const s=[r.brand,r.name].filter(Boolean).join(' · ');return s[
 let sheet=read(KEYS.sheet),base=sheet?read(KEYS.stock):null,stock=null,version=0,reading=false,problem=null,pc={paired:false,pc:'Pas relié'};
 if(!Array.isArray(base?.rows))base=null;
 G.readRanges=(id,ranges=RANGES)=>G.readSheet(encodeURIComponent(id)+'/values:batchGet?'+new URLSearchParams([...ranges.map(r=>['ranges',r]),['valueRenderOption','UNFORMATTED_VALUE'],['dateTimeRenderOption','SERIAL_NUMBER']]));
-const gestures=createGestures({G,sheet:()=>sheet,stock:()=>stock,euros,shortDate,nameOf,read,write,photograph:n=>photograph(n),picture:r=>picture(r),noted:(numbers,on)=>{if(opened&&numbers.includes(opened.n)){opened.done=on;drawArticle()}},changed:()=>{stock=gestures.apply(base);show()},received:(ranges,id)=>{if(id===sheet?.id)keep(ranges)}});
+const reperes=createReperes({G,changed:()=>{delete thumbs.dataset.sign;show(false)}});
+const gestures=createGestures({G,reperes,sheet:()=>sheet,stock:()=>stock,euros,shortDate,nameOf,read,write,photograph:n=>photograph(n),viewRepere:x=>viewRepere(x),picture:r=>picture(r),noted:(numbers,on)=>{if(opened&&numbers.includes(opened.n)){opened.done=on;drawArticle()}},changed:()=>{stock=gestures.apply(base);show()},received:(ranges,id)=>{if(id===sheet?.id)keep(ranges)}});
 stock=gestures.apply(base);
 // « base » is what the sheet said, « stock » adds what still waits on this phone.
 function keep(ranges){
@@ -35,7 +37,7 @@ async function refresh(){
 async function reload(){
   try{if(!G.valid())await G.connect();await gestures.sync();await refresh();if(problem)toast(problem.message,true)}catch(error){toast(error.message,true)}
 }
-function refreshIfOld(){if(G.valid()&&gestures.pending().some(o=>o.state==='attente'))gestures.sync();else if(sheet&&G.valid()&&document.visibilityState==='visible'&&Date.now()-(base?.at||0)>FRESH)refresh()}
+function refreshIfOld(){reperes.sync();if(G.valid()&&gestures.pending().some(o=>o.state==='attente'))gestures.sync();else if(sheet&&G.valid()&&document.visibilityState==='visible'&&Date.now()-(base?.at||0)>FRESH)refresh()}
 async function choose(){
   try{await G.pickSheet(file=>{
     if(file.id!==sheet?.id&&gestures.pending().length){toast('Termine d’abord les saisies en attente du tableau actuel.',true);return}
@@ -61,19 +63,36 @@ const SHAPES={
   autre:'<path d="M50 20l28 13v33L50 80 22 66V33z" fill="currentColor"/><path d="M22 33l28 14 28-14M50 47v33" fill="none" stroke="var(--shot)" stroke-width="3"/>'
 };
 const kinds=new Map(),kindOf=cat=>{let k=kinds.get(cat);if(!k){k=plain(cat);kinds.set(cat,k=Object.hasOwn(SHAPES,k)?k:'autre')}return k};
-function picture(r){
+function picture(r,big=false){
   const box=node('div','stock-shot'),kind=kindOf(r.cat);box.dataset.cat=kind;
   // Fixed drawings above, never built from the content of the sheet.
   box.innerHTML='<svg viewBox="0 0 100 100" aria-hidden="true">'+SHAPES[kind]+'</svg>';box.append(node('span','',r.cat||'Sans photo'));
-  cover(r.n).then(url=>{if(!url)return;const im=document.createElement('img');im.alt='';im.decoding='async';im.src=url;box.classList.add('photo-in');box.style.setProperty('--photo','url('+url+')');box.replaceChildren(im)});
+  cover(r.n,big).then(found=>{
+    if(!found){if(big&&!r.twice){const b=node('button','btn small repere-add');b.type='button';b.append(UI.icon('cam',18),node('span','','Photo repère'));b.onclick=()=>shootFor(r.n);box.append(b)}return}
+    const {url,repere}=found,im=document.createElement('img');im.alt='';im.decoding='async';im.src=url;box.classList.add('photo-in');box.style.setProperty('--photo','url('+url+')');box.replaceChildren(im);
+    if(big&&repere){const b=node('button','repere-open');b.type='button';b.setAttribute('aria-label','Voir la photo repère en grand');b.append(node('span','tile-label','Photo repère'));b.onclick=()=>viewRepere({title:'Photo repère du '+r.n,id:repere,again:()=>shootFor(r.n),remove:()=>reperes.remove(r.n)});box.append(b)}
+  });
   return box;
 }
 // An address found once is kept; a missing photo is looked for again, because it may be taken today.
-async function cover(n){
-  if(covers.has(n))return covers.get(n);
-  const blob=await window.articleThumb(n).catch(()=>null);
-  if(blob&&!covers.has(n))covers.set(n,URL.createObjectURL(blob));
-  return covers.get(n)||null;
+// A photo of the listing always comes before the small one taken with the purchase.
+async function cover(n,big){
+  if(!covers.has(n)){
+    const blob=await window.articleThumb(n).catch(()=>null);
+    if(blob&&!covers.has(n))covers.set(n,URL.createObjectURL(blob));
+  }
+  if(covers.has(n))return {url:covers.get(n)};
+  const repere=await reperes.find(n),url=await reperes.urlOf(repere,big);
+  return url?{url,repere}:null;
+}
+const shootFor=n=>reperes.shoot(file=>reperes.assign(reperes.add(file),n));
+// Large enough to read a label, with what can be done about it.
+let viewBox=null;
+function viewRepere({title,id,again,remove}){
+  if(!viewBox){viewBox=node('dialog','sheet repere-view');viewBox.id='repereView';UI.installSheet(viewBox);document.body.append(viewBox)}
+  const im=document.createElement('img'),row=node('div','row'),act=(text,kind,icon,run)=>{const b=node('button','btn '+kind);b.type='button';b.append(UI.icon(icon),node('span','',text));if(run)b.onclick=run;return b};
+  im.alt=title;reperes.urlOf(id,true).then(url=>{if(url)im.src=url});row.append(act('Supprimer','danger','trash',remove),act('Reprendre','soft','cam',again));
+  viewBox.setAttribute('aria-label',title);viewBox.replaceChildren(node('h2','',title),im,row,act('Fermer','quiet','close'));viewBox.showModal();
 }
 const stateTag=r=>UI.badge(STATES[r.state].kind,STATES[r.state].label,STATES[r.state].icon);
 function card(r,today){
@@ -87,8 +106,9 @@ function card(r,today){
   if(incomplete(r))label.append(node('small','stock-check','à compléter'));
   if(price!==null){const text=euros(price);top.append(node('strong','stock-price'+(text.length>7?' long':''),text))}line.append(picture(r),label,open);return line;
 }
+let shotHere=new Set();
 function cardOf(r,today){
-  const key=r.row+':'+r.n,sign=JSON.stringify(r)+today,old=cards.get(key);if(old?.sign===sign){old.row=r;return old.line}
+  const key=r.row+':'+r.n,sign=JSON.stringify(r)+today+reperes.mark(r.n)+(shotHere.has(r.n)?'photo':''),old=cards.get(key);if(old?.sign===sign){old.row=r;return old.line}
   const line=card(r,today);cards.set(key,{sign,line});return line;
 }
 const chips=new Map(),FRONT=['tous','photos','ligne','encaisser'],ICONS={tous:'box',photos:'img',revoir:'clock',completer:'edit'};
@@ -106,7 +126,7 @@ function drawChips(){
   if(shown.length!==box.children.length||shown.some((b,i)=>box.children[i]!==b))box.replaceChildren(...shown);
 }
 function drawList(){
-  const today=dayOf(),box=$('stockList');found=pick(stock,{list,query,sort,today});
+  const today=dayOf(),box=$('stockList');shotHere=new Set(window.phoneNumbers?.().photos);found=pick(stock,{list,query,sort,today});
   const shown=found.slice(0,limit).map(r=>cardOf(r,today)),kept=new Set(shown);
   for(const el of [...box.children])if(!kept.has(el))el.remove();
   shown.forEach((el,i)=>{if(box.children[i]!==el)box.insertBefore(el,box.children[i]||null)});
@@ -199,7 +219,7 @@ function drawArticle(){
   const more=node('button','icon-btn');more.type='button';more.setAttribute('aria-label','Autres actions');more.append(UI.icon('more'));head.append(more);
   more.onclick=()=>UI.sheet('Article '+r.n,[...others,{label:'Ouvrir dans le tableau',icon:'sheet',href:sheetLink(r)}]);
   const waiting=gestures.notice(r.n);
-  $('articlePanel').replaceChildren(...[head,waiting,picture(r),title,steps,alerts.childElementCount&&alerts,gestures.boxes(r),node('h3','','Achat et détails'),facts,bar].filter(Boolean));
+  $('articlePanel').replaceChildren(...[head,waiting,picture(r,true),title,steps,alerts.childElementCount&&alerts,gestures.boxes(r),node('h3','','Achat et détails'),facts,bar].filter(Boolean));
 }
 function photograph(n){
   if(photos.length&&number()!==n){toast('Termine d’abord la capture du n° '+(number()||'en cours')+'.',true);studioNavigate('capture');return}
@@ -214,7 +234,7 @@ function drawToPrepare(){
   const ask=!!rows.length&&!number(),bar=$('captureBar'),shoot=$('takePhoto');box.hidden=!rows.length;$('step0').classList.toggle('choosing',!!rows.length);
   if(ask){shoot.className='btn soft';$('takePhotoText').textContent='Un autre numéro'}
   const was=bar.classList.contains('ask');bar.classList.toggle('ask',ask);if(was&&!ask)window.captureHint?.();
-  const shown=rows.slice(0,6),sign=rows.length+JSON.stringify(shown.map(r=>[r.n,nameOf(r),r.cat,r.size]));if(sign===prepareSign)return;prepareSign=sign;if(!rows.length){box.replaceChildren();return}
+  const shown=rows.slice(0,6),sign=rows.length+JSON.stringify(shown.map(r=>[r.n,nameOf(r),r.cat,r.size,reperes.mark(r.n)]));if(sign===prepareSign)return;prepareSign=sign;if(!rows.length){box.replaceChildren();return}
   const list=node('div');
   for(const r of shown){const b=node('button','prepare-row'),text=node('span','home-text'),cam=node('span','prepare-cam');b.type='button';b.setAttribute('aria-label','Photographier le '+r.n+', '+nameOf(r));text.append(UI.numberTag(r.n),node('strong','stock-name',nameOf(r)));cam.append(UI.icon('cam'));b.append(picture(r),text,cam);b.onclick=()=>photograph(r.n);list.append(b)}
   box.replaceChildren(node('h2','','Lequel photographies-tu ?'),node('p','mini',plural(rows.length,'article')+' à préparer. Touche celui que tu as en main.'),list);
@@ -326,6 +346,11 @@ function drawLinks(){
     line('sheet','Tableau de suivi',!sheet?'Pas encore choisi':reading?'Lecture…':problem?problem.message:stock?sheet.name+', lu '+clock(stock.at):sheet.name+', pas encore lu',!!stock&&!problem,!sheet||problem?.access?'Choisir':'Relire',!sheet||problem?.access?choose:reload),
     line('img','Dossier des photos',G.folder()||($('driveParent').value?'Dossier choisi':'Mon Drive'),true,'Changer',()=>$('drivePick').click()),
     line('pc','PC',pc.pc==='Pas relié'?'Pas relié':'PC '+pc.pc.toLowerCase(),pc.reachable===true,pc.paired?'Voir':'Relier',()=>studioNavigate('offers')));
+  const kept=reperes.summary();
+  if(kept.count){
+    const size=kept.size<1e6?'moins de 1 Mo':'environ '+Math.round(kept.size/1e6)+' Mo',late=kept.pending;
+    $('linkList').append(line('cam','Photos repères',late&&kept.trouble||(late?plural(late,'photo')+' à ranger dans Drive':plural(kept.count,'photo')+' dans Drive, '+size),!late,late?on?'Réessayer':'Reconnecter':'Ouvrir',()=>{if(!late){if(kept.link)window.open(kept.link,'_blank','noopener')}else if(on)reperes.sync(true);else window.connectGoogle()}));
+  }
   const help=$('linkHelp');help.replaceChildren();
   const link=(text,api)=>{const a=node('a','',text);a.href='https://console.cloud.google.com/apis/library/'+api+'.googleapis.com'+(/^\d+$/.test(G.project())?'?project='+G.project():'');a.target='_blank';a.rel='noopener';return a};
   if(!sheet||problem?.disabled)help.append('Lucie ne remplit ce tableau que lorsque tu notes une vente, un encaissement, un achat, une dépense ou un retour. Si Google refuse, active une seule fois ',link('Google Picker API','picker'),' et ',link('Google Sheets API','sheets'),'.');
@@ -335,7 +360,8 @@ function drawLinks(){
 }
 
 // ---- One place that redraws what is on screen ----
-function show(){UI.applyTheme();window.homeHint?.();drawPublished();drawArticles();if(!$('articlePanel').hidden)drawArticle();drawLinks();gestures.drawBuy();if(!$('accountsPanel').hidden)accounts?.draw();if(!$('settingsPanel').hidden)gestures.drawHistory($('gestureLog'));window.showStockHint()}
+// « buy » false: a photo that is ready must not close the keyboard of the purchase being typed.
+function show(buy=true){UI.applyTheme();window.homeHint?.();drawPublished();drawArticles();if(!$('articlePanel').hidden)drawArticle();drawLinks();if(buy)gestures.drawBuy();if(!$('accountsPanel').hidden)accounts?.draw();if(!$('settingsPanel').hidden)gestures.drawHistory($('gestureLog'));window.showStockHint()}
 let wasValid=G.valid();
 window.googleChanged=()=>{const now=G.valid();if(now&&!wasValid)refreshIfOld();wasValid=now;show()};
 window.addEventListener('lucie-offers',e=>{pc=e.detail;drawLinks()});

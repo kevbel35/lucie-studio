@@ -3,7 +3,7 @@ import {MIXED,CATEGORIES,CONDITIONS,EXPENSES,EXPENSE_PAY,PURCHASE_PAY,PLANNED,RE
 import {amount,cents,dayOf,share,freeNumber,badNumber,topNumber,missing} from './suivi-data.mjs';
 import {gesture} from './suivi-ecriture.mjs';
 const UI=LucieUI,node=UI.node,$=id=>document.getElementById(id),DRAFT='lucieAchats';
-export function createDossiers({kit,sheet,stock,euros,shortDate,nameOf,read,write,photograph}){
+export function createDossiers({kit,sheet,stock,euros,shortDate,nameOf,read,write,photograph,reperes,viewRepere}){
   const {button,open,part,choice,dayChoice,priceField,priceOf,record,badPrice,badDay,panel}=kit,id=()=>sheet().id;
   const rowOf=n=>stock().rows.find(r=>r.n===n),several=(n,one)=>n+' '+one+(n>1?'s':'');
   function field(name,value='',more={}){
@@ -142,9 +142,18 @@ export function createDossiers({kit,sheet,stock,euros,shortDate,nameOf,read,writ
   }
   function openBuy(){const first=!draft;if(first)draft=empty();studioNavigate('buy');drawBuy();if(!draft.day)common(true)}
   let form=null;
+  // The small photo of the article being noted. Only its identifier is in the draft.
+  const photoNow=()=>reperes.has(draft?.form.photo)?draft.form.photo:null;
+  const takePhoto=()=>reperes.shoot(file=>{const old=photoNow();draft.form={...draft.form,photo:reperes.add(file)};keepDraft();drawBuy();reperes.discard(old)});
+  function shotOf(id,className){const box=node('span','buy-shot '+className),im=node('img');im.alt='';box.append(im);reperes.urlOf(id).then(url=>{if(url)im.src=url});return box}
+  function photoButton(){
+    const id=photoNow();if(!id)return button('Photo repère','soft small',takePhoto,'cam');
+    const b=node('button','buy-photo');b.type='button';b.setAttribute('aria-label','Voir ou reprendre la photo repère');b.append(node('span','','Photo prise'),shotOf(id,''));
+    b.onclick=()=>viewRepere({title:'Photo repère',id,again:takePhoto,remove:()=>{delete draft.form.photo;keepDraft();drawBuy();reperes.discard(id)}});return b;
+  }
   function takeForm(){
     // What is typed is kept as it is typed, so that a call or a crash loses nothing.
-    const f={n:Number(form.n.value()),cat:form.cat.value(),name:form.name.value(),cost:form.cost.value()?costOf(form.cost.value()):null,brand:form.brand.value(),size:form.size.value(),cond:form.cond.value()};
+    const f={n:Number(form.n.value()),cat:form.cat.value(),name:form.name.value(),cost:form.cost.value()?costOf(form.cost.value()):null,brand:form.brand.value(),size:form.size.value(),cond:form.cond.value(),...(photoNow()?{photo:photoNow()}:{})};
     const wrong=badNumber(stock(),f.n,draft.items.map(x=>x.n))||(!f.cat?'Choisis une catégorie.':!f.name?'Écris le nom de l’article.':form.cost.value()&&f.cost===null?'Écris un coût en euros, par exemple 2,50.':'');
     return wrong?{wrong}:{item:f};
   }
@@ -162,15 +171,15 @@ export function createDossiers({kit,sheet,stock,euros,shortDate,nameOf,read,writ
     if(draft.items.length){
       list.append(node('h2','',draft.items.length>1?draft.items.length+' articles notés':'1 article noté'));
       draft.items.forEach((x,i)=>{
-        const el=node('div','cash-line'),text=node('span','home-text'),more=button('','icon-btn',()=>UI.sheet('Article '+x.n,[{label:'Corriger',icon:'edit',run:()=>{draft.items.splice(i,1);draft.form={...x,cost:x.cost===null?'':String(x.cost).replace('.',',')};keepDraft();drawBuy()}},{label:'Retirer de la liste',icon:'trash',danger:true,run:()=>{draft.items.splice(i,1);keepDraft();drawBuy()}}]),'more');
-        more.className='icon-btn';more.setAttribute('aria-label','Modifier le '+x.n);text.append(node('strong','',x.name),node('small','',bought(x)));el.append(UI.numberTag(x.n),text,node('strong','',sum.list?euros(sum.list[i]):x.cost===null?'—':euros(x.cost)),more);list.append(el);
+        const el=node('div','cash-line'),text=node('span','home-text'),more=button('','icon-btn',()=>UI.sheet('Article '+x.n,[{label:'Corriger',icon:'edit',run:()=>{const lost=photoNow();draft.items.splice(i,1);reperes.discard(lost);draft.form={...x,cost:x.cost===null?'':String(x.cost).replace('.',',')};keepDraft();drawBuy()}},{label:'Retirer de la liste',icon:'trash',danger:true,run:()=>{draft.items.splice(i,1);keepDraft();drawBuy();reperes.discard(x.photo)}}]),'more');
+        more.className='icon-btn';more.setAttribute('aria-label','Modifier le '+x.n);text.append(node('strong','',x.name),node('small','',bought(x)));el.append(...(reperes.has(x.photo)?[shotOf(x.photo,'')]:[]),UI.numberTag(x.n),text,node('strong','',sum.list?euros(sum.list[i]):x.cost===null?'—':euros(x.cost)),more);list.append(el);
       });
     }
     const f=draft.form,ahead=waiting(),free=f.n||freeNumber(stock(),taken());
     form={n:field('Numéro',String(free),{inputMode:'numeric'}),cat:choice(CATEGORIES.map(c=>[c,c]),f.cat||'',()=>typed()),name:field('Nom',f.name||'',{placeholder:'Veste en jean',autocapitalize:'sentences'}),cost:field('Coût, en €',f.cost||'',{inputMode:'decimal',placeholder:draft.total!==null?'Partagé':''}),brand:field('Marque',f.brand||'',{placeholder:'Facultatif'}),size:field('Taille',f.size||'',{placeholder:'Facultatif'}),cond:select('État',['',...CONDITIONS],f.cond||''),note:node('p','gesture-note')};
     form.note.hidden=true;form.note.setAttribute('role','alert');form.cat.box.className='chips scroll';
-    const typed=()=>{form.note.hidden=true;const n=Number(form.n.value());draft.form={n:n&&n!==free?n:f.n,cat:form.cat.value(),name:form.name.input.value,cost:form.cost.input.value,brand:form.brand.input.value,size:form.size.input.value,cond:form.cond.value()};keepDraft()};
-    const card=node('div','card buy-form'),title=node('h2','','Article suivant');for(const x of [form.n,form.name,form.cost,form.brand,form.size])x.input.addEventListener('input',typed);form.cond.input.onchange=typed;
+    const typed=()=>{form.note.hidden=true;const n=Number(form.n.value());draft.form={n:n&&n!==free?n:f.n,cat:form.cat.value(),name:form.name.input.value,cost:form.cost.input.value,brand:form.brand.input.value,size:form.size.input.value,cond:form.cond.value(),photo:photoNow()||undefined};keepDraft()};
+    const card=node('div','card buy-form'),title=node('div','buy-title');title.append(node('h2','','Article suivant'),photoButton());for(const x of [form.n,form.name,form.cost,form.brand,form.size])x.input.addEventListener('input',typed);form.cond.input.onchange=typed;
     form.cost.input.enterKeyHint='done';form.cost.input.onkeydown=e=>{if(e.key==='Enter')add.click()};
     const add=button('Noter et passer au suivant','soft full',()=>{if(addItem())form.name.input.focus()},'plus');
     const near=node('div','chips');near.hidden=!ahead.length;if(ahead.length){near.append(node('span','mini','Déjà photographié :'));for(const n of ahead.slice(0,4)){const b=node('button','',String(n));b.type='button';b.setAttribute('aria-label','Prendre le numéro '+n);b.onclick=()=>{form.n.input.value=n;typed()};near.append(b)}}
@@ -181,13 +190,14 @@ export function createDossiers({kit,sheet,stock,euros,shortDate,nameOf,read,writ
   }
   function saveBuy(){
     // An article typed but not added yet is part of the purchase.
-    if(form.name.value()&&!addItem()){toast('Termine ou efface l’article suivant avant d’enregistrer.',true);return}
+    if((form.name.value()||photoNow())&&!addItem()){toast('Termine ou efface l’article suivant avant d’enregistrer.',true);return}
     const sum=costs();if(!draft.day||!draft.place){common();return}if(sum.wrong){toast(sum.wrong,true);return}
     const clash=draft.items.map(x=>badNumber(stock(),x.n)).find(Boolean);if(clash){toast(clash+' Corrige-le dans la liste.',true);return}
     if(draft.wallet!==null&&draft.wallet>sum.sum){toast('La part du solde Vinted dépasse le total.',true);return}
     const wallets=draft.wallet===null?null:share(draft.wallet,sum.list);
     const ops=draft.items.map((x,i)=>newPurchase(Object.fromEntries(Object.entries({n:x.n,cat:x.cat,brand:x.brand,name:x.name,size:x.size,cond:x.cond,bought:draft.day,place:draft.place,cost:sum.list[i],pay:draft.pay,...(wallets?{wallet:wallets[i],card:Math.round((sum.list[i]-wallets[i])*100)/100}:{})}).filter(([,v])=>v!=='')),id()));
     if(!record(ops))return;
+    for(const x of draft.items)if(x.photo)reperes.assign(x.photo,x.n);
     draft=null;write(DRAFT,null);studioNavigate('home');
     UI.sheet(several(ops.length,'achat')+' noté'+(ops.length>1?'s':''),[{label:'Photographier le '+ops[0].n,icon:'cam',run:()=>photograph(ops[0].n)},{label:'Voir dans les articles',icon:'box',run:()=>window.openStockArticle(ops[0].n)}]);
   }

@@ -4,7 +4,7 @@ import {KINDS,gesture,numbersOf,overlay,createQueue} from './suivi-ecriture.mjs'
 import {createDossiers} from './suivi-dossiers.mjs';
 const UI=LucieUI,node=UI.node,KEY='lucieGestes',PLATFORM={vinted:'Vinted',ebay:'eBay'};
 export const priceOf=text=>{const v=amount(text);return v!==null&&v>0&&v<1e5&&Math.abs(v*100-Math.round(v*100))<1e-6?v:null};
-export function createGestures({G,sheet,stock,euros,shortDate,nameOf,received,changed,noted,picture,read,write,photograph}){
+export function createGestures({G,sheet,stock,euros,shortDate,nameOf,received,changed,noted,picture,read,write,photograph,reperes,viewRepere}){
   const queue=createQueue({
     load:()=>read(KEY),save:list=>write(KEY,list),received,changed,
     readSheet:async(id,ranges)=>(await G.readRanges(id,ranges)).valueRanges,writeSheet:(id,data)=>G.writeSheet(id,data)
@@ -31,17 +31,20 @@ export function createGestures({G,sheet,stock,euros,shortDate,nameOf,received,ch
   }
   function undo(ids){
     const numbers=ids.map(id=>queue.get(id)).filter(Boolean).flatMap(numbersOf);
-    try{const made=ids.map(id=>queue.undo(id)).filter(Boolean).map(o=>o.id);noted(numbers,false);if(!made.length){hideBar();toast('Saisie annulée, le tableau n’a pas changé.');return}last=made;sync()}
+    try{const made=ids.map(id=>{const o=queue.get(id),undone=queue.undo(id);if(!undone&&o.kind==='achat')reperes.remove(o.n);return undone}).filter(Boolean).map(o=>o.id);noted(numbers,false);if(!made.length){hideBar();toast('Saisie annulée, le tableau n’a pas changé.');return}last=made;sync()}
     catch(error){toast(error.message,true)}
   }
   // Two windows of Lucie never send at the same time.
   const alone=run=>navigator.locks?navigator.locks.request('lucie-gestes',run):run();
+  // A purchase taken out of the sheet takes its small photo with it.
+  const tidied=new Set();
+  function tidy(){for(const o of queue.all())if(o.kind==='annulation'&&o.of==='achat'&&o.state==='fait'&&!tidied.has(o.id)){tidied.add(o.id);reperes.remove(o.n,o.at)}}
   async function sync(ask=false){
     const id=sheet()?.id;if(!id||!queue.pending(id).length)return;
     try{
       if(!G.valid()){if(!ask)return;await G.connect()}
       sending++;tell(last);
-      try{await alone(()=>queue.flush(id))}finally{sending--}
+      try{await alone(()=>queue.flush(id))}finally{sending--;tidy()}
     }catch(error){if(ask||!error.session&&!error.network)toast(error.message,true)}
     changed();tell(last);
   }
@@ -191,7 +194,7 @@ export function createGestures({G,sheet,stock,euros,shortDate,nameOf,received,ch
       if(!record([make('retrait',r,{where:!where||where.value()==='tous'?on:[where.value()]})]))return 'Saisie non gardée.';
     });
   }
-  const dossiers=createDossiers({kit:{button,open,part,choice,dayChoice,priceField,priceOf,record,badPrice,badDay,panel},sheet,stock,euros,shortDate,nameOf,read,write,photograph});
+  const dossiers=createDossiers({kit:{button,open,part,choice,dayChoice,priceField,priceOf,record,badPrice,badDay,panel},sheet,stock,euros,shortDate,nameOf,read,write,photograph,reperes,viewRepere});
   // ---- What each state allows ----
   const allowed=r=>!r.twice&&r.state!=='inconnu'&&r.sync!=='verifier',sellable=r=>allowed(r)&&['preparer','pret','ligne'].includes(r.state)&&!r.lot;
   function mainAction(r){
@@ -213,7 +216,7 @@ export function createGestures({G,sheet,stock,euros,shortDate,nameOf,received,ch
       r.state==='ligne'&&{label:'Noter retiré de la vente',icon:'close',run:()=>remove(r)},r.state!=='ligne'&&!r.lot&&{label:'Noter la vente',icon:'check',run:()=>sell(r)},spend].filter(Boolean);
   }
   // ---- Waiting, refused and past gestures, in words ----
-  const said=(k,v)=>{v=cellValue(k,v)??(isTick(k)?false:v===null||v===undefined||v===''?null:v);return v===null?'vide':v===true?'oui':v===false?'non':typeof v==='string'?v:['price','sale'].includes(k)?euros(v):shortDate(v)};
+  const said=(k,v)=>{v=cellValue(k,v)??(isTick(k)?false:v===null||v===undefined||v===''?null:v);return v===null?'vide':v===true?'oui':v===false?'non':typeof v==='string'?v:['price','sale','cost','wallet','card','refund'].includes(k)?euros(v):shortDate(v)};
   const main={vente:'sale',encaissement:'paidAt',prix:'price',achat:'cost',retour:'back'};
   function summary(o){
     if(o.data||o.of==='achat'){const s=o.kind==='annulation'?'Annulation, '+KINDS[o.of].toLowerCase():KINDS[o.kind];return s+(['depense'].includes(o.of||o.kind)?' '+euros(o.data.amount)+', '+o.data.type.toLowerCase():['lot','credit'].includes(o.of||o.kind)?' '+(o.code||o.data.code||'')+', '+numbersOf(o).join(', '):'')}
@@ -227,8 +230,8 @@ export function createGestures({G,sheet,stock,euros,shortDate,nameOf,received,ch
       if(o.state==='conflit'){
         const list=node('ul');for(const d of o.diff||[])list.append(node('li','',COLUMNS[d.k].replace(' (€)','')+' : '+said(d.k,d.sheet)+' dans le tableau, '+(d.mine===undefined?said(d.k,d.seen)+' avant':said(d.k,d.mine)+' dans ta saisie')));box.append(list);
         box.append(button('Garder le tableau','small',act(()=>queue.drop(o.id))));if(o.kind!=='annulation')box.append(button('Mettre ma saisie','small',act(()=>{queue.retry(o.id,true);last=[o.id];sync(true)})));
-      }else if(o.state==='refus'&&o.taken){const free=dossiers.nextFree();box.append(button('Abandonner l’achat','small',act(()=>queue.drop(o.id))));if(!o.sent)box.append(button('Donner le n° '+free,'small',act(()=>{queue.renumber(o.id,free);last=[o.id];sync(true)})))}
-      else if(o.state==='refus')box.append(button('Abandonner la saisie','small',act(()=>queue.drop(o.id))),button('Réessayer','small',act(()=>{queue.retry(o.id);last=[o.id];sync(true)})));
+      }else if(o.state==='refus'&&o.taken){const free=dossiers.nextFree();box.append(button('Abandonner l’achat','small',act(()=>{queue.drop(o.id);reperes.remove(o.n)})));if(!o.sent)box.append(button('Donner le n° '+free,'small',act(()=>{queue.renumber(o.id,free);reperes.move(o.n,free);last=[o.id];sync(true)})))}
+      else if(o.state==='refus')box.append(button('Abandonner la saisie','small',act(()=>{queue.drop(o.id);if(o.kind==='achat')reperes.remove(o.n)})),button('Réessayer','small',act(()=>{queue.retry(o.id);last=[o.id];sync(true)})));
       else if(!busy()){box.append(button(G.valid()?'Envoyer':'Reconnecter','small',()=>{last=[o.id];sync(true)}));if(queue.canUndo(o.id))box.append(button('Annuler','small',()=>undo([o.id])))}
     }
     return box;
