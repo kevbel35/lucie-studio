@@ -71,6 +71,13 @@ export function cells(op,row,at){
     return {range:"'Ventes'!"+letters(at[k])+row,values:[[isTick(k)?!!cellValue(k,v):v??'']]};
   });
 }
+// Cells written empty. Google keeps an invisible text in some of them, which its formulas then count as more than zero: they must be cleared as well.
+export function emptied(data){
+  return data.flatMap(({range,values})=>{
+    const [,tab,from,row]=/^(.+!)([A-Z]+)(\d+)/.exec(range),first=[...from].reduce((n,c)=>n*26+c.charCodeAt(0)-64,0)-1;
+    return values[0].flatMap((v,i)=>v===''?[tab+letters(first+i)+row]:[]);
+  });
+}
 // ---- The stock with what is still waiting, shown at once ----
 function stateOf(r){return r.back&&r.back!=='Aucun'?'retour':r.sold&&r.paidAt?'encaisse':r.sold?'encaisser':r.vinted||r.ebay?'ligne':r.draft?'pret':'preparer'}
 // The articles a gesture touches. An expense touches none.

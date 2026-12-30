@@ -68,7 +68,7 @@ function picture(r,big=false){
   // Fixed drawings above, never built from the content of the sheet.
   box.innerHTML='<svg viewBox="0 0 100 100" aria-hidden="true">'+SHAPES[kind]+'</svg>';box.append(node('span','',r.cat||'Sans photo'));
   cover(r.n,big).then(found=>{
-    if(!found){if(big&&!r.twice){const b=node('button','btn small repere-add');b.type='button';b.append(UI.icon('cam',18),node('span','','Photo repère'));b.onclick=()=>shootFor(r.n);box.append(b)}return}
+    if(!found){if(big&&!r.twice){const b=node('button','btn small repere-add');b.type='button';b.append(UI.icon('cam',18),node('span','','Photo repère'));b.onclick=()=>shootFor(r.n);box.classList.add('repere-none');box.append(b)}return}
     const {url,repere}=found,im=document.createElement('img');im.alt='';im.decoding='async';im.src=url;box.classList.add('photo-in');box.style.setProperty('--photo','url('+url+')');box.replaceChildren(im);
     if(big&&repere){const b=node('button','repere-open');b.type='button';b.setAttribute('aria-label','Voir la photo repère en grand');b.append(node('span','tile-label','Photo repère'));b.onclick=()=>viewRepere({title:'Photo repère du '+r.n,id:repere,again:()=>shootFor(r.n),remove:()=>reperes.remove(r.n)});box.append(b)}
   });
@@ -197,8 +197,10 @@ function drawArticle(){
   if(price!==null)line.append(node('strong','article-price',euros(price)));line.append(stateTag(r));
   if(d!==null)line.append(node('small','',r.state==='ligne'?'depuis '+(d?days(d):'aujourd’hui'):s.from.toLowerCase()+(d?' il y a ':' ')+days(d)));
   title.append(node('h2','',nameOf(r)),line);
+  // Back in stock, or withdrawn: the first listing date stays in the sheet, but the article is no longer online.
+  const listed=!!(r.vinted||r.ebay||r.sold);
   const steps=node('ol','steps');
-  for(const [label,day,done] of [['Acheté',r.bought,true],['En ligne',r.online,!!r.online||!!r.vinted||!!r.ebay],['Vendu',r.soldAt,!!r.soldAt||r.sale!==undefined],['Encaissé',r.paidAt,!!r.paidAt]]){
+  for(const [label,day,done] of [['Acheté',r.bought,true],['En ligne',listed&&r.online,listed&&(!!r.online||!!r.vinted||!!r.ebay)],['Vendu',r.soldAt,!!r.soldAt||r.sale!==undefined],['Encaissé',r.paidAt,!!r.paidAt]]){
     const li=node('li',done?'done':''),dot=node('span','step-dot');if(done)dot.append(UI.icon('check',15));li.append(dot,node('strong','',label),node('small','',day?shortDate(day):''));li.setAttribute('aria-label',label+' : '+(done?day?shortDate(day):'fait':'pas encore'));steps.append(li);
   }
   // What must be looked at comes before the details of the purchase.
