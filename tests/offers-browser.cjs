@@ -9,6 +9,8 @@ let browser;const servers=[];
 (async()=>{
   const phoneHost=await serve('/lucie-studio/',path.join(root,'dist/pages')),pcHost=await serve('/',path.join(root,'dist/publication'));servers.push(phoneHost.server,pcHost.server);
   const tree={},requests=[],errors=[];let offline=false,refuseFollow=true,oldRules=true,rules11=true,hold=false;const prices={502:'30,00'};
+  // Titres différents du suivi : Lucie doute, le propriétaire choisit. Assez d’annonces pour obliger à dérouler la page.
+  let closet=[{item:'501',title:'Belle pièce d’hiver',brand:'Autre',size:'L',price:40},{item:'502',title:'Denim brut',brand:'Autre',size:'L',price:30},...Array.from({length:23},(_,i)=>({item:String(700+i),title:'Bibelot '+'abcdefghijklmnopqrstuvw'[i],brand:'Autre',size:'Taille unique',price:3}))];
   const relay=async route=>{
     const request=route.request(),url=new URL(request.url()),method=request.method(),headers={'access-control-allow-origin':'*','access-control-allow-methods':'GET, PUT, DELETE, POST','access-control-allow-headers':'*'};
     const reply=(status,value)=>route.fulfill({status,headers,contentType:'application/json',body:JSON.stringify(value)});
@@ -17,6 +19,7 @@ let browser;const servers=[];
     if(offline)return route.abort();
     const listing=url.host==='www.vinted.fr'&&url.pathname.match(/^\/items\/(\d+)$/);
     if(listing)return route.fulfill({contentType:'text/html',body:fs.readFileSync(path.join(__dirname,'helpers/vinted-listing.html'),'utf8').replace('__PRICE__',prices[listing[1]]||'40,00')});
+    if(url.host==='www.vinted.fr'&&/^\/member\/77$/.test(url.pathname))return route.fulfill({contentType:'text/html',body:fs.readFileSync(path.join(__dirname,'helpers/vinted-closet.html'),'utf8').replace('__ITEMS__',JSON.stringify(closet))});
     if(url.host==='www.vinted.fr')return route.fulfill({contentType:'text/html',body:fs.readFileSync(path.join(__dirname,'helpers/vinted-conversation.html'),'utf8')});
     if(url.host==='identitytoolkit.googleapis.com'){const d=request.postDataJSON();return d.password==='bon'?reply(200,{idToken:'jeton',refreshToken:'suite',expiresIn:'3600',localId:'kevin'}):reply(400,{});}
     if(url.host==='securetoken.googleapis.com')return reply(200,{id_token:'jeton',refresh_token:'suite',expires_in:'3600',user_id:'kevin'});
@@ -50,13 +53,13 @@ let browser;const servers=[];
     const store=JSON.parse(sessionStorage.getItem('store')||'{}'),keep=()=>sessionStorage.setItem('store',JSON.stringify(store));
     // The panel talks to the relay every 20 s: every 2 s here, the test waits for it many times.
     const later=window.setTimeout;window.setTimeout=(f,ms,...rest)=>later(f,ms===2e4?2e3:ms,...rest);
-    window.store=store;window.favs=[];window.opened=[];window.listings=[];window.closings=0;
+    store.lucieVintedLinks??=Object.fromEntries(Array.from({length:23},(_,i)=>[String(700+i),'999']));window.store=store;window.favs=[];window.opened=[];window.listings=[];window.closings=0;
     const stamp=ms=>{const d=new Date(ms),p=n=>String(n).padStart(2,'0');return `${p(d.getDate())}/${p(d.getMonth()+1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;};
     const fav=(buyer,item,title)=>({href:`/inbox/want_it?receiver_id=${buyer}&item_id=${item}`,text:`${buyer==='4242'?'camille':'lou_'+buyer.slice(2)} a ajouté ton article ${title} à ses favoris.`,time:stamp(Date.now()-2*36e5)});
     window.chrome={
       storage:{local:{get:async keys=>Object.fromEntries((typeof keys==='string'?[keys]:keys).map(k=>[k,store[k]])),set:async values=>{Object.assign(store,values);keep();},remove:async keys=>{for(const k of [].concat(keys))delete store[k];keep();}}},
       identity:{getRedirectURL:()=>'https://test.chromiumapp.org/',launchWebAuthFlow:async({url})=>{const u=new URL(url);return 'https://test.chromiumapp.org/#access_token=test&expires_in=3600&token_type=Bearer&state='+u.searchParams.get('state')+'&scope='+encodeURIComponent(u.searchParams.get('scope'));}},
-      tabs:{query:async()=>[],onActivated:{addListener(){}},onUpdated:{addListener(){}},onRemoved:{addListener(){}},create:async o=>{if(/\/items\//.test(o.url)){listings.push(o.url.split('/').at(-1));await listingOpen(o.url);return {id:11};}opened.push(o.url);if(o.url.includes('want_it')){await vintedOpen(o.url);return {id:10};}return {id:9};},remove:async id=>{if(id===11)return listingClose();closings++;}},
+      tabs:{query:async()=>[],onActivated:{addListener(){}},onUpdated:{addListener(){}},onRemoved:{addListener(){}},create:async o=>{if(/\/items\//.test(o.url)){listings.push(o.url.split('/').at(-1));await listingOpen(o.url);return {id:11};}if(/\/member\/\d+$/.test(o.url)){window.closets=(window.closets||0)+1;await listingOpen(o.url);return {id:11};}opened.push(o.url);if(o.url.includes('want_it')){await vintedOpen(o.url);return {id:10};}return {id:9};},remove:async id=>{if(id===11)return listingClose();closings++;}},
       scripting:{executeScript:async o=>o.target.tabId===11?[{result:await listingRun({files:o.files,source:o.func?.toString(),args:o.args})}]:o.target.tabId===10?[{result:await vintedRun({files:o.files,source:o.func?.toString(),args:o.args})}]:o.files?[{}]:[{result:{ok:true,data:[fav('4242','501','Parka Schott bleue'),fav('4343','502','Jean Levis brut'),...favs.map(f=>fav(...f))]}}]}
     };
     const real=window.fetch,H=['Numéro','Marque','Article / lot','Coût d’achat (€)','Brouillon prêt','Prix annoncé (€)','Date de mise en ligne','En ligne sur Vinted','En ligne sur eBay','Vendu','Date de vente','Prix de vente (€)','Date d’encaissement','Retour / annulation','Montant remboursé (€)','Date de remboursement','Contrôle','Date publication Vinted'];
@@ -79,7 +82,7 @@ let browser;const servers=[];
   }
   assert.equal(await pc.locator('#messageList li').count(),2);assert.match(await pc.locator('#messageList').textContent(),/36\s€40\s€Il te reste 21\s€/);
   // Le prix vient de l’annonce Vinted, lue une fois ; le tableau dit 40 € pour les deux articles.
-  assert.deepEqual(await pc.evaluate(()=>listings),['501','502']);assert.match(await pc.locator('#messageList li',{hasText:'Levis'}).textContent(),/27\s€30\s€Il te reste 12\s€.*Prix Vinted : 30\s€\. Ton tableau indique 40\s€/);
+  assert.deepEqual(await pc.evaluate(()=>listings),['501','501','502']);assert.match(await pc.locator('#messageList li',{hasText:'Levis'}).textContent(),/27\s€30\s€Il te reste 12\s€.*Prix Vinted : 30\s€\. Ton tableau indique 40\s€/);
   prices['502']='35,00';await pc.locator('#messageRead').click();await status(/1 offre\(s\) recalculée/);await free();assert.match(await pc.locator('#messageList li',{hasText:'Levis'}).textContent(),/32\s€35\s€/);
   assert.equal(await pc.evaluate(()=>closings),2);await pc.evaluate(()=>{opened.splice(1);closings=1;});
   // Liaison du PC : mauvais mot de passe, puis le bon ; il n’est jamais gardé.
@@ -170,12 +173,23 @@ let browser;const servers=[];
   await status(/Offre envoyée sur Vinted : article #71/);await pc.bringToFront();assert.deepEqual(await vinted.evaluate(()=>sentOffers),[36]);assert.match(await pc.evaluate(()=>opened.at(-1)),/receiver_id=4444&item_id=503$/);
   assert.match((await vinted.evaluate(()=>sentTexts))[0],/petite offre/);
   await pc.locator('#messageAuto').uncheck();
+  // Republication sous un autre titre : reliée seule, l’ancienne oubliée. Deux articles cochés en ligne mais absents de Vinted sont signalés.
+  closet=[{item:'601',title:'Parka femme Schott bleue très chaude',brand:'Schott',size:'L',price:40},{item:'602',title:'Objet mystère',brand:'Autre',size:'L',price:9},...closet.slice(2)];
+  await free();await pc.evaluate(()=>{const real=Date.now;Date.now=()=>real()+31*6e4;});await pc.locator('#messageRead').click();await status(/3 favori\(s\) lu/);await free();
+  assert.deepEqual(await pc.evaluate(()=>[store.lucieVintedLinks['601'],store.lucieVintedLinks['602'],store.lucieOnline.complete,store.lucieOnline.listings.length,store.lucieMember]),['69',undefined,true,25,'77']);
+  assert.match(await pc.locator('#messageLinks li',{hasText:'Objet mystère'}).textContent(),/⚠ Aucun article du suivi ne correspond clairement/);assert.match(await pc.locator('#messageSkipped').textContent(),/⚠ N° 70 · Levis — jean brut · Coché en ligne dans ton suivi, mais absent/);
+  await phone.bringToFront();await menu('offersRefresh');await phone.locator('#offersLinks .offer',{hasText:'Objet mystère'}).getByText('⚠ Aucun article').waitFor({timeout:30000});await phone.locator('#offersChecks summary').click();assert.match(await phone.locator('#offersChecks').textContent(),/à vérifier entre Vinted et ton suivi.*N° 70/);
+  if(process.env.SHOTS){await phone.screenshot({path:process.env.SHOTS+'/offers-phone-doubts.png',fullPage:true});await pc.setViewportSize({width:360,height:760});await pc.locator('#messageLinked summary').click();await pc.screenshot({path:process.env.SHOTS+'/offers-pc-doubts.png',fullPage:true});}
+  // Un lien fait par Lucie s’annule, et n’est pas refait.
+  if(!await pc.locator('#messageLinked').evaluate(e=>e.open))await pc.locator('#messageLinked summary').click();
+  await pc.getByRole('button',{name:'Annuler le lien : Parka femme Schott bleue très chaude'}).click();await status(/Lien annulé/);await free();
+  assert.equal(await pc.evaluate(()=>store.lucieVintedLinks['601']),undefined);assert.match(await pc.locator('#messageLinks li',{hasText:'Parka femme'}).textContent(),/Tu as annulé/);
   // Panne : la demande n’est pas affichée comme partie, et la liaison est gardée.
   offline=true;phone.once('dialog',d=>d.accept());await menu('offersStop');await says(/Demande non envoyée/);offline=false;
   phone.once('dialog',d=>d.accept());await menu('offersStop');await says(/arrêt demandé/);
   await pc.locator('#messageStopped').waitFor({timeout:30000});await menu('offersRefresh');await says(/messagerie arrêtée/);
   tree.etat.seenAt-=36e5;
   phone.once('dialog',d=>d.accept());await menu('offersLeave');await phone.locator('#offersForm').waitFor();assert.equal(await phone.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith('lucieRelay')).length),0);
-  assert.deepEqual(await pc.evaluate(()=>[opened.length,closings]),[4,4]);assert.deepEqual(errors,[]);
+  assert.deepEqual(await pc.evaluate(()=>[opened.length,closings]),[5,5]);assert.deepEqual(errors,[]);
   console.log('PASS favourites read, linked, priced and approved from the phone through the relay; no buyer number or message, no password kept; approved offers sent once each on a mock Vinted page (all services mocked)');
 })().catch(error=>{console.error(error);process.exitCode=1;}).finally(async()=>{await browser?.close();for(const s of servers)s.close();});

@@ -1,0 +1,11 @@
+<!doctype html><meta charset="utf-8"><title>Profil</title><link rel="icon" href="data:,">
+<!-- Fausse page d’annonces : mêmes repères que la vraie page relevée le 30/12/2026. Vingt annonces par défilement. -->
+<h2 id="n"></h2><button type="button" data-testid="closet-seller-filters-active">Actifs</button><div id="grid"></div><div data-testid="infinite-scroll" style="height:1px"></div><div style="height:700px">pied de page</div>
+<script>
+const all=__ITEMS__,grid=document.getElementById('grid'),chip=document.querySelector('button');let shown=0,busy=false;
+const card=x=>{const id='product-item-id-'+x.item,e=document.createElement('div');e.dataset.testid=id;const a=document.createElement('a');a.href='/items/'+x.item;a.dataset.testid=id+'--overlay-link';const t=document.createElement('div');t.title=x.title+', marque: '+x.brand+', état: Bon état, taille: '+x.size+', '+x.price+',00\u00a0€';a.append(t);const p=document.createElement('p');p.dataset.testid=id+'--price-text';p.textContent=x.price+',00\u00a0€';e.style.height='90px';e.append(a,p);return e;};
+const add=()=>{grid.append(...all.slice(shown,shown+20).map(card));shown+=20;};
+document.getElementById('n').textContent='159 articles';
+chip.onclick=()=>setTimeout(()=>{chip.setAttribute('aria-pressed','true');document.getElementById('n').textContent=all.length+' articles';grid.replaceChildren();shown=0;add();},200);
+new IntersectionObserver(([x])=>{if(!x.isIntersecting||busy||chip.getAttribute('aria-pressed')!=='true')return;busy=true;setTimeout(()=>{add();busy=false;},200);}).observe(document.querySelector('[data-testid="infinite-scroll"]'));
+</script>

@@ -6,8 +6,10 @@ import {itemsToPrice,prepareFavourites,suggestNumbers,syncRelay,expired,recheckO
 import {HOURS_NOTE,SEND_HOURS,sendingNow,MESSAGE_TYPES,chosenDay,dateOf,depositDays,messageText,messageType} from './offer-messages.mjs';
 import {checkArticle,deliver,offerURL,vintedPage} from './delivery.mjs';
 import {euros} from './today.mjs';
+import {normalizeNumber} from './stock.mjs';
+import {matchOnline,readListings} from './online.mjs';
 import {sameFollow} from './follow.mjs';
-const NOTIFICATIONS='https://www.vinted.fr/member/notifications',EVERY=2e4,READ_AGAIN=2*6e4;
+const NOTIFICATIONS='https://www.vinted.fr/member/notifications',EVERY=2e4,READ_AGAIN=2*6e4,ONLINE_LIFE=30*6e4;
 const STATES={prepared:'À valider',approved:'Validée, pas encore envoyée',cancelled:'Ignorée',expired:'Expirée. « Lire mes favoris » peut la proposer à nouveau',sent:'Envoyée',uncertain:'À vérifier sur Vinted',failed:'Non envoyée',sending:'Envoi en cours'};
 const active=e=>['prepared','approved'].includes(e.state)&&!expired(e);
 const hour=at=>new Date(at).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'}),moment=at=>new Date(at).toLocaleString('fr-FR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
@@ -16,14 +18,14 @@ const explain=reason=>reason==='Hors des heures d’envoi.'?'Rien n’est parti.
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 
 // Ouvre une page Vinted, la lit avec une fonction de LucieInbox, puis referme cet onglet. Aucun clic sur Vinted.
-async function readPage(api,url,reader,error){
+async function readPage(api,url,reader,error,{file='inbox-dom.js',lib='LucieInbox'}={}){
  const tab=await api.tabs.create({url,active:true});
  try{
   for(let i=0;i<15;i++){
    await pause(1000);
    try{
-    await api.scripting.executeScript({target:{tabId:tab.id},files:['inbox-dom.js']});
-    const [r]=await api.scripting.executeScript({target:{tabId:tab.id},func:name=>{try{return {ok:true,data:globalThis.LucieInbox[name]()};}catch(e){return {ok:false,error:e.message};}},args:[reader]});
+    await api.scripting.executeScript({target:{tabId:tab.id},files:[file]});
+    const [r]=await api.scripting.executeScript({target:{tabId:tab.id},func:(name,lib)=>{try{return {ok:true,data:globalThis[lib][name]()};}catch(e){return {ok:false,error:e.message};}},args:[reader,lib]});
     if(r?.result?.ok)return r.result.data;error=r?.result?.error||error;
    }catch(e){error=e.message;}
   }
@@ -31,15 +33,35 @@ async function readPage(api,url,reader,error){
  }finally{await Promise.resolve(api.tabs.remove(tab.id)).catch(()=>{});}
 }
 const readNotifications=api=>readPage(api,NOTIFICATIONS,'notifications','Page des notifications non chargée.').catch(e=>{throw Error('Lecture impossible : '+e.message+' Vérifie que tu es connecté à Vinted.');});
+// Annonces actives du compte connecté : une seule page, déroulée jusqu’au nombre affiché par Vinted.
+const CLOSET={file:'closet-dom.js',lib:'LucieCloset'};
+async function readCloset(api,member){
+ const tab=await api.tabs.create({url:'https://www.vinted.fr/member/'+member,active:true});
+ const call=async name=>{
+  await api.scripting.executeScript({target:{tabId:tab.id},files:[CLOSET.file]});
+  const [r]=await api.scripting.executeScript({target:{tabId:tab.id},func:name=>{try{return {ok:true,data:globalThis.LucieCloset[name]()};}catch(e){return {ok:false,error:e.message};}},args:[name]});
+  if(!r?.result?.ok)throw Error(r?.result?.error||'Page de tes annonces non chargée.');return r.result.data;
+ };
+ try{
+  let found=null,error,still=0,seen=-1;
+  for(let i=0;i<60&&still<8;i++){
+   await pause(1000);
+   try{await call('active');found=await call('read');if(found.items.length>=found.total)break;await call('more');still=found.items.length===seen?still+1:0;seen=found.items.length;}
+   catch(e){error=e;still++;}
+  }
+  if(!found)throw error||Error('Page de tes annonces non chargée.');return found;
+ }finally{await Promise.resolve(api.tabs.remove(tab.id)).catch(()=>{});}
+}
 // Prix de l’annonce, ou null : jamais un prix deviné.
 async function readPrice(api,item){
  try{const read=await readPage(api,'https://www.vinted.fr/items/'+item,'listing','Page de l’annonce non chargée.');return read.item===item?amount(read.price)||null:null;}catch{return null;}
 }
 
-export async function mountMessaging({api,$,el,run,runVinted,status,sheet,picture,badge}){
+export async function mountMessaging({api,$,el,run,runVinted,status,sheet,picture,badge,fiches=async()=>[]}){
  const log=createSendLog(openSendStore());await log.recover();await log.purge();
- const saved=await api.storage.local.get(['lucieVintedLinks','lucieRelay','lucieAutoSend','lucieMessage','luciePublished']);
- const links=saved.lucieVintedLinks||{};let found=[],prices={},last=null,relay=null,timer=null,syncing=false,again=false,stream=null,published=saved.luciePublished||{},auto=saved.lucieAutoSend||0,message=saved.lucieMessage||{type:'rapide',day:null,on:null};
+ const saved=await api.storage.local.get(['lucieVintedLinks','lucieRelay','lucieAutoSend','lucieMessage','luciePublished','lucieMember','lucieOnline','lucieTitles','lucieRefused']);
+ const links=saved.lucieVintedLinks||{};let member=saved.lucieMember||null,online=saved.lucieOnline||null,titles=saved.lucieTitles||{},refused=saved.lucieRefused||{},match={linked:[],doubts:[],missing:[]},onlineError='';
+ let found=[],prices={},last=null,relay=null,timer=null,syncing=false,again=false,stream=null,published=saved.luciePublished||{},auto=saved.lucieAutoSend||0,message=saved.lucieMessage||{type:'rapide',day:null,on:null};
  const blocked=new Map();
  // Lecture demandée par l’iPhone, dernière lecture, et heure avant laquelle les détails ne sont pas renvoyés (anciennes règles).
  let asked=null,readAt=0,plainUntil=0,shared={},linked=false;const toSend=new Map();
@@ -89,15 +111,22 @@ export async function mountMessaging({api,$,el,run,runVinted,status,sheet,pictur
    }
    return item;
   }));
-  $('messageLinks').replaceChildren(...(last?.unlinked||[]).map(({item,title,who})=>{
+  $('messageLinks').replaceChildren(...toLink().map(({item,title,who,why})=>{
    const li=el('li'),select=el('select'),none=el('option','Choisis l’article…');none.value='';select.setAttribute('aria-label','Article correspondant à '+title);
    select.append(none,...suggestNumbers(title,sheet().rows).map(r=>{const o=el('option',`#${r.number} · ${r.name}`);o.value=r.number;return o;}));
-   li.append(el('strong',title||'Annonce '+item),...(who?[el('p','Favori de '+who)]:[]),select,sendButton('Confirmer','Confirmer l’article : '+title,async()=>{
+   li.append(el('strong',title||'Annonce '+item),...(who?[el('p','Favori de '+who)]:[]),...(why?[el('p','⚠ '+why)]:[]),select,sendButton('Confirmer','Confirmer l’article : '+title,async()=>{
     if(!select.value)throw Error('Choisis d’abord l’article correspondant.');
-    const number=select.value;links[item]=number;await api.storage.local.set({lucieVintedLinks:links});const ready=await prepare();status(`Annonce reliée à l’article #${number}.`);share(ready);
+    const number=select.value;await keepLink(item,number,title);const ready=await prepare();status(`Annonce reliée à l’article #${number}.`);share(ready);
    }));return li;
   }));
-  $('messageLinksTitle').hidden=!last?.unlinked.length;
+  $('messageLinksTitle').hidden=!toLink().length;
+  // Les liens faits par Lucie restent visibles et s’annulent ici.
+  const live=(online?.listings||[]).filter(l=>links[l.item]);$('messageLinked').hidden=!live.length;$('messageLinkedTitle').textContent=`${live.length} annonce(s) reliée(s)`;
+  $('messageLinkedList').replaceChildren(...live.map(l=>{const li=el('li'),row=sheet().rows.find(r=>r.number===links[l.item]);li.append(el('strong',`#${links[l.item]} · ${row?.name||'Article'}`),el('p',l.title),button('Ce n’est pas le bon article','Annuler le lien : '+l.title,async()=>{
+   refused[l.item]=links[l.item];delete links[l.item];await api.storage.local.set({lucieVintedLinks:links,lucieRefused:refused});
+   for(const e of await log.list())if(e.kind==='favori'&&e.item===l.item)await log.revise(e.key,null,Date.now(),'Lien avec l’article annulé.');
+   const ready=await prepare();status('Lien annulé. Choisis le bon article dans la liste.');share(ready);
+  }));return li;}));
  }
  // Une erreur levée avant le clic laisse l’offre validée ; Lucie ne réessaie pas seule.
  async function send(entry){
@@ -142,12 +171,42 @@ export async function mountMessaging({api,$,el,run,runVinted,status,sheet,pictur
    if(price){prices[item]=price;failed=0;}else if(++failed===2)break;
   }
  }
+ // Annonces à relier : celles d’un favori, puis celles en ligne où Lucie a un doute.
+ const toLink=()=>{const wanted=last?.unlinked||[],why=new Map(match.doubts.filter(d=>!d.number).map(d=>[d.item,d.why]));return [...wanted.map(u=>({...u,why:why.get(u.item)})),...match.doubts.filter(d=>!d.number&&!wanted.some(u=>u.item===d.item))];};
+ async function keepLink(item,number,title){links[item]=number;titles[item]=title||titles[item]||'';await api.storage.local.set({lucieVintedLinks:links,lucieTitles:titles});}
+ // Lecture des annonces en ligne : au plus toutes les 30 minutes, ou si un favori vise une annonce inconnue.
+ async function readOnline(){
+  if(online&&Date.now()-online.at<ONLINE_LIFE&&found.every(f=>links[f.item]||online.listings.some(l=>l.item===f.item)))return;
+  try{
+   if(!member){
+    status('Recherche de ta page d’annonces…');
+    for(const item of [...new Set(found.map(f=>f.item))].slice(0,3))try{member=await readPage(api,'https://www.vinted.fr/items/'+item,'seller','Annonce non chargée.',CLOSET);break;}catch{}
+    if(!member)throw Error('ta page n’a pas été trouvée. Lucie réessaiera à la prochaine lecture.');
+    await api.storage.local.set({lucieMember:member});
+   }
+   status('Lecture de tes annonces en ligne…');
+   online={at:Date.now(),...readListings(await readCloset(api,member))};onlineError='';await api.storage.local.set({lucieOnline:online});
+   if(!online.complete)onlineError='la liste n’a pas pu être lue en entier.';
+  }catch(e){onlineError=e.message;if(/bon compte/.test(e.message)){member=null;await api.storage.local.remove('lucieMember');}}
+ }
+ // Un titre déjà confirmé, dans une fiche ou une annonce reliée, sert à reconnaître une republication.
+ async function matchListings(){
+  if(!online){match={linked:[],doubts:[],missing:[]};return;}
+  const {rows}=sheet(),known=[...(await fiches()).map(r=>({title:r.title,number:normalizeNumber(r.article)})).filter(k=>k.number),...Object.entries(titles).filter(([item])=>links[item]).map(([item,title])=>({title,number:links[item]}))];
+  match=matchOnline({listings:online.listings,rows,links,known,refused,complete:online.complete});
+  for(const {item,number,title} of match.linked)await keepLink(item,number,title);
+ }
+ // Ce qui ne va pas entre Vinted et le suivi, en clair.
+ function warnings(){
+  const names=new Map(sheet().rows.map(r=>[r.number,r.name]));
+  return [...(onlineError?[{title:'Annonces en ligne non vérifiées',why:'Lecture de tes annonces : '+onlineError}]:[]),...match.doubts.filter(d=>d.number).map(d=>({title:d.title,why:d.why})),...match.missing.map(n=>({title:`N° ${n} · ${names.get(n)||'Article'}`,why:'Coché en ligne dans ton suivi, mais absent de tes annonces Vinted.'}))];
+ }
  async function prepare(){
-  await readPrices();
-  const {rows,at}=sheet();await retireOffers({rows,sheetAt:at,links,log});last=await prepareFavourites({favourites:found,links,prices,rows,sheetAt:at,log});
+  await matchListings();await readPrices();
+  const {rows,at}=sheet();await retireOffers({rows,sheetAt:at,links,online,log});last=await prepareFavourites({favourites:found,links,prices,rows,sheetAt:at,log});
   const pending=(await log.list()).filter(e=>e.kind==='favori'&&e.state==='prepared'&&!expired(e)).length;
-  $('messageSummary').textContent=`${pending} offre(s) à valider`+(last.unlinked.length?` · ${last.unlinked.length} annonce(s) à relier`:'')+(last.waiting?` · ${last.waiting} favori(s) trop récent(s), réessaie dans 30 minutes`:'');
-  $('messageSkipped').replaceChildren(...last.skipped.map(s=>el('li',`#${s.number}${s.who?' · '+s.who:''} · ${s.reason}`)));await render();return pending;
+  $('messageSummary').textContent=`${pending} offre(s) à valider`+(toLink().length?` · ${toLink().length} annonce(s) à relier`:'')+(match.linked.length?` · ${match.linked.length} reliée(s) toute(s) seule(s)`:'')+(last.waiting?` · ${last.waiting} favori(s) trop récent(s), réessaie dans 30 minutes`:'');
+  $('messageSkipped').replaceChildren(...warnings().map(w=>el('li',`⚠ ${w.title} · ${w.why}`)),...last.skipped.map(s=>el('li',`#${s.number}${s.who?' · '+s.who:''} · ${s.reason}`)));await render();return pending;
  }
  // Des règles Firebase plus anciennes refusent les annonces à relier : le reste du compte rendu part quand même.
  async function report(value){
@@ -155,15 +214,16 @@ export async function mountMessaging({api,$,el,run,runVinted,status,sheet,pictur
  }
  async function share(ready){
   await sync();if(!relay||!shared.at)return;
-  if(last.unlinked.length)await relay.write('articles',publicArticles(suggestNumbers('',sheet().rows))).catch(()=>{});
-  await report({...shared,ready,unlinked:last.unlinked.length,waiting:last.waiting,old:last.old,others:last.others});
+  const more=toLink().filter(d=>!last.unlinked.some(u=>u.item===d.item)),why=new Map(toLink().map(d=>[d.item,d.why])),others=last.others.map(o=>o.item&&why.get(o.item)?{...o,why:why.get(o.item)}:o),first=others.filter(o=>o.item);
+  if(toLink().length)await relay.write('articles',publicArticles(suggestNumbers('',sheet().rows))).catch(()=>{});
+  await report({...shared,ready,unlinked:toLink().length,waiting:last.waiting,old:last.old,others:[...first,...more,...warnings(),...others.filter(o=>!o.item)]});
  }
  // L’iPhone choisit l’article d’une annonce lue ici. Le lien est gardé tout de suite, l’offre suit au tour de liaison.
  async function askLink({item,number}){
   if(links[item])return links[item]===number?{ok:true}:{ok:false,reason:`Annonce déjà reliée à l’article ${links[item]}.`};
-  if(!last?.unlinked.some(x=>x.item===item))return {ok:false,reason:'Relance d’abord « Lire mes favoris ».'};
+  const asked=toLink().find(x=>x.item===item);if(!asked)return {ok:false,reason:'Relance d’abord « Lire mes favoris ».'};
   if(!suggestNumbers('',sheet().rows).some(r=>r.number===number))return {ok:false,reason:`L’article ${number} n’est plus en vente dans ton suivi.`};
-  links[item]=number;await api.storage.local.set({lucieVintedLinks:links});linked=true;return {ok:true};
+  await keepLink(item,number,asked.title);linked=true;return {ok:true};
  }
  async function prepareLinked(){
   if(!linked)return;
@@ -177,7 +237,7 @@ export async function mountMessaging({api,$,el,run,runVinted,status,sheet,pictur
   try{
    // Un suivi trop ancien ferait proposer un article déjà vendu.
    await sheet().refresh();status('Lecture de tes notifications Vinted…');
-   const read=favourites(await readNotifications(api));found=read.items;prices={};readAt=Date.now();const ready=await prepare();
+   const read=favourites(await readNotifications(api));found=read.items;prices={};readAt=Date.now();await readOnline();const ready=await prepare();
    plainUntil=0;shared={order,at:readAt,unreadable:read.unreadable};await share(ready);
    status(`${found.length} favori(s) lu(s)${read.unreadable?`, ${read.unreadable} à regarder toi-même`:''}${last.old?`, dont ${last.old} de plus de 3 jours non repris`:''}${last.revised?`, ${last.revised} offre(s) recalculée(s) au prix Vinted`:''}. Rien n’a été envoyé.`);
   }catch(e){await report({order,at:Date.now(),error:e.message||String(e)});throw e;}

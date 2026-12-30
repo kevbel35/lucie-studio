@@ -32,12 +32,12 @@ export function pricedOffer(row,shown){
 
 // Une offre peut attendre longtemps : celle d’un article vendu ou d’une annonce remplacée est retirée, avec sa raison.
 // Republier crée une nouvelle annonce, au numéro Vinted plus grand : reliée au même article, elle remplace l’ancienne.
-export async function retireOffers({rows,sheetAt,links,log,now=Date.now()}){
+export async function retireOffers({rows,sheetAt,links,online=null,log,now=Date.now()}){
  await log.renew(now);const fresh=now-sheetAt<=36e5,sold=new Set(fresh?rows.filter(r=>r.sold).map(r=>r.number):[]),newest={};let retired=0;
  for(const [item,number] of Object.entries(links))if(/^\d+$/.test(item)&&!(newest[number]>=BigInt(item)))newest[number]=BigInt(item);
  for(const e of await log.list()){
   if(e.kind!=='favori'||!['prepared','approved'].includes(e.state)||expired(e,now))continue;
-  const why=sold.has(e.number)?'Article vendu.':/^\d+$/.test(e.item)&&newest[e.number]>BigInt(e.item)?'Annonce republiée depuis ce favori : offre impossible.':'';
+  const why=sold.has(e.number)?'Article vendu.':/^\d+$/.test(e.item)&&newest[e.number]>BigInt(e.item)?'Annonce republiée depuis ce favori : offre impossible.':online?.complete&&e.createdAt<online.at&&!online.listings.some(l=>l.item===e.item)?'Annonce absente de tes annonces Vinted : retirée ou republiée.':'';
   if(why&&(await log.revise(e.key,null,now,why)).ok)retired++;
  }
  return retired;

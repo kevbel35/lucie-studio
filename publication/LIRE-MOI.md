@@ -40,6 +40,8 @@ La base des fiches n’a pas changé de forme : revenir aux fichiers précédent
 « Lire mes favoris » lit tes notifications, puis ouvre l’annonce de chaque favori pour y lire son prix, et prépare une offre par favori. Rien ne part sans ta validation, sur le PC ou l’iPhone.
 
 - Depuis l’iPhone, onglet Offres, le même bouton demande la lecture au PC. Lucie doit y être ouverte dans Chrome, connectée à Google et à Vinted. Le PC attend 2 minutes entre deux lectures et refuse une demande de plus de 15 minutes. Il faut avoir republié les règles Firebase.
+- Lucie lit aussi la page de tes annonces actives, au plus toutes les 30 minutes. Elle relie seule une annonce quand un article du suivi ressort nettement ; au moindre doute, elle affiche ⚠ et te laisse choisir. « Annonces reliées » permet d’annuler un lien.
+- ⚠ signale aussi un article coché en ligne mais absent de Vinted, ou vendu dans le suivi mais encore en ligne. Ton suivi n’est jamais modifié.
 - « Favoris sans offre » donne la raison de chacun : trop récent, vendu, même acheteur. Les favoris de plus de 3 jours ne sont pas repris.
 - L’offre part du prix affiché sur Vinted, pas de celui du tableau ; ton tableau sert au coût d’achat et à savoir si l’article est encore en vente. Si les deux prix diffèrent, l’offre le signale. Prix illisible : pas d’offre. Prix changé depuis : l’offre est recalculée à la lecture suivante et doit être validée à nouveau.
 - « Annonces à relier », sur l’iPhone ou le PC : choisis l’article du suivi qui correspond à l’annonce. Le lien est gardé sur le PC et l’offre est préparée aussitôt. Pour cela, l’iPhone reçoit le numéro, le nom et le prix des articles en vente.
