@@ -132,7 +132,7 @@ export function createQueue({load,save,readSheet,writeSheet,received=()=>{},chan
       const names=tabsOf(batch),tabs=gather(await readSheet(sheet,[SALES,...names.map(k=>TABS[k])]),names,1),at=locate(tabs.sales),patches=new Map(),data=[],sent=[];
       for(const op of batch){
         // Cancelled on this phone during the reading: nothing to send.
-        if(get(op.id)?.state!=='attente')continue;
+        if(!pending(sheet).some(o=>o.id===op.id&&o.state==='attente'))continue;
         const x=judge(op,tabs,at);
         if(x.result==='fait')patches.set(op.id,{state:'fait',done:Date.now()});
         else if(x.data){
@@ -178,7 +178,8 @@ export function createQueue({load,save,readSheet,writeSheet,received=()=>{},chan
       if(!this.canUndo(id))throw Error('Cette saisie ne peut plus être annulée ici. Corrige-la dans le tableau.');
       const op=get(id);if(op.state==='attente'){this.drop(id);return null}
       const undo=DOSSIERS[op.kind]?{...op,id:op.id+'-a',kind:'annulation',of:op.kind,at:Date.now(),state:'attente',sent:false,done:null,lines0:op.lines,lines:DOSSIERS[op.kind].back?.(op)}:{id:op.id+'-a',kind:'annulation',of:op.kind,n:op.n,name:op.name,sheet:op.sheet,at:Date.now(),set:op.before,seen:{...op.seen,...op.set},state:'attente'};
-      add([undo]);return undo;
+      // A cancellation given up earlier leaves its place: two with one identifier would never be sent.
+      store([...all().filter(o=>o.id!==undo.id),undo]);return undo;
     }
   };
 }

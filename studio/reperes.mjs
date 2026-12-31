@@ -5,14 +5,16 @@ const waits=m=>m.gone||m.n!==null&&m.sent!==m.n;
 export function createReperes({G,changed}){
   // One line per photo: { id, n, at, size, file, sent, gone }. « sent » is the number Drive knows, null before the first sending.
   const metas=new Map(),making=new Map(),urls=new Map(),fetching=new Map(),remote=new Map();
-  let db=null,listed=false,running=null,again=false,rest=0,folder=null,trouble='';
-  const request=(mode,run)=>new Promise((resolve,reject)=>{
+  let db=null;
+  const storage=LucieCore.keepOpen(()=>new Promise((resolve,reject)=>{
+    const r=indexedDB.open('LucieReperes',1);r.onupgradeneeded=()=>{r.result.createObjectStore('fiches',{keyPath:'id'});r.result.createObjectStore('images')};r.onsuccess=()=>resolve(db=r.result);r.onerror=()=>reject(r.error);
+  }),()=>db);
+  let listed=false,running=null,again=false,rest=0,folder=null,trouble='';
+  const request=(mode,run)=>storage.use(db=>new Promise((resolve,reject)=>{
     const tx=db.transaction(['fiches','images'],mode);let value;
     tx.oncomplete=()=>resolve(value);tx.onerror=tx.onabort=()=>reject(tx.error);run(tx.objectStore('fiches'),tx.objectStore('images'),r=>{r.onsuccess=()=>{value=r.result}});
-  });
-  const ready=new Promise((resolve,reject)=>{
-    const r=indexedDB.open('LucieReperes',1);r.onupgradeneeded=()=>{r.result.createObjectStore('fiches',{keyPath:'id'});r.result.createObjectStore('images')};r.onsuccess=()=>{db=r.result;resolve()};r.onerror=()=>reject(r.error);
-  }).then(async()=>{
+  }));
+  const ready=storage.start().then(async()=>{
     const old=Date.now()-7*864e5;
     for(const m of await request('readonly',(s,i,take)=>take(s.getAll()))){
       // Taken for a purchase that was given up: nothing refers to it any more.

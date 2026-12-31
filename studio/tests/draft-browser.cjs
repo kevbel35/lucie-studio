@@ -51,6 +51,17 @@ test('a failed save is reported, never announced as stored, and clears once a sa
   assert.deepEqual([result.failed.shown, result.saved, result.hidden, result.stored], [2, true, true, 2]);
 });
 
+test('storage closed by the phone in the background: photos and articles are still saved, without a restart', async () => {
+  const result = await page.evaluate(async () => {
+    const bytes = await (await fetch('./icon-192.png')).arrayBuffer(), before = photos.length; $('toast').textContent = '';
+    clearTimeout(saveTimer); await draftWrite; db.close();
+    await addFiles([new File([bytes], 'back.png', {type: 'image/png'})]);
+    const said = $('toast').textContent; clearTimeout(saveTimer); await draftWrite; db.close();
+    return {said, added: photos.length - before, stored: (await dbGet()).photos.length === photos.length, failed: $('photoSave').className, keys: await dbKeys()};
+  });
+  assert.doesNotMatch(result.said, /non enregistr/); assert.deepEqual([result.added, result.stored, result.failed, result.keys], [1, true, 'mini saved', ['current']]);
+});
+
 test('AUD-07: an unreadable draft must not be overwritten by an empty autosave', async () => {
   await page.evaluate(async () => {
     const bytes = await (await fetch('./icon-192.png')).arrayBuffer(), good = {bytes, type: 'image/png'};

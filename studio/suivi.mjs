@@ -268,7 +268,7 @@ function arrange(rows){
   const key=first?.dataset.stock,shown=key?pick(stock,{list:key}).slice(0,4):[],sign=shown.map(r=>r.n+r.cat).join();
   if(!shown.length){thumbs.remove();return}
   if(thumbs.parentElement!==first)first.append(thumbs);
-  if(thumbs.dataset.sign!==sign){thumbs.dataset.sign=sign;thumbs.replaceChildren(...shown.map(picture))}
+  if(thumbs.dataset.sign!==sign){thumbs.dataset.sign=sign;thumbs.replaceChildren(...shown.map(r=>picture(r)))}
 }
 UI.tint=dark=>{const view=document.body.dataset.view;return view==='home'&&stock?dark?'#153a34':'#12443d':!dark&&['queue','article'].includes(view)?'#ffffff':''};
 const rowOf=key=>document.querySelector('[data-stock='+key+'],[data-home='+key+']');
@@ -371,6 +371,8 @@ window.googleChanged=()=>{const now=G.valid();if(now&&!wasValid)refreshIfOld();w
 window.addEventListener('lucie-offers',e=>{pc=e.detail;drawLinks()});
 // Coming back to a screen, a photo taken meanwhile may replace a drawing.
 window.addEventListener('lucie-view',()=>{delete thumbs.dataset.sign;show();refreshIfOld()});
+// A number corrected, an article saved or removed: the photo kept for these numbers is no longer the right one.
+window.photosMoved=numbers=>{for(const n of numbers){covers.delete(n);for(const key of cards.keys())if(key.endsWith(':'+n))cards.delete(key)}delete thumbs.dataset.sign;show(false)};
 document.addEventListener('visibilitychange',refreshIfOld);
 // The « Photos » count follows the badge of the tab.
 new MutationObserver(()=>{if(stock&&!$('queuePanel').hidden)drawChips()}).observe($('queueBadge'),{childList:true,attributes:true});

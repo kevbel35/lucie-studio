@@ -6,8 +6,9 @@ function openQueue(){return new Promise((resolve,reject)=>{const r=indexedDB.ope
 // Keep the legacy queue untouched. Store new original bytes once, and only load them by request.
 const stateKey='queueState';
 let queueRevision=null,stateStamp=null;
+const storage=C.keepOpen(()=>openQueue().then(d=>store=d),()=>store);
 function transaction(mode,operation){
-  return new Promise((resolve,reject)=>{
+  return storage.use(store=>new Promise((resolve,reject)=>{
     const tx=store.transaction('jobs',mode);
     let value;
     tx.oncomplete=()=>resolve(value);
@@ -15,7 +16,7 @@ function transaction(mode,operation){
     tx.onabort=()=>reject(tx.error);
     try{operation(tx.objectStore('jobs'),result=>{value=result})}
     catch(error){tx.abort();reject(error)}
-  });
+  }));
 }
 function applyState(state){
   if(state)state.rows=separateRows(state.rows);
@@ -296,12 +297,15 @@ async function renumber(id,n){
   j.n=n;j.data=fields(j.data);
   // Only the small header is rewritten, in one transaction: the original photos are not touched.
   await save(true,{header:{...header,n,data:fields(header.data)}});
+  photosMoved(old,n);
   if(day.includes(old))rememberToday([...day.filter(x=>x!==old||jobs.some(k=>k.n===old)),n]);
   if(Number(recall('lucieLastNumber'))===old)remember('lucieLastNumber',String(Math.max(...jobs.map(k=>k.n))));
   // The next capture was numbered after the wrong number: follow the correction while it is still empty.
   if(!photos.length&&number()===old+1){set('article',nextNumber(n)??n);refresh()}
   toast('Article '+old+' corrigé : n° '+n+'.');
 }
+// The stock list keeps the photo it found for a number: tell it which ones to look for again.
+const photosMoved=(...numbers)=>window.photosMoved?.(numbers);
 async function withQueueLock(operation){
   await ready;
   if(!navigator.locks)throw Error('Utilise une version récente de Safari ou Chrome pour protéger la file entre fenêtres.');
@@ -333,7 +337,7 @@ async function selectJobs(value,id){
 }
 async function enqueue(next){if(busy)await window.photosReady?.();if(busy)throw Error('Attends la fin du chargement des photos.');const n=number();if(!n||!photos.length)throw Error('Numéro et photos requis.');C.validate(val('processingMode'),C.splitNotes(val('processingNotes')).text);if(next&&n===999999)throw Error('Numéro maximal atteint. Utilise Ajouter sans changer le numéro.');
 if(val('processingMode')==='new'&&jobs.some(j=>j.n===n)&&!confirm('Le n° '+n+' est déjà dans la file. Enregistrer quand même une deuxième demande avec ce numéro ?'))return;
-const captured=new Set(photos);const j={id:crypto.randomUUID(),createdAt:new Date().toISOString(),n,data:snapshot(),selected:true,link:null};const record=await prepareRecord(j,j.data),day=savedToday();jobs.push(j);await storeRecord(j,record);rememberToday([...day,n]);
+const captured=new Set(photos);const j={id:crypto.randomUUID(),createdAt:new Date().toISOString(),n,data:snapshot(),selected:true,link:null};const record=await prepareRecord(j,j.data),day=savedToday();jobs.push(j);await storeRecord(j,record);photosMoved(n);rememberToday([...day,n]);
 // Clear only after the snapshot commits to IndexedDB, and only what it contains:
 // photos or text added while it was being written belong to the capture that follows.
 forgetRemoved();window.resetChecklist?.();captured.forEach(revoke);photos=photos.filter(p=>!captured.has(p));photos.forEach((p,i)=>{p.role=autoRole(i)});
@@ -858,7 +862,7 @@ async function removeLocal(ids,verified,reason,kept){
   await keepThumbs(chosen.filter(j=>j.link)).catch(()=>{});
   jobs=jobs.filter(j=>!chosen.includes(j));
   for(const key of thumbCache.keys())if(chosen.some(j=>key.startsWith(j.id+':')))thumbCache.delete(key);
-  await save(true,null,chosen);
+  await save(true,null,chosen);photosMoved(...chosen.map(j=>j.n));
   toast('File locale nettoyée.'+(kept?' '+kept+' envoi(s) non vérifié(s) conservé(s). '+reason:''),!!kept);
 }
 q('selectAll').onclick=()=>selectJobs(true);q('selectNone').onclick=()=>selectJobs(false);q('removeSelected').onclick=()=>removeJobs(jobs.filter(chosen).map(j=>j.id));q('removeSent').onclick=()=>removeJobs(jobs.filter(j=>j.link).map(j=>j.id),true);
@@ -877,7 +881,7 @@ for(const id of ['oauthClient','driveParent','pickerKey'])q(id).addEventListener
 try{const c=JSON.parse(localStorage.getItem('lucieDriveConfig')||'{}');q('oauthClient').value=c.client||'';q('driveParent').value=c.parent||'';q('pickerKey').value=c.key||'';folderName=c.folder||'';}catch{}
 try{follow=JSON.parse(localStorage.getItem('lucieSuivi')||'{}')}catch{}
 restoreSession();renderDrive();
-const ready=openQueue().then(async d=>{store=d;await loadQueue();render()});ready.then(resumeTransfer,()=>{});ready.catch(()=>{toast('Stockage indisponible : garde la capture ouverte et exporte-la.',true)});
+const ready=storage.start().then(async()=>{await loadQueue();render()});ready.then(resumeTransfer,()=>{});ready.catch(()=>{toast('Stockage indisponible : garde la capture ouverte et exporte-la.',true)});
 window.addEventListener('focus',()=>{if(!working&&store)withQueueLock(async()=>{if(!working&&await refreshState())render()}).catch(()=>{})});
 window.addEventListener('online',resumeTransfer);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState!=='visible')return;renderDrive();keepAwake();resumeTransfer()});

@@ -127,3 +127,17 @@ test('an emptied cell is sent without a value, never as an empty text', () => {
   assert.deepEqual(sent.map(c => [c.start.sheetId, c.start.rowIndex, c.start.columnIndex, c.rows[0].values[0]]), [[7, 8, 19, {userEnteredValue: {boolValue: false}}], [7, 8, 26, {}], [0, 7, 0, {userEnteredValue: {numberValue: 46000}}], [0, 7, 1, {}], [0, 7, 3, {userEnteredValue: {stringValue: '32x32'}}]]);
   assert.ok(sent.every(c => c.fields === 'userEnteredValue')); assert.throws(() => cellRequests([{range: "'Absent'!A1", values: [[1]]}], {Ventes: 7}), /Onglet introuvable/);
 });
+
+test('a cancellation given up, then asked again, is sent once and never turns in circles', async () => {
+  const again = async heal => {
+    const p = phone([article(1, 'ligne')]), op = p.note('prix', 1, {price: 9}); await p.queue.flush('s');
+    p.queue.undo(op.id); p.sheet.write([{range: "'Ventes'!O9", values: [[15]]}]); await p.queue.flush('s'); assert.equal(p.queue.get(op.id + '-a').state, 'conflit'); p.queue.drop(op.id + '-a');
+    p.sheet.write([{range: "'Ventes'!O9", values: [[9]]}]); const given = JSON.parse(p.saved).find(o => o.id === op.id + '-a'); p.queue.undo(op.id);
+    assert.equal(JSON.parse(p.saved).filter(o => o.id === op.id + '-a').length, 1);
+    // A phone already caught in the loop by the former version recovers.
+    if (heal) p.saved = JSON.stringify([given, ...JSON.parse(p.saved)]);
+    p.calls = []; p.fail = (name, i) => i > 12 ? Error('Loop') : null; await p.queue.flush('s');
+    assert.equal(p.sheet.cell(1, 'Prix annoncé (€)'), 12); assert.equal(p.queue.pending('s').length, 0);
+  };
+  await again(false); await again(true);
+});
