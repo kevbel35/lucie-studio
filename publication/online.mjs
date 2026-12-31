@@ -41,8 +41,8 @@ export function readListings({total,items}){
 // Rend `linked` (sans doute), `doubts` (à vérifier), `missing` (cochés en ligne, absents de Vinted).
 export function matchOnline({listings,rows,links={},known=[],refused={},complete=true}){
  const live=rows.filter(r=>!r.sold&&!r.reason),byNumber=new Map(rows.map(r=>[r.number,r])),linked=[],doubts=[],taken=new Map();
- for(const l of listings)if(links[l.item])taken.set(links[l.item],l.item);
- const free=live.filter(r=>!taken.has(r.number)),open=listings.filter(l=>!links[l.item]);
+ for(const l of listings){const number=links[l.item];if(!number)continue;if(taken.has(number))doubts.push({item:l.item,title:l.title,why:`Deux annonces en ligne sont reliées au ${number}. Retire l’ancienne de Vinted.`,number});taken.set(number,l.item);}
+ const free=live.filter(r=>!taken.has(r.number)),held=live.filter(r=>taken.has(r.number)),open=listings.filter(l=>!links[l.item]);
  const titles=new Map();for(const {title,number} of known){const t=sameTitle(title);if(t)(titles.get(t)||titles.set(t,new Set()).get(t)).add(number);}
  const scores=new Map(open.map(l=>[l.item,free.map(r=>compare(l,r)).sort((a,b)=>b.score-a.score||Number(a.number)-Number(b.number))]));
  const twice=new Map();for(const l of listings){const t=sameTitle(l.title);twice.set(t,(twice.get(t)||0)+1);}
@@ -50,8 +50,12 @@ export function matchOnline({listings,rows,links={},known=[],refused={},complete
   const ranked=scores.get(l.item),best=ranked[0],row=best&&byNumber.get(best.number),sure=ranked.filter(c=>c.known),close=(sure.length?sure:ranked.filter(c=>c.score>=3)).slice(0,5).map(c=>c.number);
   const doubt=why=>doubts.push({item:l.item,title:l.title,why,best:close});
   const same=[...(titles.get(sameTitle(l.title))||[])].filter(n=>free.some(r=>r.number===n));
+  // Republiée avant le retrait de l’ancienne annonce : son article est déjà pris, un voisin ne doit pas la recevoir.
+  const older=held.map(r=>({...compare(l,r),same:!!titles.get(sameTitle(l.title))?.has(r.number)})).filter(c=>c.known&&c.score>=5&&c.score>(best?.known?best.score:0)||c.same).sort((a,b)=>b.same-a.same||b.score-a.score)[0];
+  if(older){close.unshift(older.number);close.splice(5);}
   if(twice.get(sameTitle(l.title))>1){doubt('Deux annonces en ligne portent ce titre.');continue;}
   if(refused[l.item]&&(refused[l.item]===same[0]||refused[l.item]===best?.number)){doubt('Tu as annulé le lien proposé : choisis l’article.');continue;}
+  if(older){doubt(`Ressemble au ${older.number}, déjà relié à une autre annonce en ligne.`);continue;}
   if(same.length===1&&byNumber.get(same[0]).vinted&&ranked.find(c=>c.number===same[0]).size>=0){linked.push({item:l.item,title:l.title,number:same[0]});continue;}
   if(best?.known&&best.size<0){doubt('La taille ne correspond pas au suivi.');continue;}
   if(best?.known&&best.near>2){doubt('Le prix est très différent de ton suivi.');continue;}

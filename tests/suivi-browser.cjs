@@ -171,3 +171,23 @@ test('the last list is kept for the day only, and is always in front', async () 
   await page.evaluate(() => {const f = JSON.parse(localStorage.getItem('lucieFiltre')); f.day--; localStorage.setItem('lucieFiltre', JSON.stringify(f));}); await page.reload(); await page.evaluate(() => window.draftReady); await page.click('[data-view=queue]');
   assert.equal((await shown(page)).length, 7); assert.deepEqual(page.failures, []);
 });
+
+test('the first card of the home shows its articles without any camera button', async () => {
+  google.rows = [1, 2, 3].map(n => article(n, 'encaisser')); await page.evaluate(() => lucieStock.refresh());
+  await page.waitForFunction(() => document.querySelectorAll('.home-thumbs .stock-shot').length === 3); await page.waitForTimeout(300);
+  assert.equal(await page.locator('.home-thumbs button').count(), 0);
+});
+
+test('a corrected number takes its photo along; the queue survives a storage closed by the phone', async () => {
+  // Every connection is remembered so that the test can close them, as an iPhone does in the background.
+  await page.addInitScript(() => {window.opened = []; const open = indexedDB.open.bind(indexedDB); indexedDB.open = (...a) => {const r = open(...a); r.addEventListener('success', () => window.opened.push(r.result)); return r;};});
+  await page.reload(); await page.evaluate(() => window.draftReady); await page.waitForFunction(() => window.opened.length >= 3);
+  const save = async n => {await page.evaluate(async n => {
+    studioNavigate('capture'); const c = document.createElement('canvas'); c.width = c.height = 60; c.getContext('2d').fillRect(0, 0, 60, 60); const blob = await new Promise(r => c.toBlob(r, 'image/jpeg'));
+    set('article', n); await addFiles([new File([blob], 'a.jpg', {type: 'image/jpeg'})]); window.opened.forEach(d => d.close()); document.getElementById('queueAdd').click();}, n); await page.waitForFunction(() => !photos.length && !document.getElementById('queueAdd').disabled);};
+  const row = n => page.locator('.stockRow', {has: page.getByRole('button', {name: new RegExp('^Article ' + n + ',')})});
+  await save(1); await page.evaluate(() => {window.opened.forEach(d => d.close()); studioNavigate('queue');}); await chip(page, 'Tous'); await row(1).locator('img').waitFor(); assert.equal(await row(2).locator('img').count(), 0);
+  await chip(page, /^Photos/); await page.locator('.queueOpen:visible').first().click(); await page.getByRole('button', {name: 'Corriger le n°'}).click(); await page.fill('#renumberInput', '2'); await page.getByRole('button', {name: 'Corriger', exact: true}).click();
+  await page.waitForFunction(() => /corrigé/.test(document.getElementById('toast').textContent)); await chip(page, 'Tous'); await row(2).locator('img').waitFor(); assert.equal(await row(1).locator('img').count(), 0, 'The former number no longer shows this photo');
+  assert.deepEqual(page.failures, []);
+});

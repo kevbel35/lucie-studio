@@ -110,7 +110,18 @@
     const i=instructions(job);
     return `Article ${job.n} — ${i.mode_label}\nDemande : ${job.id}\n${i.notes ? 'Précisions : '+i.notes+'\n' : ''}Appliquer le prompt officiel Lucie. Les images sont des originaux à traiter. Conserver les originaux et archiver les anciennes vues finales avant remplacement. Pour un ajout ou remplacement, retrouver le dossier final existant sans doublon. En cas de cible ambiguë, demander une précision. Actualiser titre.txt, description.txt et annonce.json uniquement après contrôle. Ne pas modifier le suivi ni publier sur Vinted.\n${job.data.photos.some(p=>p.recovered)?'Certaines images ont été récupérées en JPEG depuis la vue disponible après une erreur de lecture ; elles sont signalées dans instructions.json.\n':''}Ordre des nouvelles photos :\n${i.photos.map(p=>p.position+'. '+p.name).join('\n')}\n`;
   }
-  const api={MODES,splitNotes,joinNotes,driveId,modeOf,validate,rawFiles,readOriginalBytes,packBlob,packData,unpackData,instructions,requestText};
+  // An iPhone can close the storage of an app left in the background: every later access then fails until a restart.
+  // It is opened again once, and the same work is done again, since a transaction is all or nothing.
+  function keepOpen(open,now){
+    let opening=null;
+    const lost=error=>error?.name==='InvalidStateError'||error?.name==='UnknownError'&&/connection|database/i.test(error.message);
+    const start=()=>opening||=open().finally(()=>{opening=null});
+    return {start,async use(run){
+      const used=now()||await start();
+      try{return await run(used)}catch(error){if(!lost(error))throw error;return run(now()!==used?now():await start())}
+    }};
+  }
+  const api={keepOpen,MODES,splitNotes,joinNotes,driveId,modeOf,validate,rawFiles,readOriginalBytes,packBlob,packData,unpackData,instructions,requestText};
   if(typeof module!=='undefined')module.exports=api;
   root.LucieCore=api;
 })(globalThis);

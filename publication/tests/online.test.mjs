@@ -34,3 +34,12 @@ test('écarts : vendu ou non coché dans le suivi, mais encore en ligne',()=>{
  const rows=[row('1','Lee','jean','30',10,{sold:true}),row('2','Lee','chemise','M',10,{vinted:false}),row('3','Lee','pull','M',10)],listings=[ad('1','a','','',1),ad('2','b','','',1),ad('3','c','','',1)];
  const r=matchOnline({rows,listings,links:{1:'1',2:'2',3:'3'}});assert.deepEqual(r.doubts.map(d=>d.number),['1','2']);assert.match(r.doubts[0].why,/vendu/);assert.match(r.doubts[1].why,/pas coché/);assert.deepEqual(r.missing,[]);
 });
+test('republication : ancienne annonce encore en ligne, jamais reliée au voisin qui lui ressemble',()=>{
+ const rows=[row('1','Levis','511 bleu slim','32',20),row('2','Levis','jean slim','32',20)],old=ad('10','Jean Levi’s 511 bleu slim','Levis','32',20),fresh=ad('20','Levi’s 511 slim bleu W32','Levis','32',20);
+ const r=matchOnline({rows,listings:[old,fresh],links:{10:'1'}});assert.deepEqual(r.linked,[]);assert.match(why(r,'20'),/Ressemble au 1, déjà relié/);assert.equal(r.doubts[0].best[0],'1');
+ // Le même titre qu’une ancienne annonce connue suffit au doute, même sans marque lisible.
+ const known=[{title:'Belle trouvaille',number:'1'}],same=matchOnline({rows,listings:[old,ad('21','Belle trouvaille','Levis','32',20)],links:{10:'1'},known});assert.deepEqual(same.linked,[]);assert.match(why(same,'21'),/Ressemble au 1/);
+ // La vraie deuxième annonce reste reliée seule.
+ assert.deepEqual(matchOnline({rows,listings:[old,ad('22','Jean Levis slim W32','Levis','32',20)],links:{10:'1'}}).linked.map(l=>l.number),['2']);
+ const twice=matchOnline({rows,listings:[old,fresh],links:{10:'1',20:'1'}});assert.deepEqual(twice.doubts.map(d=>[d.item,d.number]),[['20','1']]);assert.match(twice.doubts[0].why,/Deux annonces en ligne sont reliées au 1/);
+});
