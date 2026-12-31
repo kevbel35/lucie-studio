@@ -1,7 +1,7 @@
 // Journal des envois de la messagerie. Il n’envoie rien : il autorise un envoi, une seule fois, et garde sa trace.
 // États : prepared → approved → sending → sent | uncertain | failed ; et cancelled, expired.
 const MINUTE=6e4,HOUR=60*MINUTE,DAY=24*HOUR;
-export const LOG_DEFAULTS={favouritesPerDay:7,startHour:8,endHour:22,prepareHours:30*24,approvalHours:2,cancelMinutes:2,keepDays:90};
+export const LOG_DEFAULTS={favouritesPerDay:15,startHour:8,endHour:22,prepareHours:30*24,approvalHours:2,cancelMinutes:2,keepDays:90};
 const STOP='!arret',NEEDS_KEVIN=new Set(['favori','lot']),KINDS=new Set(['favori','lot','reponse']);
 const part=value=>{const s=String(value??'').trim();if(!s)throw Error('Information manquante pour identifier cet envoi.');return encodeURIComponent(s);};
 
