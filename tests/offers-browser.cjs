@@ -148,7 +148,12 @@ let browser;const servers=[];
   // L’offre a attendu un jour : l’annonce est relue avant l’envoi. Prix changé, elle repasse par le propriétaire ; illisible, rien ne part.
   const age=()=>pc.evaluate(()=>new Promise((ok,no)=>{const r=indexedDB.open('lucie-messagerie');r.onsuccess=()=>{const t=r.result.transaction('envois','readwrite').objectStore('envois'),q=t.getAll();q.onsuccess=()=>{for(const e of q.result)if(e.number==='74')t.put({...e,createdAt:e.createdAt-864e5});};t.transaction.oncomplete=()=>{r.result.close();ok();};t.transaction.onerror=no;};}));
   const before=await pc.evaluate(()=>opened.length),leave=async()=>{await free();phone.once('dialog',accept);await offer(74).getByRole('button',{name:/^Envoyer/}).click();};
-  await age();prices['504']='50,00';await leave();await offer(74).getByText('Prix changé sur Vinted (50').waitFor({timeout:40000});assert.match(await offer(74).textContent(),/45\s€/);
+  // Une offre vient de partir : la suivante attend 5 minutes, avec son heure, et s’annule depuis l’iPhone.
+  const later=()=>pc.evaluate(()=>{const real=Date.now;Date.now=()=>real()+5*6e4;});
+  await age();prices['504']='50,00';await leave();await offer(74).getByText(/^Programmée vers \d+ h \d\d\.$/).waitFor({timeout:40000});await offer(74).getByRole('button',{name:/^Annuler/}).waitFor();assert.equal(await offer(74).getByRole('button',{name:/^Envoyer/}).count(),0);
+  await pc.locator('#messageList li').filter({hasText:'Programmée vers'}).waitFor();assert.equal(await pc.evaluate(()=>Object.keys(store.lucieToSend).length),1);assert.equal(await pc.getByRole('button',{name:/^Envoyer sur Vinted/}).count(),0);assert.equal(await pc.evaluate(()=>opened.length),before);
+  if(process.env.SHOTS){await phone.screenshot({path:process.env.SHOTS+'/offers-phone-queue.png',fullPage:true});await pc.screenshot({path:process.env.SHOTS+'/offers-pc-queue.png',fullPage:true});}
+  await later();await offer(74).getByText('Prix changé sur Vinted (50').waitFor({timeout:40000});assert.match(await offer(74).textContent(),/45\s€/);
   if(process.env.SHOTS)await phone.screenshot({path:process.env.SHOTS+'/offers-phone-changed.png',fullPage:true});
   await age();prices['504']='illisible';await leave();await offer(74).getByText('Annonce introuvable sur Vinted').waitFor({timeout:60000}).catch(async()=>{throw Error(await offer(74).textContent());});
   await free();await pc.getByRole('button',{name:'Annuler : article 74'}).waitFor();assert.equal(await pc.evaluate(()=>opened.length),before);
@@ -169,7 +174,7 @@ let browser;const servers=[];
   await free();await pc.evaluate(()=>{favs.push(['4444','503','Chemise Lee']);});await pc.locator('#messageRead').click();await status(/3 favori\(s\) lu/);await free();
   await pc.locator('#messageLinks select').selectOption('71');await pc.locator('#messageLinks button').click();await status(/reliée à l’article n° 71/);await free();
   await phone.locator('#offersMessage summary').click();await phone.locator('#offersType').selectOption('');await pc.locator('#messageOptions summary').click();await pc.locator('#messageType').selectOption('simple');
-  await pc.locator('#messageAuto').check();await pc.waitForFunction(()=>/4 offre\(s\) visibles/.test(document.getElementById('relayState').textContent));await menu('offersRefresh');await pc.getByRole('button',{name:'Valider : article 71'}).click();
+  await pc.locator('#messageAuto').check();await pc.waitForFunction(()=>/4 offre\(s\) visibles/.test(document.getElementById('relayState').textContent));await menu('offersRefresh');await pc.getByRole('button',{name:'Valider : article 71'}).click();await status(/Offre validée\. Programmée vers/);await later();
   await status(/Offre envoyée sur Vinted : article n° 71/);await pc.bringToFront();assert.deepEqual(await vinted.evaluate(()=>sentOffers),[36]);assert.match(await pc.evaluate(()=>opened.at(-1)),/receiver_id=4444&item_id=503$/);
   assert.match((await vinted.evaluate(()=>sentTexts))[0],/petite offre/);
   await pc.locator('#messageAuto').uncheck();
