@@ -1,7 +1,7 @@
 // Journal des envois de la messagerie. Il n’envoie rien : il autorise un envoi, une seule fois, et garde sa trace.
 // États : prepared → approved → sending → sent | uncertain | failed ; et cancelled, expired.
 const MINUTE=6e4,HOUR=60*MINUTE,DAY=24*HOUR;
-export const LOG_DEFAULTS={favouritesPerDay:15,startHour:8,endHour:22,prepareHours:30*24,approvalHours:2,cancelMinutes:2,keepDays:90};
+export const LOG_DEFAULTS={favouritesPerDay:20,gapMinutes:5,startHour:8,endHour:22,prepareHours:30*24,approvalHours:4,cancelMinutes:2,keepDays:90};
 const STOP='!arret',NEEDS_KEVIN=new Set(['favori','lot']),KINDS=new Set(['favori','lot','reponse']);
 const part=value=>{const s=String(value??'').trim();if(!s)throw Error('Information manquante pour identifier cet envoi.');return encodeURIComponent(s);};
 
@@ -19,6 +19,8 @@ export const lapsed=(e,now=Date.now(),settings=LOG_DEFAULTS)=>!e.claimedAt&&(e.s
 // L’offre reste, sans l’accord ni son message.
 const unapproved=({approvedAt,approvedBy,message,note,...rest})=>({...rest,state:'prepared'});
 const entries=tx=>tx.all().filter(e=>e.key!==STOP);
+// Les offres ne partent jamais en rafale. Un envoi incertain compte : il est peut-être parti.
+const nextAfter=(all,settings)=>all.reduce((at,e)=>NEEDS_KEVIN.has(e.kind)&&['sent','uncertain'].includes(e.state)&&e.claimedAt?Math.max(at,e.claimedAt+settings.gapMinutes*MINUTE):at,0);
 
 // `store.transact(fn)` exécute fn({get,all,put}) sans interruption possible par un autre envoi.
 export function createSendLog(store,options={}){
@@ -35,6 +37,7 @@ export function createSendLog(store,options={}){
    // Un envoi incertain compte : il est peut-être parti.
    const buyers=new Set(all.filter(x=>NEEDS_KEVIN.has(x.kind)&&['sent','uncertain'].includes(x.state)&&sameDay(x.claimedAt,now)).map(x=>x.buyer));
    if(!buyers.has(e.buyer)&&buyers.size>=settings.favouritesPerDay)return 'Limite du jour atteinte pour les favoris.';
+   if(now<nextAfter(all,settings))return 'Une offre vient de partir : la suivante attend son tour.';
   }
   return null;
  };
@@ -75,6 +78,8 @@ export function createSendLog(store,options={}){
   stop:(reason,now=Date.now())=>store.transact(tx=>{tx.put({key:STOP,reason:reason||'arrêt demandé.',at:now});return {ok:true};}),
   resume:()=>store.transact(tx=>{tx.remove(STOP);return {ok:true};}),
   stopped:()=>store.transact(tx=>tx.get(STOP)||null),
+  // Heure à partir de laquelle la prochaine offre peut partir ; 0 si rien n’est parti.
+  nextAt:()=>store.transact(tx=>nextAfter(entries(tx),settings)),
   list:()=>store.transact(entries),
   // Après 90 jours, seuls la clé et l’état restent, pour ne jamais recontacter deux fois.
   purge:(now=Date.now())=>store.transact(tx=>{const old=entries(tx).filter(e=>now-e.createdAt>settings.keepDays*DAY&&!e.purged&&e.state!=='sending');for(const {key,kind,state,createdAt} of old)tx.put({key,kind,state:['prepared','approved'].includes(state)?'expired':state,createdAt,purged:true});return old.length;})

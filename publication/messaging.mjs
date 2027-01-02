@@ -100,14 +100,14 @@ async function applyOrder(id,value,entries,log,now,fallback,{askRead,askLink,ask
   const said=messageText(message,now);if(!said.ok&&!read.order.approved)return said;
   const done=read.order.approved?{ok:true}:await log.approve(key,{price,text,by:'kevin',message},now);
   // L’envoi lui-même reste soumis au journal : heures, limite du jour, une seule fois.
-  if(done.ok&&action==='partir')askSend(key,now);return done;
+  if(done.ok&&action==='partir')await askSend(key,now);return done;
  }
  return {ok:false,reason:'Les brouillons à distance ne sont pas encore disponibles.'};
 }
 const noRead=async()=>({ok:false,reason:'Lecture à distance indisponible.'}),noLink=async()=>({ok:false,reason:'Liaison à distance indisponible.'});
 // Un tour de liaison : lire les ordres de l’iPhone, répondre, puis publier les offres à jour.
 // `enrich` complète une offre préparée par une version plus ancienne. `details` à false : règles Firebase pas encore republiées.
-export async function syncRelay({relay,log,message=DEFAULT_MESSAGE,now=Date.now(),askRead=noRead,askLink=noLink,askSend=()=>{},enrich=e=>e,details=true}){
+export async function syncRelay({relay,log,message=DEFAULT_MESSAGE,now=Date.now(),askRead=noRead,askLink=noLink,askSend=()=>{},plan=async()=>{},enrich=e=>e,details=true}){
  const mine=async()=>(await log.list()).filter(e=>e.kind==='favori'&&validID(e.ref)),results=await relay.read('resultats')||{};
  const orders=Object.entries(await relay.read('ordres')||{}).filter(([id])=>validID(id)).sort(([,a],[,b])=>(b?.action==='arreter')-(a?.action==='arreter')||a?.createdAt-b?.createdAt);
  for(const [id,value] of orders){
@@ -115,6 +115,7 @@ export async function syncRelay({relay,log,message=DEFAULT_MESSAGE,now=Date.now(
   await relay.remove('ordres/'+id);
  }
  for(const [id,r] of Object.entries(results))if(validID(id)&&!(now-r?.at<(r?.state==='publie'?PUBLISHED_LIFE:DAY)))await relay.remove('resultats/'+id);
+ await plan();
  const offers=(await mine()).filter(e=>['prepared','approved'].includes(e.state)&&!expired(e,now)||now-(e.finishedAt??e.createdAt)<SHOWN);
  const publish=full=>relay.write('offres',Object.fromEntries(offers.map(e=>[e.ref,publicOffer({...enrich(e),state:expired(e,now)?'expired':e.state},{name:e.name,price:e.shown},full)])));
  // D’anciennes règles refusent les détails : les offres partent quand même, sans eux.

@@ -26,16 +26,24 @@ test('journal : l’accord vaut pour un prix et un texte',async()=>{
  assert.equal((await log.claim(entry.key,T)).ok,false);
 });
 test('journal : accords et propositions expirent',async()=>{
- const {log}=setup(),key=await ready(log,fav('a'));assert.match((await log.claim(key,T+2*H+1)).reason,/expiré/);assert.equal((await log.claim(key,T)).ok,false);
+ const {log}=setup(),key=await ready(log,fav('a'));assert.match((await log.claim(key,T+4*H+1)).reason,/expiré/);assert.equal((await log.claim(key,T)).ok,false);
  const [e]=await log.list();assert.deepEqual([e.state,e.approvedAt,e.approvedBy],['prepared',undefined,undefined]);
- await log.approve(key,{price:16,text:e.text,by:'kevin'},T+29*24*H);assert.equal(await log.renew(T+29*24*H+H),0);assert.equal(await log.renew(T+29*24*H+3*H),1);assert.equal((await log.list())[0].state,'prepared');
+ await log.approve(key,{price:16,text:e.text,by:'kevin'},T+29*24*H);assert.equal(await log.renew(T+29*24*H+H),0);assert.equal(await log.renew(T+29*24*H+5*H),1);assert.equal((await log.list())[0].state,'prepared');
  const {entry}=await log.prepare(fav('b'),T);assert.match((await log.approve(entry.key,{price:16,text:entry.text,by:'kevin'},T+30*24*H+1)).reason,/expirée/);
 });
-test('journal : quinze personnes par jour pour les favoris, envoi incertain compris',async()=>{
- const {log}=setup();for(const [i,b] of ['a',...Array.from({length:14},(_,i)=>'p'+i)].entries()){const key=await ready(log,fav(b));assert.equal((await log.claim(key,T)).ok,true);await log.finish(key,i?'sent':'uncertain','',T);}
- const key=await ready(log,fav('e'));assert.match((await log.claim(key,T)).reason,/Limite du jour/);
- assert.equal((await log.claim(await ready(log,fav('a','70')),T)).ok,true);
+test('journal : vingt personnes par jour pour les favoris, envoi incertain compris',async()=>{
+ const {log}=setup();for(const [i,b] of ['a',...Array.from({length:19},(_,i)=>'p'+i)].entries()){const at=T+i*5*MIN,key=await ready(log,fav(b));assert.equal((await log.claim(key,at)).ok,true);await log.finish(key,i?'sent':'uncertain','',at);}
+ const end=T+20*5*MIN,key=await ready(log,fav('e'));assert.match((await log.claim(key,end)).reason,/Limite du jour/);
+ assert.equal((await log.claim(await ready(log,fav('a','70')),end)).ok,true);
  const next=createSendLog(memory()),k=await ready(next,fav('z'),'kevin',T+24*H);assert.equal((await next.claim(k,T+24*H)).ok,true);
+});
+test('journal : cinq minutes entre deux offres, envoi incertain compris, pas après un échec',async()=>{
+ const {log}=setup(),[a,b,c,d]=[await ready(log,fav('a')),await ready(log,fav('b')),await ready(log,fav('c')),await ready(log,fav('d'))];assert.equal(await log.nextAt(),0);
+ await log.claim(a,T);await log.finish(a,'failed','',T);assert.equal(await log.nextAt(),0);
+ assert.equal((await log.claim(b,T)).ok,true);await log.finish(b,'uncertain','',T);assert.equal(await log.nextAt(),T+5*MIN);
+ assert.match((await log.ready(c,T+5*MIN-1)).reason,/son tour/);assert.match((await log.claim(c,T+5*MIN-1)).reason,/son tour/);assert.equal((await log.claim(c,T+5*MIN)).ok,true);await log.finish(c,'sent','',T+6*MIN);assert.equal(await log.nextAt(),T+10*MIN);
+ // Une réponse n’attend pas le tour des offres.
+ assert.equal((await log.claim(await ready(log,reply()),T+6*MIN)).ok,true);assert.equal((await log.claim(d,T+10*MIN)).ok,false);
 });
 test('journal : heures, un envoi à la fois et délai d’annulation',async()=>{
  const {log}=setup(),night=new Date(2026,11,22,22).getTime();

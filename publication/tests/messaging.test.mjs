@@ -98,6 +98,11 @@ test('liaison : « Envoyer » valide et demande l’envoi, une offre déjà part
  assert.equal((await go(4)).state,'ok');assert.equal(asked.length,2);assert.equal((await log.claim(e.key,NOW)).ok,true);assert.match((await go(5)).reason,/déjà traitée/);assert.equal(asked.length,2);
  await log.stop('x',NOW);assert.equal((await go(6)).state,'refuse');
 });
+test('liaison : une offre validée qui attend son tour s’annule depuis l’iPhone',async()=>{
+ const log=memoryLog();await prepare(log,[fav('a','1')]);const relay=fakeRelay({});await syncRelay({relay,log,now:NOW});const [ref]=Object.keys(relay.tree.offres);
+ relay.tree.ordres={[ID(1)]:{action:'partir',offer:ref,price:36,createdAt:NOW}};await syncRelay({relay,log,now:NOW});assert.equal((await log.list())[0].state,'approved');
+ relay.tree.ordres={[ID(2)]:{action:'ignorer',offer:ref,createdAt:NOW}};await syncRelay({relay,log,now:NOW});assert.equal(relay.tree.resultats[ID(2)].state,'ok');const [e]=await log.list();assert.equal(e.state,'cancelled');assert.equal((await log.claim(e.key,NOW)).ok,false);
+});
 test('liaison : l’iPhone choisit un type et un jour, sinon le réglage du PC s’applique',async()=>{
  const run=async(extra,message)=>{const log=memoryLog();await prepare(log,[fav('a','1')]);const relay=fakeRelay({});await syncRelay({relay,log,now:NOW});const [ref]=Object.keys(relay.tree.offres);
   relay.tree.ordres={[ID(1)]:{action:'envoyer',offer:ref,price:36,createdAt:NOW,...extra}};await syncRelay({relay,log,message,now:NOW});assert.doesNotMatch(JSON.stringify(relay.tree),/Merci/);return {answer:relay.tree.resultats[ID(1)],entry:(await log.list())[0]};};
@@ -123,7 +128,7 @@ test('hors des heures : le refus du journal est celui que le panneau explique',a
  const {reason}=await log.ready(e.key,late);assert.ok(readFileSync(new URL('../messaging-panel.mjs',import.meta.url),'utf8').includes(`reason==='${reason}'`),reason);
 });
 test('heures affichées : les mêmes que celles du journal des envois',()=>{
- assert.deepEqual(SEND_HOURS,{start:LOG_DEFAULTS.startHour,end:LOG_DEFAULTS.endHour,approval:LOG_DEFAULTS.approvalHours});
+ assert.deepEqual(SEND_HOURS,{start:LOG_DEFAULTS.startHour,end:LOG_DEFAULTS.endHour,approval:LOG_DEFAULTS.approvalHours,gap:LOG_DEFAULTS.gapMinutes});
  assert.deepEqual([7,8,21,22].map(h=>sendingNow(new Date(2026,11,22,h,30).getTime())),[false,true,true,false]);
 });
 test('code de liaison : sans mot de passe, refusé s’il est modifié',()=>{

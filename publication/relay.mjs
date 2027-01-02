@@ -40,7 +40,7 @@ export function readOrder(id,value,offers,now=Date.now()){
  if(action==='brouillon'){const number=normalizeNumber(value.number);return number?{ok:true,order:{id,action,number}}:refused('Numéro d’article incorrect.');}
  if(action==='relier'){const item=linkItem(value.offer),number=normalizeNumber(value.number);return item&&number?{ok:true,order:{id,action,item,number}}:refused('Annonce ou article non reconnu.');}
  const offer=validID(value.offer)?offers.find(o=>o.ref===value.offer):null;
- if(!offer)return refused('Offre introuvable.');if(offer.state!=='prepared'&&!(action==='partir'&&offer.state==='approved'))return refused('Offre déjà traitée.');
+ if(!offer)return refused('Offre introuvable.');if(offer.state!=='prepared'&&!(['partir','ignorer'].includes(action)&&offer.state==='approved'))return refused('Offre déjà traitée.');
  // « partir » : Kevin valide et demande l’envoi du même geste. Trop tard, l’offre ne doit pas partir par surprise.
  if(action==='partir'&&age>READ_LIFE)return refused('Demande trop ancienne : touche Envoyer à nouveau.');
  if(action!=='ignorer'&&value.price!==offer.price)return refused('Le prix a changé : nouvel accord nécessaire.');
