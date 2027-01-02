@@ -23,6 +23,8 @@ beforeEach(async () => {
     if (request.method() === 'OPTIONS') return route.fulfill({status: 204, headers});
     assert.equal(request.method(), 'GET', 'The accounts never write');
     const ranges = url.searchParams.getAll('ranges'), b = books(sheet, google.year || 2026); google.asked.push(ranges.join(' '));
+    const old = /'Bilan (\d{4})'/.exec(ranges[0]);
+    if (old) return Number(old[1]) === google.kept ? route.fulfill({headers, json: {valueRanges: [{values: books(sheet, google.kept).balance}, {values: books(sheet, google.kept).declared}]}}) : route.fulfill({status: 400, headers, json: {error: {message: 'Unable to parse range'}}});
     return route.fulfill({headers, json: {valueRanges: sheet.read(ranges).map((r, i) => /republier/.test(ranges[i]) ? {values: [[14, 'jours', '', 'eBay', 14]]} : /Bilan/.test(ranges[i]) ? {values: b.balance} : /Déclarations/.test(ranges[i]) ? {values: google.broken ? [['Année', 2026]] : b.declared} : r)}});
   });
   page = await visit('2026-12-23T12:00:00+01:00');
@@ -45,7 +47,7 @@ const shot = async (name, full = false) => {if (shots) {if (full) await page.add
 
 test('the accounts load only when opened, then month, quarter and year say what the sheet says', async () => {
   assert.equal(google.asked.length, 1); assert.equal(await page.evaluate(() => performance.getEntriesByType('resource').some(r => /comptes/.test(r.name))), false);
-  await open(); assert.equal(google.asked.length, 2); await shot('comptes');
+  await open(); assert.equal(google.asked.length, 3); assert.equal(await page.locator('.years').count(), 0, 'No tabs kept for 2025: no choice of year'); await shot('comptes');
   assert.match(await panel('.accounts-top'), /Encaissé en décembre\s+152,50 €\s+115,00 € en novembre\s+Marge après frais\s+133,00 €\s+100,00 € en novembre/);
   assert.match(await panel('.money'), /Encaissé\s+152,50 €\s+Coût des articles vendus\s+− 15,00 €\s+Frais\s+− 4,50 €\s+Marge après frais\s+133,00 €\s+Achats de stock\s+6,00 €\s+Trésorerie\s+142,00 €/);
   await page.getByRole('button', {name: /^Novembre : 115,00 € encaissés/}).click(); assert.match(await panel('.money'), /Encaissé\s+115,00 €/); assert.match(await panel('.segments'), /Novembre/);
@@ -63,6 +65,18 @@ test('the reminder is off until asked for, then leaves once declared', async () 
   const seen = () => page.locator('[data-home=declare]').isVisible(); await page.close(); page = await visit('2027-01-05T12:00:00+01:00'); assert.equal(await seen(), false);
   await open(); assert.match(await panel('#accountsPanel .notice'), /réglé sur 2026/); await page.check('.switch input'); await page.click('#accountsPanel .view-head button'); assert.equal(await seen(), true); assert.match(await panel('[data-home=declare]'), /4e trimestre 2026, au plus tard le 31 janvier/);
   await page.click('[data-home=declare]'); assert.match(await panel('.declare'), /4e trimestre, à déclarer/); await tap('C’est déclaré'); assert.match(await panel('.declare'), /4e trimestre, déclaré/); await page.click('[data-view=home]'); assert.equal(await seen(), false);
+});
+
+test('once the sheet is on 2027, 2026 stays one tap away and the reminder opens its last quarter', async () => {
+  google.year = 2027; google.kept = 2026; await page.close(); page = await visit('2027-01-05T12:00:00+01:00'); await page.click('#homeMoney'); await page.waitForSelector('.years'); await unfold();
+  assert.match(await panel('.accounts-top'), /Encaissé en janvier\s+0,00 €/); assert.equal(await page.getAttribute('.years button:last-child', 'aria-pressed'), 'true'); await page.check('.switch input');
+  await tap('2026'); assert.match(await panel('.accounts-top'), /Encaissé en décembre\s+152,50 €/); assert.match(await panel('.export'), /Mêmes totaux que ton tableau/); await shot('comptes-2026'); await tap('Année'); assert.match(await panel('.accounts-top'), /en 2026\s+267,50 €/);
+  await page.click('#accountsPanel .view-head button'); await page.click('[data-home=declare]'); assert.match(await panel('.declare'), /4e trimestre\s+267,50 €[\s\S]*à déclarer/);
+  // First opening from the reminder, before the year has ever been read.
+  await page.evaluate(() => {for (const k of Object.keys(localStorage)) if (/"declared"/.test(localStorage[k])) localStorage.removeItem(k);}); await page.close(); page = await visit('2027-01-05T12:00:00+01:00');
+  await page.click('[data-home=declare]'); await page.waitForFunction(() => /4e trimestre, à déclarer/.test(document.querySelector('.declare')?.textContent)); assert.equal(await page.getAttribute('.years button:first-child', 'aria-pressed'), 'true');
+  // Without the two tabs, the screen says what to do instead of showing another quarter in silence.
+  google.kept = 0; await page.clock.setFixedTime(new Date('2027-01-05T12:05:00+01:00')); await page.locator('#accountsPanel .home-sync').click(); await page.waitForFunction(() => !document.querySelector('.years')); await page.click('#accountsPanel .view-head button'); await page.click('[data-home=declare]'); assert.match(await panel(), /4e trimestre 2026 n’est pas lisible/);
 });
 
 test('the file holds the lines of the period, and says when its totals are those of the sheet', async () => {
