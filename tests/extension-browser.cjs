@@ -29,6 +29,21 @@ let browser,server;
   await page.waitForFunction(()=>document.getElementById('title').value==='Fixture conservée');
   assert.equal(await page.locator('#description').inputValue(),'Texte exact.');
   assert.equal(await page.locator('#onlineFolder').inputValue(),'https://drive.google.com/drive/folders/existing');
+  // Varier le texte avant une republication : les faits restent, l’ancien texte revient d’un clic, sans changement en attente.
+  await page.locator('#variantNew').click();assert.match(await page.locator('#status').textContent(),/aucune tournure/);assert.equal(await page.locator('#variantShown').isVisible(),false);
+  const plainText='Jean Levi’s 511 gris, coupe slim. Taille W33 L34. Bon état. À savoir : un petit trou au genou, voir photo. Largeur et longueur à plat en photo.\n\nEnvoi rapide et soigné ! 📦\n#Levis';
+  await page.evaluate(async description=>{const db=await import('./db.mjs');await db.save({...await db.get('preserved-record'),id:'variant-record',article:'9145',title:'Jean Levi’s 511 gris W33 L34',description,details:{size:'33'}});},plainText);
+  await page.reload();await page.waitForFunction(()=>document.getElementById('count').textContent==='2');
+  await page.locator('[data-go="articles"]').click();await page.locator('#search').fill('levi');await page.locator('#list .card').click();
+  await page.locator('#variantNew').click();const varied=await page.locator('#description').inputValue();
+  assert.notEqual(varied,plainText);for(const fact of ['Levi’s 511 gris, coupe slim','W33 L34','bon état','un petit trou au genou','#Levis'])assert.ok(varied.toLowerCase().includes(fact.toLowerCase()),fact);
+  assert.equal(await page.locator('#variantText').textContent(),varied);assert.equal(await page.locator('#title').inputValue(),'Jean Levi’s 511 gris taille W33 L34');
+  if(process.env.SHOTS){await page.setViewportSize({width:380,height:900});await page.screenshot({path:process.env.SHOTS+'/variant.png'});}
+  await page.locator('#variantNew').click();assert.notEqual(await page.locator('#description').inputValue(),varied);
+  await page.locator('#variantUndo').click();assert.equal(await page.locator('#description').inputValue(),plainText);assert.equal(await page.locator('#variantShown').isVisible(),false);
+  await page.locator('#ficheBack').click();await page.evaluate(async()=>{await (await import('./db.mjs')).remove('variant-record');});
+  await page.reload();await page.waitForFunction(()=>document.getElementById('count').textContent==='1');await page.locator('[data-go="articles"]').click();await page.locator('#search').fill('fixture conservee');await page.locator('#list .card').click();
+  await page.waitForFunction(()=>document.getElementById('title').value==='Fixture conservée');
   await page.evaluate(()=>{
     const header=['Numéro','Vendu','Prix de vente (€)','Date de vente','Date d’encaissement','Retour / annulation','Montant remboursé (€)','Date de remboursement'];
     window.writes=0;const respond=o=>new Response(JSON.stringify(o));

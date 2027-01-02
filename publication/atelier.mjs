@@ -7,6 +7,7 @@ import {renewDrive,driveAccount,keepAlive} from './google-session.mjs';
 import {mountMessaging} from './messaging-panel.mjs';
 import {importArticleFolder} from './drive-import.mjs';
 import {readReady,followStates} from './follow.mjs';
+import {another,marks} from './variant.mjs';
 import * as db from './db.mjs';
 import {MAX_PHOTOS,MAX_PHOTO_BYTES,vintedURL,imageURL,driveURL,priceNumber,cleanText,fromCSV,validateRecord} from './core.mjs';
 const api=globalThis.browser||chrome, $=id=>document.getElementById(id);
@@ -133,7 +134,7 @@ function show(r){
   current=structuredClone(r);dirty=false;$('draftHint').textContent='';
   for(const id of ['article','title','description','price','drive'])$(id).value=r[id]||'';
   $('article').readOnly=Boolean(r.stockTracked);$('legacyReview').checked=false;$('legacyReviewPanel').hidden=!r.reviewRequired;$('reviewNote').textContent=r.reviewNote||'Contrôle les informations et les photos importées.';
-  $('results').hidden=$('findForm').hidden=true;$('fiche').hidden=false;edit(false);showTransfer(null);renderPhotos();go('articles');
+  $('results').hidden=$('findForm').hidden=true;$('fiche').hidden=false;edit(false);showTransfer(null);showVariant(null);renderPhotos();go('articles');
 }
 function closeFiche(){if(!canLeave())return false;current=null;dirty=false;$('fiche').hidden=true;$('results').hidden=$('findForm').hidden=false;renderList();return true;}
 $('ficheBack').onclick=closeFiche;
@@ -159,8 +160,23 @@ function renderFiche(){
   const fields=Object.entries(labels),have=k=>k==='category'?(details.categoryPath||'').includes('>'):Boolean(details[k]),known=fields.filter(([k])=>have(k)).map(x=>x[1]),missing=fields.filter(([k])=>!have(k)).map(x=>x[1]);
   if(known.length)checks.push(check('ok',names(known)));
   if(missing.length)checks.push(check('warn','Il manque : '+names(missing).toLocaleLowerCase('fr'),'À choisir sur Vinted.'));
-  $('checks').replaceChildren(...checks);
+  $('checks').replaceChildren(...checks);$('variant').hidden=!$('description').value.trim();
 }
+// Republication : quelques tournures changent, les faits jamais. Le texte d’avant reste à un clic, et Drive n’est pas modifié.
+let variant=null;
+function showVariant(v){
+  if(!v)variant=null;$('variantShown').hidden=!v;$('variantLabel').textContent=v?'Autre version':'Varier un peu le texte';if(!v)return;
+  const marked=(was,now)=>marks(was,now).map(p=>p.changed?el('mark',p.text):document.createTextNode(p.text));
+  $('variantTitle').replaceChildren(...marked(variant.base.title,v.title));$('variantText').replaceChildren(...marked(variant.base.description.replace(/\r\n?/g,'\n'),v.description));
+}
+function putText({title,description}){$('title').value=title;$('description').value=description;touched();scheduleDraft();renderFiche();}
+$('variantNew').onclick=()=>{
+  variant??={base:{title:$('title').value,description:$('description').value,details:current.details},seen:[],clean:!dirty};
+  const v=another(variant.base,variant.seen);
+  if(!v.changes){variant=null;status('Lucie ne reconnaît aucune tournure à varier dans ce texte. Change-le à la main avec « Modifier la fiche avant ».');return;}
+  variant.seen.push(v.description);showVariant(v);putText(v);
+};
+$('variantUndo').onclick=()=>{const {base,clean}=variant;showVariant(null);putText(base);if(clean){dirty=false;$('draftHint').textContent='';clearDraft(current.id).catch(()=>{});}status('Texte d’avant remis.');};
 // Après le remplissage : ce qui reste à faire, puis ce qui est déjà fait.
 const DONE={Titre:'Titre',Description:'Description',Prix:'Prix',Photos:'Photos'},TODO={Titre:'Vérifier le titre',Description:'Vérifier la description',Prix:'Vérifier le prix',Photos:'Vérifier les photos','Catégorie':'Choisir la catégorie',Marque:'Choisir la marque',Taille:'Choisir la taille','État':'Choisir l’état',Couleur:'Choisir la couleur','Matière':'Choisir la matière',Colis:'Choisir le format du colis'};
 function showTransfer(result){
@@ -229,9 +245,9 @@ $('capture').onclick=()=>run(async()=>{
   const r={...validateRecord({...snap,photos,status:'À préparer',article:previous?.article||'',stockTracked:Boolean(previous?.stockTracked),reviewRequired:Boolean(previous?.reviewRequired),reviewNote:previous?.reviewNote||''}),id:previous?.id||crypto.randomUUID(),updated:new Date().toISOString()};
   await db.save(r);await clearDraft(r.id);await reload();show(r);status(`${photos.length} photos sauvegardées avec le texte. Indique le numéro de ton suivi, puis enregistre.`);
 });
-$('editor').oninput=e=>{if(['article','title','description','price','drive'].includes(e.target.id)){touched();scheduleDraft();renderFiche();}};
+$('editor').oninput=e=>{if(['article','title','description','price','drive'].includes(e.target.id)){if(/^(title|description)$/.test(e.target.id))showVariant(null);touched();scheduleDraft();renderFiche();}};
 $('editor').onsubmit=e=>{e.preventDefault();run(async()=>{await persist();edit(false);status('Fiche enregistrée dans ce navigateur.');});};
-$('clean').onclick=()=>{$('description').value=cleanText($('description').value);$('title').value=$('title').value.replace(/\s+/g,' ').trim();touched();scheduleDraft();renderFiche();status('Mise en forme nettoyée. Aucun détail ajouté et aucune reformulation IA.');};
+$('clean').onclick=()=>{showVariant(null);$('description').value=cleanText($('description').value);$('title').value=$('title').value.replace(/\s+/g,' ').trim();touched();scheduleDraft();renderFiche();status('Mise en forme nettoyée. Aucun détail ajouté et aucune reformulation IA.');};
 $('search').oninput=renderList;
 // Le contrôle « déjà vendu ? » se fait toujours sur le suivi relu à l’instant.
 async function checkSold(){
