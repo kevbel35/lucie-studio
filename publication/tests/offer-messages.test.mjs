@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {MESSAGE_TYPES,chosenDay,depositDays,messageText,nextDeposit} from '../offer-messages.mjs';
+import {MESSAGE_TYPES,chosenDay,depositDays,messageText,nextDeposit,queuedNote} from '../offer-messages.mjs';
 const at=(day,hour)=>new Date(2026,11,day,hour).getTime();
 test('messages : le modèle de Kevin, avec la bonne salutation',()=>{
  const said=(m,day,hour)=>messageText({type:'rapide',...m},at(day,hour)).text;
@@ -15,4 +15,8 @@ test('messages : un choix à la main l’emporte, pour la journée seulement',()
  const pick={type:'rapide',day:'2026-12-25',on:'2026-12-24'};assert.match(messageText(pick,at(24,9)).text,/colis demain,/);
  assert.equal(chosenDay(pick,at(25,9)),'');assert.equal(chosenDay({day:'2026-12-20'},at(24,9)),'');assert.equal(chosenDay({day:'2026-12-24'},at(24,20)),'2026-12-24');
  assert.deepEqual(depositDays(at(22,15)).map(d=>d.label),['Automatique (demain)','Aujourd’hui','Demain']);
+});
+test('file d’envoi : l’heure prévue, jamais après la fermeture ni le lendemain',()=>{
+ const now=at(22,21);assert.equal(queuedNote(now+1000,now),'Programmée : départ dans un instant.');assert.equal(queuedNote(now+5*6e4,now),'Programmée vers 21 h 05.');
+ assert.match(queuedNote(at(22,22),now),/trop tard/);assert.match(queuedNote(at(23,9),now),/trop tard/);
 });

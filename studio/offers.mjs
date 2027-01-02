@@ -1,5 +1,5 @@
 // Offers prepared by the extension on the PC. The phone only accepts or ignores one: it never sets a price, a text or a recipient.
-import {SEND_HOURS,sendingNow,MESSAGE_TYPES,chosenDay,dateOf,depositDays,messageText,messageType} from './offer-messages.mjs';
+import {SEND_HOURS,sendingNow,MESSAGE_TYPES,chosenDay,dateOf,depositDays,messageText,messageType,QUEUED} from './offer-messages.mjs';
 import {createRelay,newID,readPairing} from './relay-client.mjs';
 const $=id=>document.getElementById(id),panel=$('offersPanel'),state=$('offersState'),UI=LucieUI;
 const el=(tag,text,className)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(className)n.className=className;return n;};
@@ -68,14 +68,16 @@ function card(ref,offer){
   if(order&&!answer&&['prepared','approved'].includes(offer.state)){box.append(el('p','Demande envoyée à '+clock(order.at)+'. En attente du PC…','said'));return box}
   const approved=offer.state==='approved';
   if(!approved&&offer.state!=='prepared'){box.append(el('p',(LABELS[offer.state]||offer.state)+(offer.note?' '+offer.note:''),'said'));if(offer.state==='sent')box.append(...accepted(offer));return box}
-  if(approved&&offer.note)box.append(el('p','Pas envoyée : '+offer.note,'said'));
+  const queued=approved&&!!offer.note?.startsWith(QUEUED);
+  if(queued)box.append(el('p',offer.note,'said'));
+  else if(approved&&offer.note)box.append(el('p','Pas envoyée : '+offer.note,'said'));
   else if(approved&&order?.action==='partir'&&answer?.state==='ok'&&Date.now()-order.at<SEND_WAIT){box.append(el('p','Le PC envoie l’offre sur Vinted…','said'));return box}
   else if(approved)box.append(el('p',LABELS.approved,'said'));
   if(answer?.state==='refuse')box.append(el('p','Refusé par le PC : '+(answer.reason||'raison inconnue'),'said'));
   if(!approved&&offer.note)box.append(el('p',offer.note,'said'));
   const row=el('div',undefined,'row');
-  for(const [text,action,kind] of [...(approved?[]:[['Ignorer','ignorer','btn']]),['Envoyer','partir','btn primary']]){const b=el('button',text,kind);b.type='button';b.setAttribute('aria-label',text+' : article '+offer.number+(action==='partir'?' à '+euros(offer.price):''));if(action==='partir')b.disabled=!sendingNow()||!reachable();
-    b.onclick=()=>{if(action==='partir'&&!confirm(`Envoyer l’offre à ${euros(offer.price)}${offer.who?' à '+offer.who:''} sur Vinted ? Elle part tout de suite.`))return;send(ref,{action,offer:ref,...(action==='partir'?{price:offer.price,...(approved?{}:chosen())}:{})},b)};row.append(b)}
+  for(const [text,action,kind] of queued?[['Annuler','ignorer','btn']]:[...(approved?[]:[['Ignorer','ignorer','btn']]),['Envoyer','partir','btn primary']]){const b=el('button',text,kind);b.type='button';b.setAttribute('aria-label',text+' : article '+offer.number+(action==='partir'?' à '+euros(offer.price):''));if(action==='partir')b.disabled=!sendingNow()||!reachable();
+    b.onclick=()=>{if(action==='partir'&&!confirm(`Envoyer l’offre à ${euros(offer.price)}${offer.who?' à '+offer.who:''} sur Vinted ? Elle part à son tour, ${SEND_HOURS.gap} minutes au moins après la précédente.`))return;send(ref,{action,offer:ref,...(action==='partir'?{price:offer.price,...(approved?{}:chosen())}:{})},b)};row.append(b)}
   box.append(row);return box;
 }
 // Reading Vinted happens on the PC. The phone asks, then waits for the report that carries its own request.
