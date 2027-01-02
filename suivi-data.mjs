@@ -87,7 +87,7 @@ export const monthName=i=>MONTHS[i];
 // One line of « Bilan mensuel », always in this order.
 const BALANCE=['Encaissements nets (€)','Marge après frais (€)','Ventes encaissées (€)','Remboursements (€)','Coût vendu net des retours (€)','Marge des ventes (€)','Achats de stock (€)','Vitrine / publicité (€)','Autres frais (€)','Solde de trésorerie (€)'];
 // The totals are those of the sheet, never a second calculation.
-function readBalance(values){
+export function readBalance(values){
   const year=amount(values[0]?.[1]),top=values.findIndex(r=>title(r?.[0])==='Période');
   if(!year||top<0)return null;
   const header=values[top].map(title),at=BALANCE.map(name=>header.indexOf(name));

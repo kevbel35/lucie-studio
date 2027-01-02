@@ -1,5 +1,5 @@
 // The accounts: what the sheet says, the lines behind each total, what sells and what sleeps. Pure functions: no page, no network.
-import {amount,cellValue,cents,dateOfDay,dayOf,plain,toReview} from './suivi-data.mjs';
+import {amount,cellValue,cents,dateOfDay,dayOf,plain,readBalance,toReview} from './suivi-data.mjs';
 import {TABS} from './suivi-registres.mjs';
 export const DETAILS=["'Déclarations trimestrielles'!A3:G13",TABS.depenses,TABS.historique];
 const text=v=>String(v??'').trim(),title=v=>text(v).replace(/\s+/g,' ').replaceAll("'",'’'),day=v=>cellValue('soldAt',v);
@@ -8,15 +8,26 @@ function places(values,names,tab){
   if(lost.length)throw Error('Colonne introuvable dans '+tab+' : '+lost.join(', ')+'.');
   return at;
 }
-export function parseDetails(valueRanges){
-  if(valueRanges?.length!==DETAILS.length)throw Error('Lecture des comptes incomplète. Réessaie.');
-  const [quarters,spent,past]=valueRanges.map(r=>r.values||[]);
+function readDeclared(quarters){
   const top=quarters.findIndex(r=>title(r?.[0])==='Trimestre'),q=places(quarters.slice(Math.max(0,top)),['CA encaissé (€)','Remboursements liés (€)','Solde après remboursements (€)'],'Déclarations trimestrielles');
   const row=name=>quarters.find(r=>title(r?.[0])===name)||[];
+  return {year:amount(quarters[0]?.[1]),quarters:['T1','T2','T3','T4'].map(name=>q.map(i=>amount(row(name)[i]))),priceless:amount(row('Encaissements sans prix de vente')[3])||0};
+}
+// A finished year keeps its own two tabs, « Bilan 2026 » and « Déclarations 2026 », so that it stays readable once the sheet has moved on.
+export const yearTabs=year=>[`'Bilan ${year}'!A3:K29`,`'Déclarations ${year}'!A3:G13`];
+export function parseYear(valueRanges,year){
+  const [totals,quarters]=(valueRanges||[]).map(r=>r.values||[]),balance=totals?readBalance(totals):null;
+  if(!balance||!quarters)return null;
+  const declared=readDeclared(quarters);
+  return balance.year===year&&declared.year===year?{balance,declared}:null;
+}
+export function parseDetails(valueRanges){
+  if(valueRanges?.length!==DETAILS.length)throw Error('Lecture des comptes incomplète. Réessaie.');
+  const [quarters,spent,past]=valueRanges.map(r=>r.values||[]),declared=readDeclared(quarters);
   const e=places(spent,['Date','Plateforme','Type','Montant payé (€)','Mode de paiement','N° article','Description'],'Dépenses');
   const h=places(past,['Numéro article','Article','Prix de vente (€)','Date d’encaissement','Montant remboursé (€)','Date de remboursement','Comptabilisation'],'Historique transactions');
   return {
-    declared:{year:amount(quarters[0]?.[1]),quarters:['T1','T2','T3','T4'].map(name=>q.map(i=>amount(row(name)[i]))),priceless:amount(row('Encaissements sans prix de vente')[3])||0},
+    declared,
     expenses:spent.slice(1).filter(l=>day(l[e[0]])!==null&&amount(l[e[3]])!==null).map(l=>({day:day(l[e[0]]),site:text(l[e[1]]),type:text(l[e[2]]),amount:amount(l[e[3]]),pay:text(l[e[4]]),n:text(l[e[5]]),label:text(l[e[6]])})),
     past:past.slice(1).filter(l=>text(l[h[6]])==='Archivée').map(l=>({n:text(l[h[0]]),label:text(l[h[1]]),sale:amount(l[h[2]]),paidAt:day(l[h[3]]),refund:amount(l[h[4]]),refundAt:day(l[h[5]])}))
   };

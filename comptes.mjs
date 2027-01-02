@@ -1,9 +1,9 @@
 // The « Comptes » screen: month, quarter, year, what sells, what sleeps, and the file. Loaded only when it is opened. It never writes in the sheet.
 import {age,lastDay,monthName,quarterDue,quarterName,shownPrice,tasks} from './suivi-data.mjs';
-import {DETAILS,ENOUGH,GROUPS,KINDS,bounds,compare,csv,earnings,fileName,lineBefore,lineOf,movements,parseDetails,quarterOf,sleeping} from './comptes-data.mjs';
+import {DETAILS,ENOUGH,GROUPS,KINDS,bounds,compare,csv,earnings,fileName,lineBefore,lineOf,movements,parseDetails,parseYear,quarterOf,sleeping,yearTabs} from './comptes-data.mjs';
 const $=id=>document.getElementById(id),UI=LucieUI,node=UI.node,capital=s=>s[0].toUpperCase()+s.slice(1);
 export function createAccounts({G,sheet,base,waiting,euros,plural,clock,nameOf,read,write,key,remind,reading,reload,back,openArticle,openList}){
-  const box=$('accountsPanel');let details=read(key),asked=0,loading=false,problem='',by='cat',view='mois',month=null;const unfolded=new Set();
+  const box=$('accountsPanel');let details=read(key),asked=0,loading=false,problem='',by='cat',view='mois',month=null,year=null,wanted=null;const unfolded=new Set();
   if(details?.sheet!==sheet()?.id||!Array.isArray(details?.expenses))details=null;
   const button=(text,kind,run,icon)=>{const b=node('button',kind);b.type='button';b.dataset.key=kind+text;if(icon)b.append(UI.icon(icon));if(text)b.append(node('span','',text));b.onclick=run;return b};
   const signed=v=>v===null||v===undefined?'—':euros(v,true).replace('-','− '),less=v=>v===null||v===undefined?'—':v?signed(-v):euros(0,true);
@@ -18,15 +18,24 @@ export function createAccounts({G,sheet,base,waiting,euros,plural,clock,nameOf,r
   async function load(){
     const id=sheet()?.id,at=base()?.at;if(!id||loading||!G.valid()||asked===at||details&&details.at>=at)return;
     loading=true;asked=at;problem='';
-    try{const data=await G.readRanges(id,DETAILS);if(id!==sheet()?.id)return;details={...parseDetails(data.valueRanges),sheet:id,at:Date.now()};write(key,details)}
+    try{const data=await G.readRanges(id,DETAILS);if(id!==sheet()?.id)return;const next={...parseDetails(data.valueRanges),sheet:id,at:Date.now()},before=await yearBefore(id);if(id!==sheet()?.id)return;details={...next,before};write(key,details)}
     catch(error){problem=error.message}
     finally{loading=false;draw()}
   }
+  // The year before, when the sheet keeps it in its own tabs. A sheet without them is not an error.
+  async function yearBefore(id){
+    const last=base()?.balance?.year-1;if(!last)return null;
+    try{return parseYear((await G.readRanges(id,yearTabs(last))).valueRanges,last)}
+    catch(error){if(error.missing)return null;throw error}
+  }
+  const earlier=()=>details?.before?.balance.year===base()?.balance?.year-1?details.before:null;
+  // The year on screen: the one of the sheet, unless the year before was asked for and is there.
+  const shown=()=>{const last=earlier();return last&&last.balance.year===year?last:{balance:base()?.balance,declared:details?.declared}};
   function firstMonth(b,now=new Date()){
     if(b.year===now.getFullYear())return now.getMonth();
     const used=b.months.findLastIndex(m=>m.some(v=>v));return used<0?11:used;
   }
-  function choose(next,at=month){view=next;month=at;draw()}
+  function choose(next,at=month){view=next;month=at;wanted=null;year=shown().balance?.year??null;draw()}
 
   // ---- One chart: received and margin, month by month. A tap on a month chooses it ----
   function chart(b){
@@ -73,7 +82,7 @@ export function createAccounts({G,sheet,base,waiting,euros,plural,clock,nameOf,r
   function declaration(b){
     const quarter=quarterOf(month),title=quarterName(quarter),due=quarterDue(),{box:out,body:box,say:head}=fold('declare','Déclaration · '+title);
     if(!details){box.append(node('p','mini',problem||(loading?'Lecture du tableau…':'Reconnecte Google pour lire le montant à déclarer.')));if(problem)head('À vérifier',true);return out}
-    const d=details.declared;if(d.year!==b.year){head('À vérifier',true);box.append(node('p','mini','L’onglet Déclarations trimestrielles est réglé sur '+(d.year||'une autre année')+'. Mets la même année que dans Bilan mensuel.'));return out}
+    const d=shown().declared;if(d.year!==b.year){head('À vérifier',true);box.append(node('p','mini','L’onglet Déclarations trimestrielles est réglé sur '+(d.year||'une autre année')+'. Mets la même année que dans Bilan mensuel.'));return out}
     const [gross,refunds,left]=d.quarters[quarter-1],end=lastDay(b.year,quarter),over=new Date()>=new Date(b.year,quarter*3,1),current=due?.year===b.year&&due.quarter===quarter,id=b.year+'-'+quarter,choice=read(remind)||{on:false,done:[]},made=choice.done?.includes(id);
     head((left===null?'—':euros(left,true))+(refunds||d.priceless?' ⚠':''),!!(refunds||d.priceless));box.append(node('p','declare-state',capital(title)+(made?', déclaré':over?', à déclarer':', en cours')));
     const say=(text,kind='mini')=>box.append(node('p',kind,text));
@@ -142,13 +151,17 @@ export function createAccounts({G,sheet,base,waiting,euros,plural,clock,nameOf,r
 
   function draw(){
     if(box.hidden)return;
-    const b=base()?.balance,focus=box.contains(document.activeElement)?document.activeElement.dataset.key:null,head=node('div','view-head'),go=button('','icon-btn',back,'back');go.setAttribute('aria-label','Retour à l’accueil');head.append(go,node('h1','','Comptes'));
+    const b=shown().balance,focus=box.contains(document.activeElement)?document.activeElement.dataset.key:null,head=node('div','view-head'),go=button('','icon-btn',back,'back');go.setAttribute('aria-label','Retour à l’accueil');head.append(go,node('h1','','Comptes'));
     const parts=[head];
     if(!b)parts.push(node('p','notice',base()?'L’onglet Bilan mensuel du tableau n’est pas lisible. Remets ses titres et son année.':'Choisis d’abord ton tableau dans Réglages.'));
     else{
-      month??=firstMonth(b);
+      // The reminder asks for one quarter: it is shown as soon as its year has been read.
+      if(wanted&&b.year===wanted.year){month=wanted.quarter*3-1;wanted=null}
+      month??=firstMonth(b);const last=earlier()?.balance.year;
+      if(last){const years=node('div','segments years');years.setAttribute('role','group');years.setAttribute('aria-label','Année des comptes');for(const y of [last,last+1]){const t=button(String(y),'',()=>{year=y;month=wanted=null;draw()});t.setAttribute('aria-pressed',String(y===b.year));years.append(t)}parts.push(years)}
       const tabs=node('div','segments');for(const [k,label] of [['mois',capital(monthName(month))],['trimestre','Trimestre'],['annee','Année']]){const t=button(label,'',()=>choose(k));t.setAttribute('aria-pressed',String(k===view));tabs.append(t)}
-      parts.push(tabs);const now=new Date().getFullYear();if(b.year!==now)parts.push(node('p','notice','Le bilan du tableau est réglé sur '+b.year+'. Pour voir '+now+', change l’année dans Bilan mensuel et dans Déclarations trimestrielles.'));
+      parts.push(tabs);const now=new Date().getFullYear(),set=base().balance.year;if(set!==now)parts.push(node('p','notice','Le bilan du tableau est réglé sur '+set+'. Pour voir '+now+', change l’année dans Bilan mensuel.'));
+      if(wanted&&!loading&&details?.at>=base().at)parts.push(node('p','notice','Le '+quarterName(wanted.quarter)+' '+wanted.year+' n’est pas lisible. Remets un moment '+wanted.year+' dans Bilan mensuel, ou ajoute les onglets Bilan '+wanted.year+' et Déclarations '+wanted.year+'.'));
       parts.push(summary(b),chart(b));if(waiting())parts.push(node('p','notice',plural(waiting(),'saisie')+' pas encore dans le tableau : les totaux ne '+(waiting()>1?'les':'la')+' comptent pas.'));
       parts.push(...figures(b));if(view!=='annee')parts.push(declaration(b));parts.push(file(b),earns(),sleeps(),node('p','mini','Avant cotisations et impôt. Chiffres de ton tableau.'));
       const sync=node('button','home-sync');sync.type='button';sync.dataset.key='sync';sync.append(node('span','',reading()||loading?'Lecture du tableau…':problem||'Tableau lu '+clock(base().at)),node('strong','',G.valid()?'Relire':'Reconnecter'));sync.onclick=()=>{asked=0;reload()};parts.push(sync);
@@ -156,5 +169,5 @@ export function createAccounts({G,sheet,base,waiting,euros,plural,clock,nameOf,r
     box.replaceChildren(...parts);if(focus)[...box.querySelectorAll('[data-key]')].find(e=>e.dataset.key===focus)?.focus({preventScroll:true});
     load();
   }
-  return {draw,open(due){view=due?'trimestre':'mois';month=null;unfolded.clear();if(due)unfolded.add('declare');const b=base()?.balance;if(due&&b?.year===due.year)month=due.quarter*3-1;draw()}};
+  return {draw,open(due){view=due?'trimestre':'mois';month=null;wanted=due||null;year=due?.year??null;unfolded.clear();if(due)unfolded.add('declare');draw()}};
 }

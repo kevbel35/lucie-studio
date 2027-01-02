@@ -468,7 +468,7 @@ async function sheetCall(path,body){
   let detail='';try{detail=JSON.stringify((await r.json()).error||'')}catch{}
   if(r.status===403&&/SERVICE_DISABLED|has not been used|is disabled/.test(detail))throw Object.assign(Error('Google Sheets API n’est pas activée dans ton projet Google.'),{disabled:true});
   if(r.status===403||r.status===404)throw Object.assign(Error('Lucie n’a pas accès à ce tableau. Choisis-le à nouveau.'),{access:true});
-  if(r.status===400)throw body?Object.assign(Error('Google a refusé cette saisie. Rien n’a été écrit.'),{refused:true}):Error('Onglet introuvable : Lucie lit Ventes, À republier et Bilan mensuel.');
+  if(r.status===400)throw body?Object.assign(Error('Google a refusé cette saisie. Rien n’a été écrit.'),{refused:true}):Object.assign(Error('Onglet introuvable : Lucie lit Ventes, À republier et Bilan mensuel.'),{missing:true});
   throw Error(r.status===429?'Google demande de patienter une minute avant de relire le tableau.':'Google n’a pas pu lire le tableau (erreur '+r.status+').');
 }
 window.lucieGoogle={valid:sessionValid,known:()=>!!account,expires:()=>expires,connect:()=>connect(),drive:(path,opts)=>api(path,opts),readSheet:path=>sheetCall(path),
