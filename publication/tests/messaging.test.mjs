@@ -79,7 +79,7 @@ test('liaison : l’accord de l’iPhone passe une seule fois, sans identifiant 
  assert.doesNotMatch(JSON.stringify(relay.tree),/acheteur|Bonjour/);const [[ref,offer],[other]]=Object.entries(relay.tree.offres);assert.equal(offer.price,36);assert.equal(relay.tree.etat.state,'actif');
  relay.tree.ordres={[ID(1)]:{action:'envoyer',offer:ref,price:36,createdAt:NOW},[ID(2)]:{action:'envoyer',offer:other,price:1,createdAt:NOW},[ID(3)]:{action:'brouillon',number:'69',createdAt:NOW}};
  const replay=structuredClone(relay.tree.ordres[ID(1)]);await syncRelay({relay,log,now:NOW+1000});
- assert.deepEqual(relay.tree.ordres,{});assert.equal(relay.tree.resultats[ID(1)].state,'ok');assert.match(relay.tree.resultats[ID(2)].reason,/prix a changé/);assert.match(relay.tree.resultats[ID(3)].reason,/pas encore/);assert.equal(relay.tree.offres[ref].state,'approved');
+ assert.deepEqual(relay.tree.ordres,{});assert.equal(relay.tree.resultats[ID(1)].state,'ok');assert.match(relay.tree.resultats[ID(2)].reason,/prix a changé/);assert.match(relay.tree.resultats[ID(3)].reason,/indisponible/);assert.equal(relay.tree.offres[ref].state,'approved');
  // PC coupé avant d’avoir répondu : le même ordre relu reste accepté.
  relay.tree.ordres={[ID(1)]:replay};delete relay.tree.resultats[ID(1)];await syncRelay({relay,log,now:NOW+2000});assert.equal(relay.tree.resultats[ID(1)].state,'ok');
  await syncRelay({relay,log,now:NOW+25*H});assert.deepEqual(relay.tree.resultats,{});assert.equal(Object.keys(relay.tree.offres).length,2);await syncRelay({relay,log,now:NOW+31*24*H});assert.deepEqual(relay.tree.offres,{});

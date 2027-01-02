@@ -195,6 +195,21 @@ export function createGestures({G,sheet,stock,euros,shortDate,nameOf,received,ch
     });
     price.input.focus();
   }
+  // ---- Republier: asked here, done by the PC, published by the owner ----
+  const repostable=r=>allowed(r)&&r.state==='ligne'&&!!r.vinted&&!r.lot&&!!window.lucieDrafts?.paired();
+  function repost(r){
+    const price=priceField(undefined,'Nouveau prix en euros, facultatif',()=>{}),off=!window.lucieDrafts.reachable();price.input.placeholder='Inchangé';
+    open('Republier le '+r.n,[node('p','mini','Le PC crée un brouillon sur Vinted, le vérifie, puis supprime l’ancienne annonce, avec ses vues, ses favoris et ses discussions. Tu publies ensuite le brouillon toi-même.'),part('Prix, si tu veux le changer',price.label),off&&node('p','mini late','Le PC ne répond pas. La demande l’attend pendant 12 heures : ouvre Lucie dans Chrome.')],'Republier',()=>{
+      if(price.input.value.trim()&&price.value()===null)return badPrice;if(price.value()!==null&&(price.value()<1||price.value()>1e4))return 'Écris un prix entre 1 et 10 000 euros.';
+      window.lucieDrafts.ask(r.n,price.value());
+    });
+  }
+  function repostBox(r){
+    const known=window.lucieDrafts?.of(r.n);if(known)return known.card();
+    return repostable(r)?button('Republier sur Vinted','soft wide',()=>repost(r),'rot'):null;
+  }
+  // Published from the phone: dated today in the sheet, with the price only if it was changed when asking.
+  const noteRepost=(r,price)=>allowed(r)&&['preparer','pret','ligne'].includes(r.state)?record([make(typeof r.onVinted==='number'?'republication':'ligne',r,{where:'vinted',day:dayOf(),price})]):true;
   function remove(r){
     const on=Object.keys(PLATFORM).filter(k=>r[k]),where=on.length>1?choice([['tous','Les deux'],...on.map(k=>[k,PLATFORM[k]])],'tous'):null,text=node('p','mini','Lucie décoche « En ligne » dans ton tableau. L’annonce elle-même se retire sur '+on.map(k=>PLATFORM[k]).join(' ou ')+'.');
     open('Retirer le '+r.n,[where&&part('Retiré de',where.box),text],'Noter retiré',()=>{
@@ -261,5 +276,5 @@ export function createGestures({G,sheet,stock,euros,shortDate,nameOf,received,ch
   window.addEventListener('online',()=>sync());
   // What the PC published: only what the sheet does not say yet.
   const toNote=(r,day)=>allowed(r)&&['preparer','pret','ligne'].includes(r.state)&&!(r.vinted&&r.onVinted>=day);
-  return {boxes,sell,toNote,noteOnline:list=>list.length===1?setOnline(list[0].r,'vinted',true,list[0].day):record(list.map(({r,day})=>listed(r,'vinted',day))),sellable,apply:base=>overlay(base,queue.pending(sheet()?.id)),pending:()=>queue.pending(sheet()?.id),busy,sync,mainAction,others,cash,cashable,notice,drawHistory,fixable:dossiers.fixable,complete:dossiers.complete,menu:()=>dossiers.menu({label:'Une vente',icon:'check',run:quick}),drawBuy:dossiers.drawBuy,forget(){hideBar();write(KEY,null);dossiers.forget()}};
+  return {boxes,repostable,repost,repostBox,noteRepost,sell,toNote,noteOnline:list=>list.length===1?setOnline(list[0].r,'vinted',true,list[0].day):record(list.map(({r,day})=>listed(r,'vinted',day))),sellable,apply:base=>overlay(base,queue.pending(sheet()?.id)),pending:()=>queue.pending(sheet()?.id),busy,sync,mainAction,others,cash,cashable,notice,drawHistory,fixable:dossiers.fixable,complete:dossiers.complete,menu:()=>dossiers.menu({label:'Une vente',icon:'check',run:quick}),drawBuy:dossiers.drawBuy,forget(){hideBar();write(KEY,null);dossiers.forget()}};
 }

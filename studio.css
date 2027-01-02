@@ -136,6 +136,7 @@ input::-webkit-inner-spin-button{appearance:none;margin:0}
 .offer-top{display:flex;gap:14px}.offer-top>div:last-child{flex:1;min-width:0}.offer-top .stock-shot{width:88px;height:100px}
 .offer-name{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:var(--t3);line-height:1.25;font-weight:650;overflow-wrap:anywhere}
 .offer .price{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 9px;margin-top:4px;font-size:var(--t5);line-height:1.15;font-weight:770;letter-spacing:-.8px}.offer .price s{font-size:var(--t2);font-weight:450;letter-spacing:0;color:var(--muted)}.offer .left{margin-top:2px;font-size:var(--t3);font-weight:680;color:var(--softink)}
+.repost{display:block}.repost .late,.gesture .late{color:var(--danger)}#articlePanel .repost{margin-top:12px}.repost .row+.mini{margin-top:10px}#articlePanel>.btn.wide{margin:12px 0}#homeDrafts{margin-bottom:12px}
 .offer .said{margin-top:8px;font-size:var(--t2);font-weight:620}.offer.closed .offer-name{font-size:var(--t2)}.offer.closed .price{font-size:var(--t3);letter-spacing:0}.offer.closed{background:transparent}
 .offer .row{flex-wrap:nowrap;margin-top:12px}.offer .row .btn{flex:1;min-height:52px}.offer .row .primary{flex:1.5}
 #offersForm{display:grid;gap:12px}#offersForm label,#offersMessage label{display:grid;gap:5px;font-size:var(--t2);font-weight:650}

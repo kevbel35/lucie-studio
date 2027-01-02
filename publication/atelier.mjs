@@ -1,4 +1,4 @@
-import {listAvailableStock,readStockRows,normalizeNumber} from './stock.mjs';
+import {listAvailableStock,readStockRows,normalizeNumber,request} from './stock.mjs';
 import {DEFAULTS,GROUPS,readToday,buildTasks,splitTasks,relistCheck,rowLink,serialOf} from './today.mjs';
 import {readArchive} from './legacy.mjs';
 import {searchArticle} from './drive-search.mjs';
@@ -160,6 +160,7 @@ function renderFiche(){
   const fields=Object.entries(labels),have=k=>k==='category'?(details.categoryPath||'').includes('>'):Boolean(details[k]),known=fields.filter(([k])=>have(k)).map(x=>x[1]),missing=fields.filter(([k])=>!have(k)).map(x=>x[1]);
   if(known.length)checks.push(check('ok',names(known)));
   if(missing.length)checks.push(check('warn','Il manque : '+names(missing).toLocaleLowerCase('fr'),'À choisir sur Vinted.'));
+  const again=Boolean(row?.vinted&&!row.reason);$('repost').hidden=!again||!$('transfer').hidden;$('fill').classList.toggle('primary',!again);
   $('checks').replaceChildren(...checks);$('variant').hidden=!$('description').value.trim();
 }
 // Republication : quelques tournures changent, les faits jamais. Le texte d’avant reste à un clic, et Drive n’est pas modifié.
@@ -180,7 +181,7 @@ $('variantUndo').onclick=()=>{const {base,clean}=variant;showVariant(null);putTe
 // Après le remplissage : ce qui reste à faire, puis ce qui est déjà fait.
 const DONE={Titre:'Titre',Description:'Description',Prix:'Prix',Photos:'Photos'},TODO={Titre:'Vérifier le titre',Description:'Vérifier la description',Prix:'Vérifier le prix',Photos:'Vérifier les photos','Catégorie':'Choisir la catégorie',Marque:'Choisir la marque',Taille:'Choisir la taille','État':'Choisir l’état',Couleur:'Choisir la couleur','Matière':'Choisir la matière',Colis:'Choisir le format du colis'};
 function showTransfer(result){
-  $('transfer').hidden=$('mark').hidden=!result;$('ficheCard').hidden=Boolean(result);$('fill').hidden=Boolean(result);edit(false);if(!result)return;$('editToggle').textContent='Revenir à la fiche';
+  $('transfer').hidden=$('mark').hidden=!result;if(result)$('repost').hidden=true;else if(current)renderFiche();$('ficheCard').hidden=Boolean(result);$('fill').hidden=Boolean(result);edit(false);if(!result)return;$('editToggle').textContent='Revenir à la fiche';
   const todo=result.checks.filter(c=>!c.ok),done=result.checks.filter(c=>c.ok);
   const number=normalizeNumber(current.article),mine=el('div',undefined,'what');if(number)mine.append(UI.numberTag(number));mine.append(el('span',current.title,'name'));
   const cover=current.photos[0]?.data,shown=cover?el('img',undefined,'thumb'):picture(number);if(cover){shown.src=cover;shown.alt='';}$('transferItem').replaceChildren(shown,mine);
@@ -270,6 +271,21 @@ $('fill').onclick=()=>run(async()=>{
   r.status=result.complete?'Prérempli':'À préparer';r.updated=new Date().toISOString();await db.save(r);current=r;await reload();renderFiche();
   showTransfer(result);status('Formulaire rempli. Rien n’est publié ni enregistré sur Vinted.');
 });
+$('repost').onclick=()=>{
+  const number=normalizeNumber($('article').value);if(dirty)return status('Enregistre d’abord la fiche.',true);
+  if(confirm(`Republier le ${number} ?\n\nLucie crée un brouillon sur Vinted, le vérifie, puis supprime l’ancienne annonce avec ses vues, ses favoris et ses discussions. Tu publies ensuite le brouillon toi-même.`))messaging?.repost(number);
+};
+// Fiche pour une republication, sans toucher à l’écran : celle de Lucie, sauf si Drive en a une plus récente. Rien d’utilisable : l’ancienne annonce sera copiée.
+async function ficheFor(number,say){
+  const known=localOf(number),saved=known&&await db.get(known.id),usable=saved?.photos?.length&&saved.description.trim()&&!saved.reviewRequired?saved:null;
+  const folders=await searchArticle($('driveRoot').value.trim(),number,googleSession);if(folders.length!==1)return usable;
+  const q=new URLSearchParams({q:`'${folders[0].id}' in parents and trashed = false and name = 'annonce.json'`,fields:'files(id,modifiedTime)'}),{files=[]}=await request(googleSession,'https://www.googleapis.com/drive/v3/files?'+q);
+  if(files.length!==1||usable&&!(new Date(files[0].modifiedTime)>new Date(usable.updated)))return usable;
+  try{
+    const r=await importOnlineFolder('https://drive.google.com/drive/folders/'+folders[0].id,googleSession,toDataURL,say);
+    return r.reviewRequired||normalizeNumber(r.article)!==number?usable:r;
+  }catch(e){if(/session|expir|quota|accès/i.test(e.message))throw e;return usable;}
+}
 $('addPhotos').onclick=()=>$('photoFile').click();
 $('photoFile').onchange=()=>run(async()=>{
   const files=[...$('photoFile').files];$('photoFile').value='';
@@ -464,7 +480,7 @@ history=Array.isArray(appearance.lucieHistory)?appearance.lucieHistory:[];render
 $('themeChoice').value=UI.theme();$('themeChoice').onchange=()=>UI.setTheme($('themeChoice').value);
 $('version').textContent=api.runtime?.getManifest?.().version||'';
 const runOffers=(action,quiet)=>runIn(['offres'],action,quiet),runVinted=(action,quiet)=>runIn(['fiche','offres'],action,quiet);
-messaging=await mountMessaging({api,$,el,run:runOffers,runVinted,status,picture,fiches:()=>db.summaries(),badge:n=>{$('offersCount').textContent=String(n);$('offersCount').hidden=!n;},sheet:()=>({rows:todayData?.rows||[],follow,at:todayFresh?new Date(todayData.at).getTime():NaN,refresh:refreshToday})}).catch(e=>{$('messageSummary').textContent='Offres indisponibles : '+e.message;});
+messaging=await mountMessaging({api,$,el,run:runOffers,runVinted,status,picture,fiches:()=>db.summaries(),fiche:ficheFor,photo:fetchPhoto,badge:n=>{$('offersCount').textContent=String(n);$('offersCount').hidden=!n;},sheet:()=>({rows:todayData?.rows||[],follow,at:todayFresh?new Date(todayData.at).getTime():NaN,refresh:refreshToday})}).catch(e=>{$('messageSummary').textContent='Offres indisponibles : '+e.message;});
 if(googleSettings.googleKeep&&googleSettings.googleClient&&await googleKeeper.restore())await refreshToday().catch(e=>{$('todaySummary').textContent='Liste non actualisée : '+e.message;});
 // Le suivi est relu de temps en temps tant que le panneau reste ouvert ; les résumés manquants se complètent sans bruit.
 setInterval(()=>{if(document.visibilityState==='visible'&&googleSession?.expiresAt>Date.now()&&!active.size)refreshToday().catch(()=>{});},9e5);

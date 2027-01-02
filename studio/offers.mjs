@@ -21,7 +21,8 @@ const links=el('section');links.id='offersLinks';links.hidden=true;links.append(
 const picker=el('details',undefined,'more');picker.id='offersMessage';picker.hidden=true;
 picker.innerHTML='<summary><span id="offersSummary"></span></summary><label>Message envoyé après l’offre<select id="offersType"></select></label><label id="offersDayRow">Dépôt des colis<select id="offersDay"></select></label><p class="muted" id="offersPreview" role="status"></p>';
 // What waits for a decision first, then the message, then what is only to be read.
-$('offersReadState').after(form,hours,list,links,picker,checks,others,tools);UI.installIcons(tools);UI.installSheet(tools);$('offersMore').onclick=()=>tools.showModal();
+const drafts=el('section');drafts.id='offersDrafts';drafts.hidden=true;
+$('offersReadState').after(form,drafts,hours,list,links,picker,checks,others,tools);UI.installIcons(tools);UI.installSheet(tools);$('offersMore').onclick=()=>tools.showModal();
 const option=(value,text)=>{const o=el('option',text);o.value=value;return o};
 let message=read(KEYS.message)||{type:'',day:null};
 $('offersType').replaceChildren(option('','Comme sur le PC'),...MESSAGE_TYPES.map(t=>option(t.id,t.label)));
@@ -40,7 +41,7 @@ let sent=read(KEYS.sent)||{};
 const remember=()=>write(KEYS.sent,sent);
 
 let cardsShown='';
-function layout(){const on=Boolean(relay);form.hidden=on;$('offersMore').hidden=!on;list.hidden=!on;picker.hidden=!on;$('offersReading').hidden=$('offersReadState').hidden=!on;if(!on){hours.hidden=links.hidden=checks.hidden=others.hidden=true;list.replaceChildren();cardsShown='';state.textContent='Relie cet iPhone à ton PC pour valider les offres à distance.'}tell()}
+function layout(){const on=Boolean(relay);form.hidden=on;$('offersMore').hidden=!on;list.hidden=!on;picker.hidden=!on;$('offersReading').hidden=$('offersReadState').hidden=!on;if(!on){drafts.hidden=hours.hidden=links.hidden=checks.hidden=others.hidden=true;list.replaceChildren();cardsShown='';state.textContent='Relie cet iPhone à ton PC pour valider les offres à distance.'}tell()}
 // The home screen and the tab badge only need the count and the state of the PC.
 function tell(){
   const seen=data?.status?.seenAt,reachable=!!seen&&Date.now()-seen<PC_SILENT,waiting=relay&&data?Object.entries(data.offers).filter(([ref,o])=>o.state==='prepared'&&(!sent[ref]||data.results[sent[ref].id]?.state==='refuse')).map(([,o])=>o.number):[];
@@ -123,6 +124,45 @@ function showReading(){
   others.querySelector('summary').textContent=rows.length+(rows.length>1?' favoris sans offre':' favori sans offre');
   others.querySelector('ul').replaceChildren(...rows.map(o=>{const li=el('li');li.append(el('strong',o.title),el('p',(o.who?o.who+' · ':'')+o.why));return li}));
 }
+// ---- Republier: this phone asks, the PC prepares the draft then removes the old listing, the owner publishes ----
+// What the PC says about a draft: « number of the draft | price chosen here | text ».
+const DRAFT=/^brouillon-0*(\d{1,8})$/,DRAFT_WAIT=12*36e5,key=n=>'republier-'+n;
+function reposts(){
+  const out=new Map();
+  for(const [id,r] of Object.entries(data?.results||{})){const n=DRAFT.exec(id)?.[1];if(!n||gone[id+r.at]||r.state==='publie')continue;const [draft,asked,...text]=String(r.reason||'').split('|');out.set(Number(n),{n:Number(n),state:r.state,at:r.at,draft:/^\d+$/.test(draft)?draft:'',asked:Number(asked)||undefined,text:text.join('|')})}
+  for(const [k,o] of Object.entries(sent)){
+    if(!k.startsWith('republier-'))continue;const n=Number(k.slice(10)),answer=data?.results[o.id],known=out.get(n);if(known&&known.at>=o.at-6e4)continue;
+    if(answer?.state==='refuse')out.set(n,{n,state:'refuse',at:o.at,text:answer.reason||'raison inconnue'});
+    else if(answer||Date.now()-o.at<DRAFT_WAIT)out.set(n,{n,state:answer?'attente':'demande',at:o.at,text:''});
+  }
+  return out;
+}
+const SAYS={demande:'Demande envoyée. Le PC la prendra dès que Lucie y sera ouverte.',attente:'En attente de son tour sur le PC.',encours:'Le PC prépare le brouillon sur Vinted…'};
+const ready=r=>['pret','garde'].includes(r.state);
+function forgetDraft(r){const id='brouillon-'+String(r.n).padStart(12,'0');gone[id+r.at]=true;delete sent[key(r.n)];remember();relay?.remove('resultats/'+id).catch(()=>{delete gone[id+r.at]});render();tellDrafts()}
+function draftCard(r,name=true){
+  const box=el('article',undefined,'offer repost'),article=window.stockOffer?.(r.n),row=el('div',undefined,'row');
+  const button=(text,kind,run)=>{const b=el('button',text,'btn '+kind);b.type='button';b.setAttribute('aria-label',text+' : article '+r.n);b.onclick=run;return b};
+  if(name){const top=el('div',undefined,'offer-top'),text=el('div'),shot=article?.picture();text.append(UI.numberTag(r.n),el('strong',article?.name||'Article','offer-name'));if(shot)top.append(shot);top.append(text);box.append(top)}
+  if(!ready(r)){
+    const failed=['echec','refuse'].includes(r.state);box.append(el('p',failed?'Pas republié : '+r.text:SAYS[r.state]||'',failed?'late':'said'));
+    if(failed){row.append(button('Masquer','',()=>forgetDraft(r)));if(article?.repost)row.append(button('Réessayer','primary',article.repost));box.append(row)}
+    return box;
+  }
+  box.append(el('p',r.state==='pret'?'Brouillon prêt. Relis-le, puis publie-le sur Vinted.':'Brouillon prêt, mais attention :','said'));if(r.text)box.append(el('p',r.text,r.state==='garde'?'late':'mini'));
+  const open=el('a','Ouvrir le brouillon','btn primary');open.href='https://www.vinted.fr/items/'+r.draft+'/edit';open.target='_blank';open.rel='noopener';
+  row.append(button('C’est publié','',()=>{if(article?.published?article.published(r.asked):true)forgetDraft(r)}),open);
+  box.append(row,el('p','Dans l’appli Vinted : ton profil, puis le brouillon en haut de tes annonces.','mini'));return box;
+}
+let draftsShown='';
+function tellDrafts(){const now=JSON.stringify([...reposts().values()]);if(now!==draftsShown){draftsShown=now;window.dispatchEvent(new CustomEvent('lucie-brouillons'))}}
+function showDrafts(){
+  const all=[...reposts().values()].sort((a,b)=>ready(b)-ready(a)||b.at-a.at),shown=JSON.stringify([all,all.map(r=>{const a=window.stockOffer?.(r.n);return a?[a.name,!!a.repost]:0})]);
+  drafts.hidden=!all.length;if(drafts.dataset.shown!==shown){drafts.dataset.shown=shown;drafts.replaceChildren(el('h2','Republications'),...all.map(r=>draftCard(r)))}tellDrafts();
+}
+// Used by the page of an article and by the home screen.
+window.lucieDrafts={paired:()=>!!relay,reachable:()=>reachable(),of:n=>{const r=relay&&reposts().get(n);return r?{...r,ready:ready(r),busy:['demande','attente','encours'].includes(r.state),card:()=>draftCard(r,false)}:null},
+  waiting:()=>relay?[...reposts().values()].filter(ready):[],ask:async(n,price)=>{await send(key(n),{action:'brouillon',number:String(n),...(price?{price}:{})},{});if(!sent[key(n)])toast(state.textContent,true)}};
 const rank=o=>{const i=['prepared','approved','sending','uncertain','sent'].indexOf(o.state);return i<0?9:i};
 function render(){
   if(!relay||!data)return;
@@ -135,7 +175,7 @@ function render(){
     cardsShown=shown;const none=el('div',undefined,'empty');none.append(el('h2','Aucune offre à valider'),el('p','Touche « Lire mes favoris » : le PC cherche les nouveaux et prépare les offres.'));
     list.replaceChildren(...(all.length?all.map(([ref,offer])=>card(ref,offer)):[none]));
   }
-  $('offersRead').className='btn '+(all.some(([,o])=>o.state==='prepared')?'soft':'primary');showReading();tell();
+  showDrafts();$('offersRead').className='btn '+(all.some(([,o])=>o.state==='prepared')?'soft':'primary');showReading();tell();
 }
 async function refresh(){
   if(!relay)return;if(running){again=true;return}
@@ -151,7 +191,7 @@ async function refresh(){
     else{relay=null;layout();state.textContent=error.message}
   }finally{
     running=false;
-    if(again){again=false;refresh()}else if(relay&&visible&&document.visibilityState==='visible')timer=setTimeout(refresh,home?EVERY_HOME:live?EVERY_LIVE:data&&(reading()?.done===false||Object.entries(sent).some(([ref,o])=>(ref.startsWith('annonce-')?!data.results[o.id]:o.action==='partir'&&['prepared','approved'].includes(data.offers[ref]?.state)&&data.results[o.id]?.state!=='refuse'&&!data.offers[ref].note)&&Date.now()-o.at<READ_WAIT))?EVERY_READING:EVERY);
+    if(again){again=false;refresh()}else if(relay&&visible&&document.visibilityState==='visible')timer=setTimeout(refresh,home?EVERY_HOME:live?EVERY_LIVE:data&&(reading()?.done===false||Object.entries(sent).some(([ref,o])=>(/^(annonce|republier)-/.test(ref)?!data.results[o.id]:o.action==='partir'&&['prepared','approved'].includes(data.offers[ref]?.state)&&data.results[o.id]?.state!=='refuse'&&!data.offers[ref].note)&&Date.now()-o.at<READ_WAIT))?EVERY_READING:EVERY);
   }
 }
 // Firebase tells at once that something changed; it is then read as usual. The regular readings stay, slower, as a safety net.
@@ -190,7 +230,7 @@ async function send(key,order,button){
   // Kept before sending: a lost answer must not invite a second tap.
   sent[key]={id,at,action:order.action};remember();render();
   try{await relay.write('ordres/'+id,{...order,createdAt:at})}
-  catch(error){delete sent[key];remember();render();state.textContent='Demande non envoyée : '+error.message+(['lire','relier','partir'].includes(order.action)?' Si cela continue, les règles du relais sont à republier.':order.message?' Si cela continue, choisis « Comme sur le PC » ou republie les règles du relais.':'');button.disabled=false;return}
+  catch(error){delete sent[key];remember();render();state.textContent='Demande non envoyée : '+error.message+(['lire','relier','partir','brouillon'].includes(order.action)?' Si cela continue, les règles du relais sont à republier.':order.message?' Si cela continue, choisis « Comme sur le PC » ou republie les règles du relais.':'');button.disabled=false;return}
   button.disabled=false;render();refresh();
 }
 form.onsubmit=async event=>{
@@ -202,7 +242,7 @@ $('offersRead').onclick=event=>send('lire',{action:'lire'},event.currentTarget);
 $('offersRefresh').onclick=()=>{state.textContent='Lecture des offres…';refresh()};
 $('offersStop').onclick=event=>{if(confirm('Arrêter toute la messagerie de Lucie ? Tu la reprendras depuis le PC.'))send('stop',{action:'arreter'},event.currentTarget)};
 $('offersLeave').onclick=async()=>{if(!confirm('Oublier la liaison sur cet iPhone ? Les photos et la file ne changent pas.'))return;hush();const old=relay;relay=null;data=null;sent={};for(const key of [KEYS.config,KEYS.sent,KEYS.message,KEYS.published,'lucieSuivi'])write(key,null);message={type:'',day:null};showMessage();tellPublished();await old.signOut();layout()};
-window.addEventListener('lucie-view',event=>{home=event.detail==='home';visible=home||event.detail==='offers';if(visible){showMessage();refresh();listen()}else hush()});
+window.addEventListener('lucie-view',event=>{home=event.detail==='home';visible=home||['offers','article'].includes(event.detail);if(visible){showMessage();refresh();listen()}else hush()});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&visible){refresh();listen()}else hush()});
 try{const config=read(KEYS.config);if(config&&read(KEYS.token))relay=createRelay(config,memory)}catch{}
 layout();tellPublished();if(relay&&visible){refresh();listen()}

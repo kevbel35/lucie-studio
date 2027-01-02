@@ -85,7 +85,7 @@ export async function prepareFavourites({favourites,links,prices={},rows,sheetAt
  return result;
 }
 
-async function applyOrder(id,value,entries,log,now,fallback,{askRead,askLink,askSend}){
+async function applyOrder(id,value,entries,log,now,fallback,{askRead,askLink,askSend,askRepost}){
  // Le PC a pu être coupé entre l’accord et sa réponse : le même ordre ne doit pas paraître refusé.
  const same=entries.find(e=>e.ref===value?.offer);
  if(same&&(value.action==='envoyer'&&same.state==='approved'&&value.price===same.price||value.action==='ignorer'&&same.state==='cancelled'))return {ok:true};
@@ -94,6 +94,7 @@ async function applyOrder(id,value,entries,log,now,fallback,{askRead,askLink,ask
  if(action==='arreter')return log.stop('demandé depuis l’iPhone.',now);
  if(action==='lire')return askRead(id,now);
  if(action==='relier')return askLink(read.order);
+ if(action==='brouillon')return await log.stopped()?{ok:false,reason:'Lucie est arrêtée sur le PC.'}:askRepost(read.order,now);
  if(action==='ignorer')return log.cancel(key,now);
  if(action==='envoyer'||action==='partir'){
   if(await log.stopped())return {ok:false,reason:'La messagerie est arrêtée.'};
@@ -102,19 +103,19 @@ async function applyOrder(id,value,entries,log,now,fallback,{askRead,askLink,ask
   // L’envoi lui-même reste soumis au journal : heures, limite du jour, une seule fois.
   if(done.ok&&action==='partir')await askSend(key,now);return done;
  }
- return {ok:false,reason:'Les brouillons à distance ne sont pas encore disponibles.'};
+ return {ok:false,reason:'Ordre non reconnu.'};
 }
-const noRead=async()=>({ok:false,reason:'Lecture à distance indisponible.'}),noLink=async()=>({ok:false,reason:'Liaison à distance indisponible.'});
+const noRead=async()=>({ok:false,reason:'Lecture à distance indisponible.'}),noLink=async()=>({ok:false,reason:'Liaison à distance indisponible.'}),noRepost=async()=>({ok:false,reason:'Republication à distance indisponible.'});
 // Un tour de liaison : lire les ordres de l’iPhone, répondre, puis publier les offres à jour.
 // `enrich` complète une offre préparée par une version plus ancienne. `details` à false : règles Firebase pas encore republiées.
-export async function syncRelay({relay,log,message=DEFAULT_MESSAGE,now=Date.now(),askRead=noRead,askLink=noLink,askSend=()=>{},plan=async()=>{},enrich=e=>e,details=true}){
+export async function syncRelay({relay,log,message=DEFAULT_MESSAGE,now=Date.now(),askRead=noRead,askLink=noLink,askSend=()=>{},askRepost=noRepost,plan=async()=>{},enrich=e=>e,details=true}){
  const mine=async()=>(await log.list()).filter(e=>e.kind==='favori'&&validID(e.ref)),results=await relay.read('resultats')||{};
  const orders=Object.entries(await relay.read('ordres')||{}).filter(([id])=>validID(id)).sort(([,a],[,b])=>(b?.action==='arreter')-(a?.action==='arreter')||a?.createdAt-b?.createdAt);
  for(const [id,value] of orders){
-  if(!results[id]){const r=await applyOrder(id,value,await mine(),log,now,message,{askRead,askLink,askSend});await relay.write('resultats/'+id,{state:r.ok?'ok':'refuse',...(r.ok?{}:{reason:String(r.reason).slice(0,200)}),at:now});}
+  if(!results[id]){const r=await applyOrder(id,value,await mine(),log,now,message,{askRead,askLink,askSend,askRepost});await relay.write('resultats/'+id,{state:r.ok?'ok':'refuse',...(r.ok?{}:{reason:String(r.reason).slice(0,200)}),at:now});}
   await relay.remove('ordres/'+id);
  }
- for(const [id,r] of Object.entries(results))if(validID(id)&&!(now-r?.at<(r?.state==='publie'?PUBLISHED_LIFE:DAY)))await relay.remove('resultats/'+id);
+ for(const [id,r] of Object.entries(results))if(validID(id)&&!(now-r?.at<(/^(publication|brouillon)-/.test(id)?PUBLISHED_LIFE:DAY)))await relay.remove('resultats/'+id);
  await plan();
  const offers=(await mine()).filter(e=>['prepared','approved'].includes(e.state)&&!expired(e,now)||now-(e.finishedAt??e.createdAt)<SHOWN);
  const publish=full=>relay.write('offres',Object.fromEntries(offers.map(e=>[e.ref,publicOffer({...enrich(e),state:expired(e,now)?'expired':e.state},{name:e.name,price:e.shown},full)])));

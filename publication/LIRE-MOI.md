@@ -11,6 +11,15 @@ Trois onglets : **À faire**, **Articles** et **Offres**. La roue dentée ouvre 
 
 Les actions rares (copier, exporter, récupérer à nouveau, effacer) sont dans le menu « … » de la fiche.
 
+## Republier en un appui
+- Dans la fiche de l’article, sur l’iPhone ou ici, touche « Republier ». Sur l’iPhone, tu peux aussi changer le prix.
+- Le PC doit être allumé, avec Lucie ouverte dans Chrome, connectée à Google et à ton compte Vinted. Sinon, la demande attend 12 heures. Des onglets Vinted s’ouvrent et se ferment seuls.
+- Lucie lit l’ancienne annonce, remplit un nouveau formulaire, clique « Sauvegarder le brouillon », puis relit ce brouillon. Texte et photos viennent de ta fiche ; catégorie, marque, taille, couleur et matière viennent de l’ancienne annonce. Sans fiche, tout est copié de l’ancienne.
+- L’ancienne annonce est supprimée seulement si le titre, la description, le prix et le nombre de photos du brouillon sont justes. Ses vues, favoris et discussions disparaissent avec elle. Au moindre doute, ou si elle est réservée, elle reste en ligne et Lucie te dit pourquoi.
+- Lucie ne touche jamais « Ajouter » : tu relis et tu publies. Touche ensuite « C’est publié » sur l’iPhone pour dater le suivi.
+- 20 republications par jour au plus, 2 minutes entre deux. Une republication interrompue n’est jamais reprise seule.
+- Les conditions de Vinted interdisent les outils automatiques externes : le risque pour le compte existe, même à petite dose.
+
 ## Varier le texte avant de republier
 - Sur la fiche, « Varier un peu le texte » change quelques tournures : début de phrase, façon de dire l’état ou la taille, renvoi aux photos, phrase d’envoi. Ce qui a changé est en couleur. « Autre version » en propose une autre, « Remettre le texte d’avant » annule.
 - Taille, marque, état, défauts, matière, mesures et mots-dièse sont comparés avant et après : au moindre écart, la description d’origine est gardée. Dans le titre, seul le mot « taille » peut apparaître ou disparaître.

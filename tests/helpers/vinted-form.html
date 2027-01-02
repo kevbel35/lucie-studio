@@ -1,27 +1,33 @@
-<!doctype html><meta charset="utf-8"><title>Nouvelle annonce</title><link rel="icon" href="data:,">
-<!-- Faux formulaire Vinted : mêmes repères que ceux lus par dom.js. La couleur est un choix multiple :
-     son menu reste ouvert après un choix, et ne se ferme que par un appui en dehors. -->
+<!doctype html><meta charset="utf-8"><title>Formulaire</title><link rel="icon" href="data:,">
+<!-- Faux formulaire Vinted : mêmes repères que le vrai, relevés le 02/01/2027. Chaque champ est un <input> en lecture seule, sa liste
+     s’ouvre à côté. Couleur et matière : plusieurs choix, la liste reste ouverte et ne se ferme que par Échap ou un autre champ. -->
 <div role="dialog" id="cookies">Cookies <button type="button" onclick="cookieClicks++">Bleu</button></div>
 <input type="file" name="photos" multiple><div id="previews"></div>
-<input id="title"><textarea id="description"></textarea><input id="price">
-<div id="fields"></div><div id="portal"></div>
+<input id="title"><textarea id="description"></textarea><div id="fields"></div><input id="price">
 <input type="radio" name="pack" id="package_type_selector_1"><label for="package_type_selector_1">Petit</label>
-<button type="button" onclick="published++">Ajouter</button>
+<input type="radio" name="pack" id="package_type_selector_2"><label for="package_type_selector_2">Moyen</label>
+<button type="button" data-testid="upload-form-save-draft-button">Sauvegarder le brouillon</button>
+<button type="button" data-testid="upload-form-save-button" onclick="published++">Ajouter</button>
 <script>
 window.cookieClicks=0;window.published=0;
-const CHOICES={category:null,brand:['Schott','Levis'],size:['M','L'],condition:['Très bon état','Bon état'],color:['Bleu','Noir'],material:['Coton','Cuir']},TREE={Hommes:{'Vêtements':{Manteaux:{}}}};
-const byOutside=new Set(['color','material']);let open=null;
-const close=()=>{if(!open)return;document.getElementById(open).setAttribute('aria-expanded','false');open=null;portal.replaceChildren();};
-function pick(id,text){const v=document.querySelector(`#${id} [data-testid]`);v.textContent=text;}
-function show(id,list,choose){portal.innerHTML='<div role="listbox"></div>';for(const text of list){const o=document.createElement('div');o.setAttribute('role','option');o.textContent=text;o.onclick=e=>{e.stopPropagation();choose(text);};portal.firstChild.append(o);}}
-for(const id of Object.keys(CHOICES)){
-  const c=document.createElement('div');c.id=id;c.setAttribute('aria-expanded','false');c.innerHTML=`${id} <span data-testid="${id}--value"></span>`;
-  c.onclick=e=>{e.stopPropagation();if(open===id)return close();close();open=id;c.setAttribute('aria-expanded','true');
-    if(id==='category'){const level=node=>show(id,Object.keys(node),t=>{const next=node[t];if(Object.keys(next).length)level(next);else{pick(id,t);close();}});return level(TREE);}
-    show(id,CHOICES[id],t=>{pick(id,t);if(!byOutside.has(id))close();});};
-  fields.append(c);
+const SAVED=/*DATA*/null,MARK={category:'catalog-select-dropdown',brand:'brand-select-dropdown',size:'category-size-single-grid',condition:'category-condition-single-list',color:'color-select-dropdown',material:'category-material-multi-list'};
+const CHOICES={brand:["Levi's",'Zara'],size:['M','L','W33 | FR 42','W34 | FR 44'],condition:['Très bon état','Bon état','Satisfaisant'],color:['Bleu','Noir'],material:['Coton','Cuir','Denim']},BRANDS=['Schott','Scotch & Soda'],TREE={Hommes:{'Vêtements':{Manteaux:{},Jeans:{'Jeans slim':{}}}}};
+const many=new Set(['color','material']);let open=null;
+const close=()=>{document.querySelector('[data-testid$="-content"]')?.remove();open=null;};
+function cell(text,role,run,on){const c=document.createElement('div');c.className='web_ui__Cell__cell';c.setAttribute('role',role);if(role!=='button')c.setAttribute('aria-checked',String(!!on));c.innerHTML='<div class="web_ui__Cell__title"></div>'+(role==='button'?'':'<label></label>');c.firstChild.textContent=text;c.onclick=run;return c;}
+function show(id){
+  close();open=id;const input=document.getElementById(id),box=document.createElement('div'),list=document.createElement('div');box.dataset.testid=MARK[id]+'-content';list.setAttribute('role','group');box.append(list);input.after(box);
+  const one=text=>()=>{input.value=text;close();};
+  if(id==='category'){const level=node=>list.replaceChildren(...Object.keys(node).map(t=>{const next=Object.keys(node[t]).length;return cell(t,next?'button':'radio',next?()=>setTimeout(()=>level(node[t]),100):one(t));}));return level(TREE);}
+  if(many.has(id))return list.replaceChildren(...CHOICES[id].map(t=>cell(t,'checkbox',e=>{const now=input.value.split(', ').filter(Boolean),on=now.includes(t);input.value=(on?now.filter(x=>x!==t):[...now,t]).join(', ');e.currentTarget.setAttribute('aria-checked',String(!on));},input.value.split(', ').includes(t))));
+  const draw=names=>list.replaceChildren(...names.map(t=>cell(t,'radio',one(t))));draw(CHOICES[id]);
+  if(id==='brand'){const s=document.createElement('input');s.id='brand-search-input';s.oninput=()=>setTimeout(()=>draw([...CHOICES.brand,...BRANDS].filter(b=>b.toLowerCase().includes(s.value.toLowerCase()))),200);box.prepend(s);}
 }
-addEventListener('keydown',e=>{if(e.key==='Escape'&&open&&!byOutside.has(open))close();});
-document.addEventListener('click',e=>{if(!portal.contains(e.target))close();});
-document.querySelector('[name=photos]').onchange=e=>{for(const f of e.target.files){const box=document.createElement('div');box.dataset.testid='media-select-photo-'+f.name;const img=new Image();img.src=URL.createObjectURL(f);box.append(img);previews.append(box);}};
+for(const id of Object.keys(MARK)){const c=document.createElement('input');c.id=id;c.readOnly=true;c.dataset.testid=MARK[id]+'-input';c.onclick=()=>show(id);const line=document.createElement('div');line.append(c);fields.append(line);}
+addEventListener('keydown',e=>{if(e.key==='Escape')close();});
+const shot=(name,src)=>{const box=document.createElement('div');box.dataset.testid='media-select-photo-'+name;const img=new Image();img.src=src;box.append(img);previews.append(box);return img;};
+document.querySelector('[name=photos]').onchange=e=>{for(const f of e.target.files){const img=shot(f.name,URL.createObjectURL(f));setTimeout(()=>{img.src='https://images1.vinted.net/'+f.name;},300);}};
+const values=()=>({title:title.value,description:description.value,price:price.value,photos:document.querySelectorAll('#previews img').length,pack:document.querySelector('[name=pack]:checked')?.id||'',...Object.fromEntries(Object.keys(MARK).map(id=>[id,document.getElementById(id).value]))});
+document.querySelector('[data-testid="upload-form-save-draft-button"]').onclick=async()=>{await fetch('/fake/draft',{method:'POST',body:JSON.stringify(values())});location.href='/member/77';};
+if(SAVED){for(const id of ['title','description','price',...Object.keys(MARK)])document.getElementById(id).value=SAVED[id]||'';if(SAVED.pack)document.getElementById(SAVED.pack).checked=true;for(let i=0;i<SAVED.photos;i++)shot(i,'https://images1.vinted.net/p'+i+'.jpg');}
 </script>

@@ -5,11 +5,12 @@ import {createRelay,relayConfig,pairingCode,publicArticles,publicReading,publish
 import {itemsToPrice,prepareFavourites,suggestNumbers,syncRelay,expired,recheckOffer,retireOffers,STALE,DEFAULT_MESSAGE} from './messaging.mjs';
 import {HOURS_NOTE,SEND_HOURS,sendingNow,MESSAGE_TYPES,chosenDay,dateOf,depositDays,messageText,messageType,queuedNote} from './offer-messages.mjs';
 import {checkArticle,deliver,offerURL,vintedPage} from './delivery.mjs';
-import {euros} from './today.mjs';
+import {euros,serialOf} from './today.mjs';
 import {normalizeNumber} from './stock.mjs';
 import {matchOnline,readListings} from './online.mjs';
 import {sameFollow} from './follow.mjs';
-const NOTIFICATIONS='https://www.vinted.fr/member/notifications',EVERY=2e4,READ_AGAIN=2*6e4,ONLINE_LIFE=30*6e4;
+import {REPOST,askedRepost,nextRepost,publicRepost,recoverReposts,repostRef,republish,vintedWeb} from './repost.mjs';
+const NOTIFICATIONS='https://www.vinted.fr/member/notifications',EVERY=2e4,READ_AGAIN=2*6e4,ONLINE_LIFE=30*6e4,FRESH=10*6e4;
 const STATES={prepared:'À valider',approved:'Validée, pas encore envoyée',cancelled:'Ignorée',expired:'Expirée. « Lire mes favoris » peut la proposer à nouveau',sent:'Envoyée',uncertain:'À vérifier sur Vinted',failed:'Non envoyée',sending:'Envoi en cours'};
 const active=e=>['prepared','approved'].includes(e.state)&&!expired(e);
 const hour=at=>new Date(at).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'}),moment=at=>new Date(at).toLocaleString('fr-FR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
@@ -57,12 +58,12 @@ async function readPrice(api,item){
  try{const read=await readPage(api,'https://www.vinted.fr/items/'+item,'listing','Page de l’annonce non chargée.');return read.item===item?amount(read.price)||null:null;}catch{return null;}
 }
 
-export async function mountMessaging({api,$,el,run,runVinted,status,sheet,picture,badge,fiches=async()=>[]}){
+export async function mountMessaging({api,$,el,run,runVinted,status,sheet,picture,badge,fiches=async()=>[],fiche=async()=>null,photo}){
  const log=createSendLog(openSendStore());await log.recover();await log.purge();
- const saved=await api.storage.local.get(['lucieVintedLinks','lucieRelay','lucieAutoSend','lucieMessage','luciePublished','lucieMember','lucieOnline','lucieTitles','lucieRefused','lucieToSend']);
+ const saved=await api.storage.local.get(['lucieVintedLinks','lucieRelay','lucieAutoSend','lucieMessage','luciePublished','lucieMember','lucieOnline','lucieTitles','lucieRefused','lucieToSend','lucieReposts']);
  const links=saved.lucieVintedLinks||{};let member=saved.lucieMember||null,online=saved.lucieOnline||null,titles=saved.lucieTitles||{},refused=saved.lucieRefused||{},match={linked:[],doubts:[],missing:[]},onlineError='';
  let found=[],prices={},last=null,relay=null,timer=null,syncing=false,again=false,stream=null,published=saved.luciePublished||{},auto=saved.lucieAutoSend||0,message=saved.lucieMessage||{type:'rapide',day:null,on:null};
- const blocked=new Map();
+ const blocked=new Map(),reposts=recoverReposts(saved.lucieReposts||{}),keepReposts=()=>api.storage.local.set({lucieReposts:reposts});await keepReposts();
  // Lecture demandée par l’iPhone, dernière lecture, et heure avant laquelle les détails ne sont pas renvoyés (anciennes règles).
  let asked=null,readAt=0,plainUntil=0,shared={},linked=false,planned=new Map();const toSend=new Map(Object.entries(saved.lucieToSend||{}));
  const enrich=e=>{if(blocked.has(e.key)&&e.state==='approved')e={...e,note:blocked.get(e.key)};else if(planned.has(e.key)&&e.state==='approved')e={...e,note:queuedNote(planned.get(e.key))};if(e.who)return e;const f=found.find(f=>f.buyer===e.buyer&&f.item===e.item);return f?{...e,who:f.who,title:f.title,favAt:f.at}:e;};
@@ -175,12 +176,13 @@ export async function mountMessaging({api,$,el,run,runVinted,status,sheet,pictur
  const toLink=()=>{const wanted=last?.unlinked||[],why=new Map(match.doubts.filter(d=>!d.number).map(d=>[d.item,d.why]));return [...wanted.map(u=>({...u,why:why.get(u.item)})),...match.doubts.filter(d=>!d.number&&!wanted.some(u=>u.item===d.item))];};
  async function keepLink(item,number,title){links[item]=number;titles[item]=title||titles[item]||'';await api.storage.local.set({lucieVintedLinks:links,lucieTitles:titles});}
  // Lecture des annonces en ligne : au plus toutes les 30 minutes, ou si un favori vise une annonce inconnue.
- async function readOnline(){
-  if(online&&Date.now()-online.at<ONLINE_LIFE&&found.every(f=>links[f.item]||online.listings.some(l=>l.item===f.item)))return;
+ async function readOnline(within=0){
+  if(within?online&&Date.now()-online.at<within&&!onlineError:online&&Date.now()-online.at<ONLINE_LIFE&&found.every(f=>links[f.item]||online.listings.some(l=>l.item===f.item)))return;
   try{
    if(!member){
     status('Recherche de ta page d’annonces…');
-    for(const item of [...new Set(found.map(f=>f.item))].slice(0,3))try{member=await readPage(api,'https://www.vinted.fr/items/'+item,'seller','Annonce non chargée.',CLOSET);break;}catch{}
+    // Sans favori lu, une annonce déjà reliée, la plus récente d’abord, mène à la même page.
+    for(const item of [...new Set([...found.map(f=>f.item),...Object.keys(links).sort((a,b)=>b-a)])].slice(0,3))try{member=await readPage(api,'https://www.vinted.fr/items/'+item,'seller','Annonce non chargée.',CLOSET);break;}catch{}
     if(!member)throw Error('ta page n’a pas été trouvée. Lucie réessaiera à la prochaine lecture.');
     await api.storage.local.set({lucieMember:member});
    }
@@ -195,11 +197,16 @@ export async function mountMessaging({api,$,el,run,runVinted,status,sheet,pictur
   const {rows}=sheet(),known=[...(await fiches()).map(r=>({title:r.title,number:normalizeNumber(r.article)})).filter(k=>k.number),...Object.entries(titles).filter(([item])=>links[item]).map(([item,title])=>({title,number:links[item]}))];
   match=matchOnline({listings:online.listings,rows,links,known,refused,complete:online.complete});
   for(const {item,number,title} of match.linked)await keepLink(item,number,title);
+  // Un brouillon de Lucie apparu parmi les annonces en ligne : Kevin l’a publié. S’il l’a déjà noté, rien n’est redemandé.
+  for(const r of Object.values(reposts))if(['pret','garde'].includes(r.state)&&online.listings.some(l=>l.item===r.draft)){
+   const row=rows.find(x=>x.number===r.number),noted=row?.vinted&&row.online>=serialOf(new Date(r.at));
+   Object.assign(r,{state:'publie',told:false});await keepReposts();if(!noted)await tellPublished(r.number);
+  }
  }
  // Ce qui ne va pas entre Vinted et le suivi, en clair.
  function warnings(){
   const names=new Map(sheet().rows.map(r=>[r.number,r.name]));
-  return [...(onlineError?[{title:'Annonces en ligne non vérifiées',why:'Lecture de tes annonces : '+onlineError}]:[]),...match.doubts.filter(d=>d.number).map(d=>({title:d.title,why:d.why})),...match.missing.map(n=>({title:`N° ${n} · ${names.get(n)||'Article'}`,why:'Coché en ligne dans ton suivi, mais absent de tes annonces Vinted.'}))];
+  return [...(onlineError?[{title:'Annonces en ligne non vérifiées',why:'Lecture de tes annonces : '+onlineError}]:[]),...match.doubts.filter(d=>d.number).map(d=>({title:d.title,why:d.why})),...match.missing.map(n=>({title:`N° ${n} · ${names.get(n)||'Article'}`,why:reposts[n]?.state==='pret'?'Brouillon prêt sur Vinted : à publier.':'Coché en ligne dans ton suivi, mais absent de tes annonces Vinted.'}))];
  }
  async function prepare(){
   await matchListings();await readPrices();
@@ -255,6 +262,36 @@ export async function mountMessaging({api,$,el,run,runVinted,status,sheet,pictur
   if(Date.now()-asked.at>READ_LIFE){const {id}=asked;asked=null;await relay?.write('lecture',publicReading({order:id,at:Date.now(),error:'Le PC était occupé. Relance la lecture.'})).catch(()=>{});return;}
   await runVinted(()=>{const {id}=asked;asked=null;return readFavourites(id);},true);
  }
+ // ---- Republier : brouillon créé et vérifié, puis ancienne annonce supprimée. Kevin publie. ----
+ const askRepost=async(order,now)=>{const r=askedRepost(reposts,order,now);if(r.ok)await keepReposts();return r;};
+ async function repostNext(){if(nextRepost(reposts)&&!await log.stopped())await runVinted(repostOne,true);}
+ async function repostOne(){
+  const r=nextRepost(reposts);if(!r)return;const {number}=r,say=text=>status(`${number} · ${text}`);
+  Object.assign(r,{state:'encours',at:Date.now(),startedAt:Date.now(),told:false});await keepReposts();sync();
+  try{
+   say('Vérification dans ton suivi…');await sheet().refresh();const row=sheet().rows.find(x=>x.number===number);
+   if(!row)throw Error('Cet article est absent de ton suivi.');if(row.sold||row.reason)throw Error('Bloqué par ton suivi : '+(row.reason||'vendu')+'.');
+   await readOnline(r.previous?1:FRESH);if(!online)throw Error('Tes annonces n’ont pas pu être lues : '+(onlineError||'réessaie.'));
+   await matchListings();const live=online.listings.filter(l=>links[l.item]===number);if(onlineError&&!live.length)throw Error('Tes annonces n’ont pas pu être lues : '+onlineError);
+   if(live.length>1)throw Error('Deux annonces en ligne sont reliées à cet article. Supprime l’ancienne sur Vinted.');
+   // Sans lien sûr, rien n’est supprimé au hasard : l’annonce est proposée à relier.
+   if(!live.length&&row.vinted&&!r.previous){await share(await prepare());throw Error('Aucune annonce en ligne n’est reliée à cet article. Relie-la dans l’onglet Offres, puis recommence.');}
+   const old=live[0],done=await republish({item:old?.item,member,fiche:await fiche(number,say),price:r.asked??old?.price??null,previous:r.previous,web:vintedWeb(api),photo,say});
+   Object.assign(r,{state:done.deleted?'pret':'garde',draft:done.draft,text:done.text});await keepLink(done.draft,number,done.title);
+   if(old&&done.deleted){online={...online,listings:online.listings.filter(l=>l.item!==old.item)};await api.storage.local.set({lucieOnline:online});}
+   status(`Brouillon du ${number} prêt sur Vinted${!done.deleted?'':old?', ancienne annonce supprimée':''}. ${done.text}`);
+  }catch(e){Object.assign(r,{state:'echec',text:e.message||String(e)});throw Error(`Republication du ${number} : ${r.text}`);}
+  finally{Object.assign(r,{at:Date.now(),endedAt:Date.now(),told:false});await keepReposts();await render();sync();}
+ }
+ async function sendReposts(current){
+  for(const r of Object.values(reposts))if(!r.told){const {state}=r;await current.write('resultats/'+repostRef(r.number),publicRepost(r));if(r.state===state)r.told=true;await keepReposts();}
+ }
+ // Depuis la fiche du PC : même travail, même attente entre deux.
+ async function repost(number){
+  const r=await askRepost({number},Date.now());if(!r.ok)return status(r.reason,true);
+  if(await log.stopped())return status('La messagerie est arrêtée : reprends-la pour republier.',true);
+  if(nextRepost(reposts))await runVinted(repostOne);else status(`Republication du ${number} prévue dans quelques minutes : ${REPOST.gapMinutes} minutes entre deux.`);sync();
+ }
  $('messageStop').onclick=()=>run(async()=>{const stopped=await log.stopped();await(stopped?log.resume():log.stop('demandé dans Lucie.'));await render();status(stopped?'Messagerie reprise.':'Messagerie arrêtée.');sync();});
 
  const tell=text=>{$('relayState').textContent=text;$('offersLink').textContent=relay?'iPhone relié':'iPhone non relié';$('offersLink').classList.toggle('off',!relay);};
@@ -282,12 +319,12 @@ export async function mountMessaging({api,$,el,run,runVinted,status,sheet,pictur
  async function sync(){
   clearTimeout(timer);if(syncing){again=true;return;}
   const {rows,at}=sheet();if(await retireOffers({rows,sheetAt:at,links,log}).catch(()=>0))await render();if(syncing){again=true;return;}
-  if(!relay){if(auto||toSend.size){timer=setTimeout(sync,EVERY);await sendNext();}return;}
+  if(!relay){const due=Object.values(reposts).some(r=>r.state==='attente');if(auto||toSend.size||due){timer=setTimeout(sync,EVERY);await sendNext();await repostNext();}return;}
   syncing=true;const current=relay;
-  try{const r=await syncRelay({relay:current,log,message,askRead,askLink,askSend,plan,enrich,details:Date.now()>=plainUntil});if(!r.details&&Date.now()>=plainUntil)plainUntil=Date.now()+36e5;if(current===relay){tell(`iPhone relié · ${r.offers} offre(s) visibles${r.details?'':' sans le pseudo, republie les règles Firebase'} · ${new Date().toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'})}`);if(r.orders)await render();await sendPublished(current);await sendFollow(current);}}
+  try{const r=await syncRelay({relay:current,log,message,askRead,askLink,askSend,askRepost,plan,enrich,details:Date.now()>=plainUntil});if(!r.details&&Date.now()>=plainUntil)plainUntil=Date.now()+36e5;if(current===relay){tell(`iPhone relié · ${r.offers} offre(s) visibles${r.details?'':' sans le pseudo, republie les règles Firebase'} · ${new Date().toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'})}`);if(r.orders)await render();await sendPublished(current);await sendReposts(current);await sendFollow(current);}}
   catch(e){if(current===relay){tell(e.message);if(!await memory.get()){relay=null;listen();show();tell(e.message);}}}
   finally{syncing=false;if(relay||auto||toSend.size)timer=setTimeout(sync,EVERY);}
-  await readAsked();await prepareLinked();await sendNext();
+  await readAsked();await prepareLinked();await sendNext();await repostNext();
   if(again){again=false;sync();}
  }
  $('messageAuto').checked=Boolean(auto);
@@ -304,5 +341,5 @@ export async function mountMessaging({api,$,el,run,runVinted,status,sheet,pictur
  $('relayURL').value=saved.lucieRelay?.databaseURL||'';$('relayKey').value=saved.lucieRelay?.apiKey||'';
  if(saved.lucieRelay&&await memory.get())try{relay=createRelay(saved.lucieRelay,memory);}catch{}
  show();listen();await render();sync();
- return {sync,published:tellPublished};
+ return {sync,repost,published:tellPublished};
 }
