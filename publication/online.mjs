@@ -13,7 +13,7 @@ const letters=text=>new Set(plain(text).match(/\b(xxs|xs|s|m|l|xl|xxl)\b/g)||[])
 const shared=(a,b)=>[...a].filter(x=>b.has(x)).length;
 
 // Taille : 1 si elle concorde, -1 si elle contredit, 0 si on ne peut pas comparer.
-function sizeFit(listing,row){
+export function sizeFit(listing,row){
  const text=`${listing.title} ${listing.size}`,own=numbers(row.size),mark=letters(row.size);
  if(own.size)return shared(own,numbers(text))===own.size?1:shared(own,numbers(text))?0:-1;
  if(mark.size){const seen=letters(text);return seen.size?shared(mark,seen)?1:-1:0;}

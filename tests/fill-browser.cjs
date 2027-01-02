@@ -9,6 +9,8 @@ let browser,server;
     const url=new URL(route.request().url());
     if(url.origin===hosted.origin)return route.continue();
     if(url.host==='www.vinted.fr')return route.fulfill({contentType:'text/html',body:fs.readFileSync(path.join(__dirname,'helpers/vinted-form.html'),'utf8')});
+    // A photo that reached Vinted comes back from its servers.
+    if(url.host==='images1.vinted.net')return route.fulfill({contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==','base64')});
     return route.abort();
   });
   const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));
@@ -74,7 +76,7 @@ let browser,server;
   // Ce qui est déjà rempli est replié ; le message ne couvre pas les boutons du bas.
   assert.equal(await page.locator('#transferDone').isVisible(),false);assert.match(await page.locator('#transferFilledTitle').textContent(),/^Déjà rempli \(9\)$/);assert.match(await page.locator('#transferItem').textContent(),/70.*Parka Schott bleue 70/);
   assert.ok(await page.evaluate(()=>document.getElementById('statusBar').getBoundingClientRect().bottom<=document.getElementById('mark').getBoundingClientRect().top));
-  const form=await vinted.evaluate(()=>({title:title.value,price:price.value,photos:document.querySelectorAll('#previews img').length,values:[...document.querySelectorAll('[data-testid$="--value"]')].map(e=>e.textContent),open:document.querySelectorAll('[role=listbox]').length,cookieClicks,published}));
+  const form=await vinted.evaluate(()=>({title:title.value,price:price.value,photos:document.querySelectorAll('#previews img').length,values:['category','brand','size','condition','color','material'].map(id=>document.getElementById(id).value),open:document.querySelectorAll('[data-testid$="-content"]').length,cookieClicks,published}));
   assert.deepEqual(form,{title:'Parka Schott bleue 70',price:'40,00',photos:2,values:['Manteaux','Schott','L','Très bon état','','Cuir'],open:0,cookieClicks:0,published:0});
   await shot('fill-4-rempli');
   page.once('dialog',d=>d.accept());await page.locator('#mark').click();await status(/Marquée publiée/);await free();

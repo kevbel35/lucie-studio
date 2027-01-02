@@ -172,12 +172,12 @@ const sheetLink=r=>'https://docs.google.com/spreadsheets/d/'+encodeURIComponent(
 let opened=null,backTo=0,from='queue';
 window.openStockArticle=n=>{const r=stock?.rows.find(x=>x.n===n);if(r)openArticle(r);else toast('Le n° '+n+' n’est plus dans le tableau.',true)};
 // Opened from a list, the record keeps that list as it was: a noted sale does not change the order under the finger.
-function openArticle(r,origin='queue',rows=null){backTo=window.scrollY;from=origin;opened={row:r.row,n:r.n,rows:rows?.length>1?rows.map(({row,n})=>({row,n})):null,at:rows?rows.indexOf(r):0};drawArticle();studioNavigate('article')}
+function openArticle(r,origin='queue',rows=null){backTo=window.scrollY;from=origin;opened={row:r.row,n:r.n,rows:rows?.length>1?rows.map(({row,n})=>({row,n})):null,at:rows?rows.findIndex(x=>x.n===r.n&&x.row===r.row):0};drawArticle();studioNavigate('article')}
 const rowOfList=x=>stock?.rows.find(r=>r.n===x.n&&r.row===x.row)||stock?.rows.find(r=>r.n===x.n);
 function neighbour(d){for(let at=opened.at+d;opened.rows?.[at];at+=d)if(rowOfList(opened.rows[at]))return at;return -1}
 function stepArticle(d){const at=neighbour(d);if(at<0)return;opened={...opened,...opened.rows[at],at,done:false,flash:0,moved:true};drawArticle();window.scrollTo(0,0)}
 // An accepted offer: the record of the article, with the sale ready at the price of the offer.
-window.stockOffer=n=>{const r=stock?.rows.find(x=>x.n===Number(n));return r?{picture:()=>picture(r),open:()=>openArticle(r,'offers'),sold:['encaisser','encaisse','retour'].includes(r.state),sell:gestures.sellable(r)?price=>{openArticle(r,'offers');gestures.sell(r,price)}:null}:null};
+window.stockOffer=n=>{const r=stock?.rows.find(x=>x.n===Number(n));return r?{name:nameOf(r),repost:gestures.repostable(r)?()=>gestures.repost(r):null,published:price=>gestures.noteRepost(r,price),picture:()=>picture(r),open:()=>openArticle(r,'offers'),sold:['encaisser','encaisse','retour'].includes(r.state),sell:gestures.sellable(r)?price=>{openArticle(r,'offers');gestures.sell(r,price)}:null}:null};
 function closeArticle(){
   const last=opened;opened=null;studioNavigate(from);window.scrollTo(0,backTo);
   // After several articles, the list comes back on the last one seen, when it is still there.
@@ -223,7 +223,7 @@ function drawArticle(){
   const more=node('button','icon-btn');more.type='button';more.setAttribute('aria-label','Autres actions');more.append(UI.icon('more'));head.append(more);
   more.onclick=()=>UI.sheet('Article '+r.n,[...others,{label:'Ouvrir dans le tableau',icon:'sheet',href:sheetLink(r)}]);
   const waiting=gestures.notice(r.n);
-  $('articlePanel').replaceChildren(...[head,waiting,picture(r,true),title,steps,alerts.childElementCount&&alerts,gestures.boxes(r),node('h3','','Achat et détails'),facts,bar].filter(Boolean));
+  $('articlePanel').replaceChildren(...[head,waiting,picture(r,true),title,steps,alerts.childElementCount&&alerts,gestures.repostBox(r),gestures.boxes(r),node('h3','','Achat et détails'),facts,bar].filter(Boolean));
 }
 function photograph(n){
   if(photos.length&&number()!==n){toast('Termine d’abord la capture du n° '+(number()||'en cours')+'.',true);studioNavigate('capture');return}
@@ -303,13 +303,15 @@ function drawSync(){
 }
 for(const b of document.querySelectorAll('[data-stock]'))b.onclick=()=>{select(b.dataset.stock,false);studioNavigate('queue')};
 $('homeSync').onclick=()=>{if(gestures.pending().some(o=>o.state!=='attente')||problem?.access||problem?.disabled)studioNavigate('settings');else reload()};
-$('homeNote').onclick=gestures.menu;
+$('homeNote').onclick=gestures.menu;$('homeDrafts').onclick=()=>studioNavigate('offers');
 $('homeSheet').onclick=()=>studioNavigate('settings');
 
 // ---- Published on the PC: one tap to note it in the sheet ----
 let published=[];
 window.addEventListener('lucie-publications',e=>{published=e.detail;drawPublished()});
 function drawPublished(){
+  const waiting=$('homeDrafts'),drafts=window.lucieDrafts?.waiting()||[];waiting.hidden=!drafts.length;
+  if(drafts.length)waiting.querySelector('.home-text strong').textContent=(drafts.length>1?drafts.length+' brouillons à publier : n° ':'Brouillon à publier : n° ')+drafts.slice(0,4).map(d=>d.n).join(', ')+(drafts.length>4?'…':'');
   const box=$('homePublished');box.hidden=true;if(!stock||!published.length)return;
   const known=published.map(p=>({...p,day:dayOf(new Date(p.at)),r:stock.rows.find(r=>r.n===p.n)})),news=known.filter(p=>p.r&&gestures.toNote(p.r,p.day));
   // Sold since, or already noted in the sheet read after the publication: nothing left to ask.
@@ -369,6 +371,8 @@ function show(buy=true){UI.applyTheme();window.homeHint?.();drawPublished();draw
 let wasValid=G.valid();
 window.googleChanged=()=>{const now=G.valid();if(now&&!wasValid)refreshIfOld();wasValid=now;show()};
 window.addEventListener('lucie-offers',e=>{pc=e.detail;drawLinks()});
+// The PC moved on with a draft: the open article and the home screen say so.
+window.addEventListener('lucie-brouillons',()=>{if(!$('articlePanel').hidden)drawArticle();drawPublished()});
 // Coming back to a screen, a photo taken meanwhile may replace a drawing.
 window.addEventListener('lucie-view',()=>{delete thumbs.dataset.sign;show();refreshIfOld()});
 // A number corrected, an article saved or removed: the photo kept for these numbers is no longer the right one.

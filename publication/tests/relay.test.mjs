@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createRelay,linkRef,publicArticles,publicOffer,publicReading,publishedRef,validID,READ_LIFE,readOrder,relayConfig,ORDER_LIFE} from '../relay.mjs';
+import {createRelay,linkRef,publicArticles,publicOffer,publicReading,publishedRef,validID,DRAFT_LIFE,READ_LIFE,readOrder,relayConfig,ORDER_LIFE} from '../relay.mjs';
 const T=1e12,ref='offre-0123456789abcdef',id='ordre-0123456789abcdef',config={apiKey:'k'.repeat(39),databaseURL:'https://lucie-test-default-rtdb.europe-west1.firebasedatabase.app'};
 const offer={ref,key:'favori|Marie|69',buyer:'Marie',text:'Bonjour Marie',number:'69',price:16,profit:7,state:'prepared',createdAt:T};
 const order=(extra,o=[offer],now=T)=>readOrder(id,{action:'envoyer',offer:ref,price:16,createdAt:T,...extra},o,now);
@@ -18,7 +18,12 @@ test('relais : un ordre ne change ni prix, ni texte, ni destinataire',()=>{
 });
 test('relais : ordres en retard refusés, sauf l’arrêt',()=>{
  assert.equal(order({},undefined,T+ORDER_LIFE).ok,true);assert.match(order({},undefined,T+ORDER_LIFE+1).reason,/expiré/);assert.equal(order({createdAt:T+36e5}).ok,false);assert.equal(order({createdAt:'x'}).ok,false);
- assert.equal(order({action:'arreter'},[],T+9*ORDER_LIFE).ok,true);assert.deepEqual(order({action:'brouillon',number:'069'}).order,{id,action:'brouillon',number:'69'});assert.equal(order({action:'brouillon',number:'69; x'}).ok,false);
+ assert.equal(order({action:'arreter'},[],T+9*ORDER_LIFE).ok,true);assert.equal(order({action:'brouillon',number:'69; x'}).ok,false);
+});
+test('relais : une republication vaut 12 heures, avec un prix facultatif',()=>{
+ const draft=(extra={},now)=>order({action:'brouillon',number:'069',price:undefined,...extra},[],now);
+ assert.deepEqual(draft({},T+DRAFT_LIFE).order,{id,action:'brouillon',number:'69'});assert.match(draft({},T+DRAFT_LIFE+1).reason,/trop ancienne/);assert.equal(draft({price:12.5}).order.price,12.5);
+ for(const price of [0,-3,10001,'x'])assert.equal(draft({price}).ok,false,String(price));
 });
 test('relais : une demande de lecture ne vaut que 15 minutes',()=>{
  assert.deepEqual(order({action:'lire'},[],T+READ_LIFE).order,{id,action:'lire'});assert.match(order({action:'lire'},[],T+READ_LIFE+1).reason,/trop ancienne/);

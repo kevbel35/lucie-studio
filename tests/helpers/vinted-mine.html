@@ -1,0 +1,10 @@
+<!doctype html><meta charset="utf-8"><title>Mon annonce</title><link rel="icon" href="data:,">
+<!-- Sa propre annonce : mêmes repères que la vraie page relevée le 02/01/2027. -->
+<a href="/member/77">moi</a><nav><a href="/catalog/5-hommes?referrer=item-crumbs">Hommes</a><a href="/catalog/2050-vetements?referrer=item-crumbs">Vêtements</a><a href="/catalog/257-jeans?referrer=item-crumbs">Jeans</a><a href="/catalog/1818-slim?referrer=item-crumbs">Jeans slim</a><a href="/brand/10-levis?referrer=item-crumbs">Levi's</a></nav>
+<h1>__TITLE__</h1><p data-testid="item-price">__PRICE__&nbsp;€</p>
+<button data-testid="mark-as-sold-button">Marquer comme vendu</button><button data-testid="mark-as-reserved-button">Marquer comme réservé</button><button data-testid="item-delete-button">Supprimer</button>
+<div data-testid="item-delete-modal" hidden><button data-testid="item-delete-cancelation-button">Annuler</button><button data-testid="item-delete-confirmation-button">Confirmer et supprimer</button></div>
+<script>
+const by=id=>document.querySelector('[data-testid="'+id+'"]');by('item-delete-button').onclick=()=>setTimeout(()=>{by('item-delete-modal').hidden=false;},200);
+by('item-delete-confirmation-button').onclick=async()=>{await fetch('/fake/delete',{method:'POST',body:location.pathname.split('/')[2]});location.href='/member/77';};
+</script>

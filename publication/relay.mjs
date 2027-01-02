@@ -4,7 +4,7 @@ import {normalizeNumber} from './stock.mjs';
 import {messageType} from './offer-messages.mjs';
 import {validID} from './relay-client.mjs';
 export {validID,newID,relayConfig,pairingCode,readPairing,createRelay} from './relay-client.mjs';
-export const ORDER_LIFE=2*36e5,READ_LIFE=15*6e4;
+export const ORDER_LIFE=2*36e5,READ_LIFE=15*6e4,DRAFT_LIFE=12*36e5;
 const CLOCK=5*6e4,ACTIONS=new Set(['envoyer','ignorer','brouillon','arreter','lire','relier','partir']);
 const refused=reason=>({ok:false,reason});
 
@@ -36,8 +36,14 @@ export function readOrder(id,value,offers,now=Date.now()){
  if(action==='arreter')return {ok:true,order:{id,action}};
  // Une vieille demande ne doit pas ouvrir Vinted par surprise au retour du PC.
  if(action==='lire')return age>READ_LIFE?refused('Demande trop ancienne : relance la lecture.'):{ok:true,order:{id,action}};
+ // Un brouillon ne part chez personne : demandé PC éteint, il attend son retour. Le prix est celui du brouillon, que Kevin relit avant de publier.
+ if(action==='brouillon'){
+  if(age>DRAFT_LIFE)return refused('Demande trop ancienne : touche Republier à nouveau.');
+  const number=normalizeNumber(value.number),{price}=value;if(!number)return refused('Numéro d’article incorrect.');
+  if(price!==undefined&&!(typeof price==='number'&&price>=1&&price<=1e4&&Math.abs(price*100-Math.round(price*100))<1e-6))return refused('Prix incorrect.');
+  return {ok:true,order:{id,action,number,...(price===undefined?{}:{price})}};
+ }
  if(age>ORDER_LIFE)return refused('Ordre expiré.');
- if(action==='brouillon'){const number=normalizeNumber(value.number);return number?{ok:true,order:{id,action,number}}:refused('Numéro d’article incorrect.');}
  if(action==='relier'){const item=linkItem(value.offer),number=normalizeNumber(value.number);return item&&number?{ok:true,order:{id,action,item,number}}:refused('Annonce ou article non reconnu.');}
  const offer=validID(value.offer)?offers.find(o=>o.ref===value.offer):null;
  if(!offer)return refused('Offre introuvable.');if(offer.state!=='prepared'&&!(['partir','ignorer'].includes(action)&&offer.state==='approved'))return refused('Offre déjà traitée.');
