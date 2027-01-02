@@ -84,6 +84,8 @@ span.thumb{display:grid;place-items:center;color:var(--muted)}
 .checks li.warn .icon{color:var(--amber)}.checks li.bad .icon{color:var(--danger)}
 .checks span{flex:1;min-width:0}.checks small{display:block;font-size:var(--t1);color:var(--muted);overflow-wrap:anywhere}
 .review{padding:11px;border-radius:12px;background:var(--amberbg);color:var(--amber);font-size:var(--t1)}.review>*+*{margin-top:8px}
+#variantShown{margin-top:10px;padding:11px;border-radius:12px;border:1px solid var(--line);font-size:var(--t1);overflow-wrap:anywhere}#variantShown>*+*{margin-top:8px}
+#variantText{white-space:pre-wrap}#variantShown mark{border-radius:4px;background:var(--accent2);color:var(--softink)}
 #transferTitle{outline:0}
 .mine{display:flex;align-items:center;gap:10px}.mine .name{display:-webkit-box;margin-top:3px;overflow:hidden;font-size:var(--t2);overflow-wrap:anywhere;-webkit-box-orient:vertical;-webkit-line-clamp:2}
 .checks li.next .icon{color:var(--muted)}
