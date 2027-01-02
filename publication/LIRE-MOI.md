@@ -11,6 +11,12 @@ Trois onglets : **À faire**, **Articles** et **Offres**. La roue dentée ouvre 
 
 Les actions rares (copier, exporter, récupérer à nouveau, effacer) sont dans le menu « … » de la fiche.
 
+## Varier le texte avant de republier
+- Sur la fiche, « Varier un peu le texte » change quelques tournures : début de phrase, façon de dire l’état ou la taille, renvoi aux photos, phrase d’envoi. Ce qui a changé est en couleur. « Autre version » en propose une autre, « Remettre le texte d’avant » annule.
+- Taille, marque, état, défauts, matière, mesures et mots-dièse sont comparés avant et après : au moindre écart, la description d’origine est gardée. Dans le titre, seul le mot « taille » peut apparaître ou disparaître.
+- Aucune IA, aucun envoi : tout se fait dans Chrome. Le texte varié est gardé dans la fiche de Lucie quand tu remplis Vinted ; `annonce.json` dans Drive ne change pas.
+- Cela évite de republier un texte identique. Ce n’est pas une garantie contre une baisse de visibilité sur Vinted.
+
 ## À faire
 - Liste calculée depuis l’onglet Ventes, en lecture seule : retours à suivre, lignes à corriger, à encaisser, prêts à publier et annonces à revoir. Touche un article pour lire le détail et voir les autres actions.
 - Le délai des annonces à revoir reprend celui de l’onglet « À republier » (30 jours s’il est absent). Il se change dans les réglages, comme la marge minimum (3 €) et le délai d’encaissement (14 jours).
